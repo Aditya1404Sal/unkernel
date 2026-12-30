@@ -7,7 +7,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { Refused, TURNSTILE_NORMAL_W, downloadItems, turnstileSize } from "../src/wasmdroid-flow.ts";
+import { Refused, TURNSTILE_NORMAL_W, captchaIn, downloadItems, turnstileSize } from "../src/wasmdroid-flow.ts";
 import { readFileSync } from "node:fs";
 import { memoryStore, type StoreItem } from "../src/wasmdroid-store.ts";
 
@@ -80,4 +80,32 @@ test("turnstileSize: the human check's normal size where its 300 px fit, else th
 	// captchaIn sizes it to the room of the box's parent (the box itself is not shown while it is empty).
 	const flow = readFileSync(new URL("../src/wasmdroid-flow.ts", import.meta.url), "utf8");
 	assert.match(flow, /size: turnstileSize\(box\.parentElement\?\.clientWidth \?\? TURNSTILE_NORMAL_W\),/);
+});
+
+test("captchaIn: onAsk says when Cloudflare starts and stops asking the person (android.ts: the phone layout's sheet closes, New phone's says why)", async (t) => {
+	let opts: Record<string, (x?: string) => void> = {};
+	const g = globalThis as { turnstile?: unknown };
+	g.turnstile = { render: (_box: unknown, o: Record<string, (x?: string) => void>) => { opts = o; return "w1"; }, reset() {} };
+	t.after(() => { delete g.turnstile; });
+	const asked: boolean[] = [];
+	const check = captchaIn({ parentElement: { clientWidth: 320 } } as unknown as HTMLElement, "made-up-key", (a) => asked.push(a));
+	const token = check.token();
+	await new Promise((r) => setImmediate(r));
+	opts["before-interactive-callback"]!();
+	opts["after-interactive-callback"]!();
+	opts.callback!("made-up-token");
+	assert.equal(await token, "made-up-token");
+	assert.deepEqual(asked, [true, false, false], "asks, then no more (the step ended, then the token)");
+	assert.match(readFileSync(new URL("../src/android.ts", import.meta.url), "utf8"), /captchaIn\(\$\("ts"\), SITE\.turnstileKey, uiHumanAsks\)/);
+	// In the phone layout it closes the open sheet; on a wide page the check is not under a sheet, so nothing closes.
+	const ui = await import("../src/android-ui.ts");
+	const was = ui.androidUi.get();
+	t.after(() => ui.androidUi.set(was));
+	for (const [layout, want] of [["stack", null], ["wide", "phones"]] as const) {
+		ui.androidUi.set((s) => ({ layout, humanAsks: false, bench: { ...s.bench, panel: "phones" } }));
+		ui.uiHumanAsks(true);
+		assert.deepEqual([ui.androidUi.get().bench.panel, ui.androidUi.get().humanAsks], [want, true], layout);
+	}
+	ui.uiHumanAsks(false);
+	assert.equal(ui.androidUi.get().humanAsks, false);
 });

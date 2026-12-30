@@ -46,13 +46,15 @@ export function TabBar() {
 	const mark = useAndroidUi((s) => agentTile(agentOf(s)).mark);
 	const dot = useAndroidUi((s) => agentDot(agentTile(agentOf(s))));
 	const filesIsOff = useAndroidUi(filesOff), debugIsOff = useAndroidUi(debugOff), agentIsOff = useAndroidUi(agentOff);
+	// While the accept card asks, AI is expanded with the card's sheet.
+	const asks = useAndroidUi(acceptSheet);
 	return (
 		<nav id="android-tabbar" className="b-tabbar" aria-label="Panels">
 			<Item id="tabbar-phones" t="phones" controls="phones-panel" icon={<PhonesIcon size={18} stroke={1.8} />} />
 			<Item id="tabbar-files" t="files" controls="files-panel" icon={<FolderIcon size={18} stroke={1.8} />} off={filesIsOff} />
 			<Item id="tabbar-debug" t="debug" controls="debug-panel" icon={<BugIcon size={18} stroke={1.8} />} off={debugIsOff} label={debugTileLabel(unseen)}
 				mark={unseen > 0 && <span className="b-rail-count" aria-hidden="true">{unseen}</span>} />
-			<Item id="tabbar-ai" t="ai" controls="ai-panel" icon={<BotIcon size={18} stroke={1.8} />} off={agentIsOff} label={agentTileLabel(mark)}
+			<Item id="tabbar-ai" t="ai" controls={asks ? "ai-accept-sheet" : "ai-panel"} icon={<BotIcon size={18} stroke={1.8} />} off={agentIsOff} label={agentTileLabel(mark)}
 				mark={dot && <i className="b-rail-dot" data-tone={dot} aria-hidden="true" />} />
 			<Item id="tabbar-more" t="more" controls="android-settings" icon={<DotsIcon size={18} stroke={1.8} />} />
 		</nav>

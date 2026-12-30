@@ -186,6 +186,8 @@ export const localInternetText = (host: string): string => `The phone's internet
 
 /** The circle's title while the session starts: the human check on the site, nothing of the kind on a local run. */
 export const checkingText = (local: boolean): string => (local ? "Getting ready…" : "Checking you're human…");
+/** New phone's sheet while the human check asks the person: the check is in the phone's screen, which the sheet covers. */
+export const HUMAN_ON_PHONE = "The human check is on the phone: close Phones to answer it.";
 
 /** "Will my app work?": what works, and what does not. */
 export const APK_WORKS = [

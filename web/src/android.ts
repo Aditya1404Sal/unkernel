@@ -187,7 +187,7 @@ import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, uiLinkRow, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiKind, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	setFilesApi, startTransfer, uiDeletes, uiDrop, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
-	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan, uiPower,
+	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan, uiPower, uiHumanAsks,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import { dialogKeyDown, pageAction, pageKeyDown, pageKeyOf } from "./commands.ts";
@@ -2506,7 +2506,7 @@ async function main() {
 	// The human check, then the session; a dev server fetches directly.
 	if (!DEV) {
 		setCircle({ kind: "checking" });
-		captcha = sessionTokens(LOCAL_RUN, () => captchaIn($("ts"), SITE.turnstileKey));
+		captcha = sessionTokens(LOCAL_RUN, () => captchaIn($("ts"), SITE.turnstileKey, uiHumanAsks));
 		let answer: Answer;
 		if (agentRun) uiAgent(n, () => ({ note: OPEN_TEXT.human }));
 		try {

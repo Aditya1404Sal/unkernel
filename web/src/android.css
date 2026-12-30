@@ -929,6 +929,8 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 	background: transparent; color: var(--color-fg); font: 13px/1.45 var(--font-mono);
 }
 #term-input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+/* The hint in the sans at the line's size, so it shows whole beside the prompt at 390 px (the typed text stays mono). */
+#term-input::placeholder { font: 12.5px/1.45 var(--font-sans); }
 @media (min-width: 640px) {
 	#term-sheet { left: 50%; right: auto; translate: -50% 0; width: min(560px, 100vw); border-width: 1px; }
 }

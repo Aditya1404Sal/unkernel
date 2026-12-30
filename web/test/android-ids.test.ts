@@ -1352,8 +1352,10 @@ test("focus: each Close and each sheet gives the focus back to the rail icon or 
 	assert.match(side, /onClick=\{close\}>\{CLOSE_LABEL\}/);
 	assert.match(side, /if \(!escCloses\(e\)\) return;\n\t\te\.preventDefault\(\);\n\t\tclose\(\);/);
 	const bar = component("TabBar.tsx");
-	for (const [item, controls] of [["phones", "phones-panel"], ["files", "files-panel"], ["debug", "debug-panel"], ["ai", "ai-panel"], ["more", "android-settings"]])
+	for (const [item, controls] of [["phones", "phones-panel"], ["files", "files-panel"], ["debug", "debug-panel"], ["more", "android-settings"]])
 		assert.match(bar, new RegExp(`<Item id="tabbar-${item}" t="${item}" controls="${controls}"`), item);
+	// AI's is its panel, or the accept card's sheet while the card asks (android-layout.test.ts draws both).
+	assert.match(bar, /<Item id="tabbar-ai" t="ai" controls=\{asks \? "ai-accept-sheet" : "ai-panel"\}/);
 	// No part of a panel focuses a control of the old frame.
 	for (const f of componentFiles) for (const id of ["phone-name", "choose-phone", "saved-phones", "android-column"]) assert.ok(!component(f).includes(`getElementById("${id}")`), `${f}: ${id}`);
 	// The terminal's Close gives it to its tab: the panel's to the bottom panel's, the phone layout's sheet to More's.

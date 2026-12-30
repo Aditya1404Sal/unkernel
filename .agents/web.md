@@ -2834,7 +2834,8 @@ panel's rows, tiles and settings with their components.
   is no sheet here), so the stage keeps the rest and the phone, sized by
   `#left`'s box, stays in view above; a sheet
   slides up from under the tab bar (not under reduced motion; a bottom
-  tab's sheet slides its head, `.b-sheet-top`, with its pane), has a grab
+  tab's sheet slides as one, its head with its pane, and a switch between
+  its tabs does not slide it again), has a grab
   handle at its top, and a drag down on the grab or its head past a
   quarter of its height (80 px at most, `dragCloses`) closes it, a shorter
   one springs back; a sheet that goes during a drag (lost capture, a
@@ -2891,15 +2892,18 @@ panel's rows, tiles and settings with their components.
     dot) and More `#tabbar-more`, each 56 px high and a fifth of the bar.
     Each opens its sheet, a press on the lit one closes it; More is the
     Settings panel headed More, with Internet, Terminal, About, What's new
-    and Source over Settings' rows and the legal line at its foot (Help's
+    (while there is news, a tag with the newest version, its name saying
+    so, as the top bar's sign) and Source over Settings' rows and the legal
+    line at its foot (mounted in both layouts, drawn in this one; Help's
     What's new and Legal rows give way there). An item
     is lit while its sheet shows, a bottom tab's too (`tabBarShown`: Logcat
     and Crashes Debug's, the AI's steps AI's, Transfers Files', the
     terminal and Internet More's). While the AI's accept card is the sheet
-    (`acceptSheet`, the condition of `data-accept`), AI alone is lit and a
+    (`acceptSheet`, the condition of `data-accept`), AI alone is lit,
+    expanded with the card's sheet (`aria-controls` `ai-accept-sheet`), and a
     press on an item does nothing, so a press does not put another sheet in
     the card's place; the sheet open before it comes back once the card
-    goes. Files, Debug and AI
+    goes (an open bottom tab's sheet under it takes no room meanwhile). Files, Debug and AI
     are off as on the rail. Rendered on a wide page too, not shown.
   - The side panel (`SidePanel.tsx`, `#android-side`, named "Side panel"):
     every panel is mounted from the first paint (`#phones-panel`,
@@ -2932,7 +2936,9 @@ panel's rows, tiles and settings with their components.
     with its Enter cap (Enter presses it: The page's keys below) and its
     states (Checking, Getting Android N ready
     with a green fill line, Starting), under it the human check `#ts`
-    (compact where its room is under 300 px, `turnstileSize`) and the
+    (compact where its room is under 300 px, `turnstileSize`; as it starts
+    to ask the person, `humanAsks`, the phone layout's open sheet closes, and
+    New phone's sheet opened meanwhile says the check is on the phone) and the
     states' controls (`#download-again`, `#boot-fresh`, `#copy-link`,
     `#copy-link-text`, `#retry`, the report's links); where the browser, the
     GPU or the phone cannot run it, a sentence in the outline's place. Under
@@ -2993,7 +2999,8 @@ panel's rows, tiles and settings with their components.
     place); Down and Up move along the list. In the phone layout the tab row
     is not shown: the open tab is a sheet with its own head (its name, the
     tabs of its tab bar item when it has two, Debug's Logcat and Crashes,
-    `SheetTabs` with the open one pressed and the counts of `TabCount.tsx`,
+    `SheetTabs` with the open one pressed, drawn sunk in the track's grey,
+    and the counts of `TabCount.tsx`,
     a press showing that tab in its place with Debug still lit; and Close,
     which, as Esc, closes it and gives the focus to its tab bar item; a
     press on the lit item closes it too); Logcat's bar wraps there, the live line and its app over the
@@ -3145,8 +3152,11 @@ panel's rows, tiles and settings with their components.
     the versions are a 2 x 2 grid with Start under them, the sheet's own
     with no id, whose press is the stage's `#start` command, kept at the
     sheet's foot on a foot of the sheet's background (`.b-sheet-foot`, so
-    no row shows through or round it; the body's `scroll-padding-bottom`
-    keeps a focused row clear of it; while it waits it is the page's greys
+    no row shows through or round it; it sticks at the sheet's own bottom
+    edge, over the body's bottom padding; the body's `scroll-padding-bottom`,
+    the foot's height, keeps a focused row clear of it; on a window under
+    493 px high, where the sheet's scroller is under about twice the foot,
+    it stays under the versions instead; while it waits it is the page's greys
     with its words, no opacity) while the stage's Start gives way), Saved phones
     (`PhonesDrawer.tsx`, `#phones-drawer`, folded while there are none) and
     Load from file (`#load-file`, its input `#loadfile`) with "about 400
@@ -3289,7 +3299,8 @@ panel's rows, tiles and settings with their components.
   edge below 640 px, a centred 560 px card from 640 px, on the on-screen
   keyboard: `useKeyboardInset` sets `--kb-inset` and `--vvh`), its output as
   lines, a prompt and one input line (`#term-input`, 16 px on touch so
-  nothing zooms), Stop while a command runs, New shell once the shell ended.
+  nothing zooms; its hint in the sans at 12.5 px, so it shows whole beside
+  the prompt at 390 px), Stop while a command runs, New shell once the shell ended.
   A layout change keeps an open terminal open and ends a session of the
   other shape (its note says so): the new layout's view shows the end's line
   and New shell (`termView`), never the other shape's shell; one of the new

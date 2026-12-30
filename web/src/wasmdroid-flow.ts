@@ -115,10 +115,11 @@ function loadTurnstile(): Promise<TurnstileApi> {
 
 /**
  * The human check in `box` (managed mode: it shows itself only when Cloudflare asks for a click), compact where the
- * room of the box's parent is under its normal width. token() gives a
+ * room of the box's parent is under its normal width; `onAsk` says when it starts (true) and stops (false) asking the
+ * person. token() gives a
  * fresh token each call (the widget is reset for the next), and rejects when the check fails or the script is blocked.
  */
-export function captchaIn(box: HTMLElement, siteKey: string): { token(): Promise<string> } {
+export function captchaIn(box: HTMLElement, siteKey: string, onAsk?: (asks: boolean) => void): { token(): Promise<string> } {
 	let widget: { api: TurnstileApi; id: string } | undefined;
 	let waiting: { resolve(t: string): void; reject(e: Error): void } | undefined;
 	let queue: Promise<unknown> = Promise.resolve();
@@ -130,9 +131,11 @@ export function captchaIn(box: HTMLElement, siteKey: string): { token(): Promise
 			const id = api.render(box, {
 				sitekey: siteKey, appearance: "interaction-only", theme: "auto",
 				size: turnstileSize(box.parentElement?.clientWidth ?? TURNSTILE_NORMAL_W),
-				callback: (t: string) => waiting?.resolve(t),
-				"error-callback": (c: unknown) => (waiting?.reject(new Error(`the human check failed (${String(c)})`)), true),
-				"timeout-callback": () => waiting?.reject(new Error("the human check timed out")),
+				callback: (t: string) => (onAsk?.(false), waiting?.resolve(t)),
+				"error-callback": (c: unknown) => (onAsk?.(false), waiting?.reject(new Error(`the human check failed (${String(c)})`)), true),
+				"timeout-callback": () => (onAsk?.(false), waiting?.reject(new Error("the human check timed out"))),
+				"before-interactive-callback": () => onAsk?.(true),
+				"after-interactive-callback": () => onAsk?.(false),
 			});
 			widget = { api, id };
 		});

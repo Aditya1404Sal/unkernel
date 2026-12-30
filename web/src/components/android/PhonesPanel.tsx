@@ -7,7 +7,7 @@ import { useAndroidUi } from "../../android-ui.ts";
 import { runCommand } from "../../commands.ts";
 import { loadHref } from "../../releases.ts";
 import { FILE_EXT } from "../../wasmdroid-file.ts";
-import { CPUS_LABEL, LOAD_FILE_HINT, LOAD_FILE_LABEL, LOAD_FILE_ONCE, NEW_PHONE_LABEL, SCREEN_LABEL, downloadRow, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
+import { CPUS_LABEL, HUMAN_ON_PHONE, LOAD_FILE_HINT, LOAD_FILE_LABEL, LOAD_FILE_ONCE, NEW_PHONE_LABEL, SCREEN_LABEL, downloadRow, openRelease, otherSavesText } from "../../wasmdroid-text.ts";
 import { PlayIcon, UploadIcon } from "../icons.tsx";
 import { AndroidSwitch } from "./AndroidSwitch.tsx";
 import { CpuSeg } from "./CpuSeg.tsx";
@@ -63,8 +63,10 @@ function NewPhone() {
 function SheetStart() {
 	const stack = useAndroidUi((s) => s.layout === "stack");
 	const { loading, receiving, continues, shared, says, ready, label } = useStart();
+	const asks = useAndroidUi((s) => s.humanAsks);
 	return (
 		<div className="b-sheet-foot" hidden={!stack || continues || shared !== null || says}>
+			{asks && <p className="b-note b-sheet-ask" role="status">{HUMAN_ON_PHONE}</p>}
 			<button type="button" className="b-start b-sheet-start" disabled={!ready || loading || receiving} onClick={() => runCommand("start")}>
 				<span className="b-start-l"><PlayIcon size={12} /><span className="b-start-t">{label}</span></span>
 			</button>

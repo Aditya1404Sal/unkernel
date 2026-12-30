@@ -160,7 +160,7 @@ export function AgentBadge() {
 	return (
 		<>
 			<div className="ai-top">{where === "top" && section}</div>
-			{sheetHost && createPortal(<div className="ai-sheet b-sheet"><SheetGrab />{section}</div>, sheetHost)}
+			{sheetHost && createPortal(<div id="ai-accept-sheet" className="ai-sheet b-sheet"><SheetGrab />{section}</div>, sheetHost)}
 		</>
 	);
 }

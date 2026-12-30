@@ -319,6 +319,8 @@ export interface AndroidUi {
 	lastStoppedPending: boolean;
 	/** The running phones outgrow this computer (phonesWarning's sentence), else null. */
 	phonesWarn: string | null;
+	/** The human check asks the person (Turnstile's interactive step), in the phone's screen. */
+	humanAsks: boolean;
 	/** The Delete question that is open (circle or Settings), else null. */
 	confirmDelete: "everything" | "settings" | null;
 	/** The browser refused the page's storage, so Delete or Restart cannot run. */
@@ -460,7 +462,7 @@ export type SwitchProgress = {
 export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: null, relayPick: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpusOffered: [], cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
-	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null,
+	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null, humanAsks: false,
 	copyText: null, layout: "stack", bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: [], closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, downloads: {}, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
@@ -1074,6 +1076,11 @@ export const sheetShows = (s: AndroidUi, accept: boolean): boolean =>
 	s.layout === "stack" && (accept || panelShown(s) !== null || (s.bench.bottomOpen && s.bench.bottom !== "terminal"));
 /** Closes the phone layout's sheet, a side panel's or a bottom tab's. */
 export const uiSheetClosed = () => androidUi.set((s) => ({ bench: { ...s.bench, panel: null, bottomOpen: false }, relayBack: null }));
+/** The human check starts or ends asking the person; as it starts, the phone layout's open sheet closes, so the check in the phone's screen shows whole. */
+export const uiHumanAsks = (humanAsks: boolean) => {
+	androidUi.set({ humanAsks });
+	if (humanAsks && androidUi.get().layout === "stack") uiSheetClosed();
+};
 /** Opens the command list or the shortcuts list (null: neither). */
 export const uiPalette = (palette: BenchUi["palette"]) => androidUi.set((s) => ({ bench: { ...s.bench, palette } }));
 /** Opens or closes the power key's menu (android.ts: a press on the key; PowerKey.tsx: a pick, Esc, a press outside). */

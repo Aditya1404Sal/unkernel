@@ -13,8 +13,9 @@ import { transfersRunning } from "../../android-transfers.ts";
 import { showTab, toggleTerm } from "../../commands.ts";
 import { isField, isToggle } from "../../focus.ts";
 import { SITE } from "../../wasmdroid.ts";
+import { newsSign } from "../../wasmdroid-news.ts";
 import {
-	BOTTOM_TABS, CLOSE_LABEL, MORE_LABEL, NEWS_LABEL, RAIL_NAMES, SIDE_LABEL, SOURCE_LABEL, THIS_PHONE, crashTabLabel, transfersTabLabel,
+	BOTTOM_TABS, CLOSE_LABEL, MORE_LABEL, NEWS_LABEL, RAIL_NAMES, SIDE_LABEL, SOURCE_LABEL, THIS_PHONE, WHATS_NEW, crashTabLabel, transfersTabLabel,
 } from "../../wasmdroid-text.ts";
 import { ChevronIcon, CodeIcon, GlobeIcon, InfoIcon, PromptIcon, SparkIcon } from "../icons.tsx";
 import { AgentPanel } from "./AgentPanel.tsx";
@@ -100,9 +101,11 @@ function Panel({ id, back, p, name, close: closeClass = "", tools, children }: {
 	);
 }
 
-/** More's own rows over Settings' (the phone layout's: on a wide page the rail and the top bar have them). */
+/** More's own rows over Settings' (the phone layout's: on a wide page the rail and the top bar have them). While there
+ *  is news, What's new carries the newest version as a tag and its name says so, as the top bar's sign does. */
 function MoreRows({ stack }: { stack: boolean }) {
 	const termIsOff = useAndroidUi(termOff);
+	const sign = newsSign(useAndroidUi((s) => s.news), WHATS_NEW[0]!);
 	return (
 		<nav className="b-more" aria-label={MORE_LABEL} hidden={!stack}>
 			<button type="button" className="b-more-row" onClick={() => openSheet(() => uiPanel("net"), "#net-panel .b-panel-close")}>
@@ -111,8 +114,8 @@ function MoreRows({ stack }: { stack: boolean }) {
 				<PromptIcon size={16} /><span>{BOTTOM_TABS.terminal}</span><ChevronIcon size={11} /></button>
 			<button type="button" className="b-more-row" onClick={(e) => { openedBy(e.currentTarget); androidUi.set((s) => ({ ...moreClosed(s), sheet: "about" })); }}>
 				<InfoIcon size={16} /><span>About</span><ChevronIcon size={11} /></button>
-			<button type="button" className="b-more-row" onClick={(e) => { openedBy(e.currentTarget); openNews(moreClosed); }}>
-				<SparkIcon size={16} /><span>{NEWS_LABEL}</span><ChevronIcon size={11} /></button>
+			<button type="button" className="b-more-row" aria-label={sign?.label} onClick={(e) => { openedBy(e.currentTarget); openNews(moreClosed); }}>
+				<SparkIcon size={16} /><span>{NEWS_LABEL}</span>{sign && <b className="b-more-new" aria-hidden="true">{sign.tag}</b>}<ChevronIcon size={11} /></button>
 			<a href={SITE.source[0].href} target="_blank" rel="noopener" className="b-more-row"><CodeIcon size={16} /><span>{SOURCE_LABEL}</span><ChevronIcon size={11} /></a>
 		</nav>
 	);
@@ -131,7 +134,7 @@ export function SidePanel() {
 			<Panel id="ai-panel" back="row-ai" p="ai" name={RAIL_NAMES.ai} close="dbg-close ai-close"><AgentPanel /></Panel>
 			<Panel id="net-panel" back="rail-net" p="net" name={RAIL_NAMES.net}><NetPanel /></Panel>
 			<Panel id="android-settings" back="settings" p="settings" name={stack ? MORE_LABEL : RAIL_NAMES.settings}>
-				<MoreRows stack={stack} /><SettingsPanel />{stack && <LegalFoot />}
+				<MoreRows stack={stack} /><SettingsPanel /><LegalFoot />
 			</Panel>
 		</aside>
 	);

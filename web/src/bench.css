@@ -171,17 +171,21 @@
 #android[data-layout="stack"] .b-grab { flex: none; display: flex; justify-content: center; padding: 8px 0 4px; touch-action: none; cursor: grab; }
 #android .b-grab > i { width: 34px; height: 4px; border-radius: 2px; background: var(--line); }
 #android[data-layout="stack"] .b-sheet .b-panel-head { touch-action: none; }
-/* A sheet slides up from the tab bar; under reduced motion it is there at once. A bottom tab's sheet slides its head
-   and its pane (the section stays still for the terminal's fixed panel). */
-#android[data-layout="stack"] :is(.b-side, .b-sheet-top, .b-pane:not([data-pane="terminal"]), .ai-sheet) { animation: b-sheet-up .2s cubic-bezier(.2, .8, .2, 1); }
+/* A sheet slides up from the tab bar; under reduced motion it is there at once. A bottom tab's sheet slides as one while
+   it is a sheet (the terminal's fixed panel is not one), so a switch between its tabs moves nothing. */
+#android[data-layout="stack"] :is(.b-side, .b-bottom[data-sheet], .ai-sheet) { animation: b-sheet-up .2s cubic-bezier(.2, .8, .2, 1); }
 @keyframes b-sheet-up { from { translate: 0 100%; } }
 @media (prefers-reduced-motion: reduce) {
-	#android[data-layout="stack"] :is(.b-side, .b-sheet-top, .b-pane:not([data-pane="terminal"]), .ai-sheet) { animation: none; }
+	#android[data-layout="stack"] :is(.b-side, .b-bottom[data-sheet], .ai-sheet) { animation: none; }
 }
 /* The bottom tabs a panel's head opens in the phone layout (Debug: Logcat and Crashes; AI: its steps; Files: Transfers). */
 #android .b-sheet-tabs { display: flex; gap: 4px; margin: 0 6px 0 auto; }
 #android .b-sheet-tabs + .b-tools { margin-left: 0; }
 #android .b-sheet-tab .b-tab-n { margin-left: 2px; }
+/* The pressed one: sunk in the track's grey with the ink's words. */
+#android .b-btn.b-sheet-tab[aria-pressed="true"], :root[data-theme="dark"] #android .b-btn.b-sheet-tab[aria-pressed="true"] {
+	border-color: var(--muted); background: var(--sub-2); box-shadow: inset 0 1px 2px rgba(0,0,0,.1); color: var(--ink);
+}
 #android .b-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #android .b-panel:not([data-on]) { display: none; }
 #android .b-panel-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line-soft); }
@@ -502,7 +506,7 @@
 	border: 1px solid var(--line); border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(0,0,0,.12);
 }
 #android[data-layout="stack"] .b-bottom:not([data-sheet]) { height: 0; border: 0; box-shadow: none; }
-#android[data-layout="stack"][data-accept] .b-bottom { visibility: hidden; }
+#android[data-layout="stack"][data-accept] .b-bottom { visibility: hidden; height: 0; border: 0; box-shadow: none; }
 #android[data-layout="stack"] .b-tabs { display: none; }
 #android .b-sheet-top { flex: none; }
 #android[data-layout="stack"] .b-pane { position: static; height: auto; max-height: calc(var(--sheet-max) - 64px); }
@@ -644,19 +648,27 @@
 }
 #android .b-more-row > svg { flex: none; color: var(--dim); }
 #android .b-more-row > span { flex: 1; min-width: 0; }
+/* What's new's news tag: the newest version, a quiet chip. */
+#android .b-more-new { flex: none; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; font: 500 10.5px/1.4 var(--font-mono); color: var(--ink); }
 #android .b-more-row:disabled { opacity: .5; cursor: default; }
 #android .b-side .android-legal { flex: none; margin: 0; padding-top: 4px; font-size: 10px; line-height: 1.4; text-align: center; color: var(--faint); }
 #android .b-side .android-legal nav { justify-content: center; }
+/* Always in the panel (no mount by layout); a wide page has the stage's line only. */
+#android[data-layout="wide"] .b-side .android-legal { display: none; }
 /* New phone in the phone layout: the versions in a 2 x 2 grid (the number and the memory over the words), Start under
    them and kept at the sheet's foot, the stage's own Start and headline giving way while the sheet is open. */
 #android[data-layout="stack"] .b-vlist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 #android[data-layout="stack"] .b-vitem { grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; padding: 8px 10px; }
 #android[data-layout="stack"] .b-vitem-w { grid-column: 1 / -1; grid-row: 2; }
 #android .b-sheet-start { width: 100%; min-width: 0; }
-/* Its foot: kept at the sheet's bottom on the sheet's own background, edge to edge, so no row shows through or round
-   Start; the body scrolls a focused row clear of it (the foot's height). */
-#android[data-layout="stack"] .b-sheet-foot { position: sticky; bottom: 0; z-index: 1; margin: 0 -14px; padding: 8px 14px 10px; background: var(--panel); }
-#android[data-layout="stack"] #phones-panel .b-panel-body { scroll-padding-bottom: 64px; }
+/* Its foot: kept at the sheet's bottom edge on the sheet's own background, edge to edge, so no row shows through or round
+   Start (it sticks over the body's 16 px bottom padding, which its own fills); the body scrolls a focused row clear of
+   it (the foot's height). Where the scroller is under about twice the foot, it stays under the options. */
+#android[data-layout="stack"] .b-sheet-foot { position: sticky; bottom: -16px; z-index: 1; margin: 0 -14px; padding: 8px 14px 26px; background: var(--panel); }
+#android[data-layout="stack"] #phones-panel .b-panel-body { scroll-padding-bottom: 80px; }
+@media (max-height: 492px) {
+	#android[data-layout="stack"] .b-newphone .b-sheet-foot { position: static; padding-bottom: 10px; }
+}
 #android[data-layout="stack"][data-panel="phones"] .b-startblock :is(.b-start-head, #start) { display: none; }
 /* The AI's accept card as a sheet (AgentBadge.tsx, .ai-sheet in #android): the card's words at the sheet's width. */
 #android[data-layout="stack"] .ai-sheet {
