@@ -2926,16 +2926,20 @@ panel's rows, tiles and settings with their components.
     continued or its newer save; "saved" when that time is not known yet;
     "not saved" only without a save; while the
     session can save; a press opens Phones, then is Save my phone's, and it
-    is aria-disabled while a save runs), `#status-bell` (hides the notices) and
+    is aria-disabled while a save runs), `#status-bell` (the count of the
+    notices open; a press hides or shows their stack) and
     `#status-keys` (hidden for now).
-  The notices (`Page.tsx` Notes) lie over the stage: the card of a visit
-  that cannot run Android (`#android-error`: "Android did not start", no
-  WebGL2, no Android to serve, or a page that did not load), `#fresh` (a
-  restore whose screen failed its check, with the link that boots fresh),
-  `#saved` (a Save's three files and how to restore them), `#relay-down`,
-  the notice that the last visit stopped and the low-memory warning. The
-  phone layout is interim: the rail is a bar along the bottom edge, and the
-  side panel and the bottom panel's panes are sheets over the stage.
+  The notices (`Notices.tsx`) are cards in the stage: in the wide layout
+  stacked at its bottom right, over it; in the phone layout in the flow
+  above the phone. They are the card of a visit that cannot run Android
+  (`#android-error`: "Android did not start", no WebGL2, no Android to
+  serve, or a page that did not load), `#fresh` (a restore whose screen
+  failed its check, with the link that boots fresh), `#saved` (a Save's
+  three files and how to restore them), `#relay-down`, `#last-stopped` (the
+  last visit stopped), `#phones-warn` and `#low-memory`. Each card has
+  Close, which hides it until its cause comes again. The phone layout is
+  interim: the rail is a bar along the bottom edge, and the side panel and
+  the bottom panel's panes are sheets over the stage.
 - **The legal footer and the Legal page**: `LegalFoot.tsx`
   (`.android-legal`) is the stage's foot in both phases (`Stage.tsx`, under
   the key pill; `--legal-h` with the stage's padding, its own height on a
@@ -3059,7 +3063,7 @@ panel's rows, tiles and settings with their components.
     guide is asked for (`relayPick`, which Use my relay leaves open; how to
     stop the relay in the local build's words; no cards, no folds); a
     private relay that does
-    not answer (`relayDown`) shows `#relay-down` over the stage with
+    not answer (`relayDown`) shows the notice `#relay-down` with
     `#relay-ours`, which forgets the choice, takes `?wisp=` off the address
     and asks Restart's question. Then the guide's other parts, folded (by
     hand with the script's link `#relay-link`, Your server only for
