@@ -585,6 +585,33 @@
 #android .b-kbd { padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--sub); color: var(--muted); font: 400 10.5px/1 var(--font-mono); }
 #android .b-start .b-kbd { flex: none; border-color: rgba(127,127,127,.3); background: rgba(127,127,127,.18); color: inherit; }
 
+/* The command list and the shortcuts list (CommandList.tsx, Shortcuts.tsx): small dialogs in the page's greys; a row
+   that cannot run now dims its name and says why. */
+#android .b-cmds { padding: 8px; text-align: left; }
+#android .b-cmds .b-search { width: 100%; height: 34px; padding: 0 10px; }
+#android .b-cmd-list { max-height: min(420px, calc(100dvh - 160px)); margin-top: 6px; overflow-y: auto; overscroll-behavior: contain; }
+#android .b-cmd { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+#android .b-cmd:is(:hover, :focus-visible) { outline: none; background: var(--sub-2); }
+#android .b-cmd[aria-disabled] { cursor: default; }
+#android .b-cmd[aria-disabled] > .b-cmd-name { color: var(--faint); }
+#android .b-cmd-name { flex: none; }
+#android .b-cmd-why { flex: 1; min-width: 0; color: var(--dim); font-size: 11.5px; line-height: 1.35; }
+#android .b-cmd > .b-kbd { flex: none; margin-left: auto; }
+#android .b-cmd-none { padding: 10px 8px; color: var(--muted); font-size: 12px; }
+#android .b-keys { text-align: left; }
+#android .b-keys-title { font-size: 13px; font-weight: 600; }
+#android .b-keys-list { margin-top: 10px; }
+#android .b-key-row { display: flex; align-items: center; gap: 12px; min-height: 30px; border-top: 1px solid var(--line-soft); }
+#android .b-key-row:first-child { border-top: 0; }
+#android .b-key-row > dt { flex: none; min-width: 64px; }
+#android .b-key-row > dd { color: var(--muted); }
+#android .b-keys-note { margin-top: 10px; color: var(--dim); font-size: 11.5px; line-height: 1.45; }
+@media (pointer: coarse) {
+	#android .b-cmds .b-search { height: var(--hit); }
+	#android .b-cmd-list .b-cmd { min-height: var(--hit); }
+	#android .b-keys-list .b-key-row { min-height: var(--hit); }
+}
+
 /* The segmented control: its parts (role radio) in a sunken track, the chosen one raised. */
 #android .b-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--sub-2); }
 #android .b-seg > [aria-checked] { padding: 3px 7px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 400 11px/1.45 var(--font-sans); cursor: pointer; }

@@ -412,6 +412,18 @@ test("touch: the power menu's items, and the key pill's keys whose press area re
 	assert.ok(!placed.some((r) => r.coarse && ["height", "min-height"].some((p) => p in r.decls) && reach(r, pill())), "the pill's height is chooseBench's");
 });
 
+test("touch: the command list's field and rows and the shortcuts list's rows are var(--hit) high", () => {
+	// The lists are dialogs in #android (Page.tsx), in the top layer over either layout.
+	const list = (...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "dialog#command-list.alert.alert-sheet.alert-top.b-cmds", ...parts);
+	touchSized(list("input#command-search.field.b-search[type=search]"), "height");
+	touchSized(list("ul.b-cmd-list", "li", "button.b-cmd"), "min-height");
+	touchSized(fakeAt("html", "div#android[data-layout=stack]", "dialog#shortcuts.alert.alert-wide.b-keys", "dl.b-keys-list", "div.b-key-row"), "min-height");
+	// No colour of their own: the page's ink, lines and greys.
+	const own = all.filter((r) => /\.b-(cmd|cmds|keys|key-row)\b/.test(r.sel));
+	assert.ok(own.length > 0);
+	for (const r of own) for (const [k, v] of Object.entries(r.decls)) if (/color|background|border/.test(k)) assert.ok(!/#[0-9a-f]{3,8}\b|rgb/i.test(v), `${r.sel} { ${k}: ${v} }`);
+});
+
 test("touch: the specificity the touch checks use", () => {
 	assert.deepEqual(specificity("#android #net-panel :is(.b-btn, .btn, .relay-os button, .field)"), [2, 1, 1]);
 	assert.deepEqual(specificity("#android .b-side :is(.b-btn.small, .btn-sm, .field)"), [1, 3, 0]);

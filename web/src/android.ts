@@ -130,9 +130,11 @@
 // #load-file and #loadfile, the welcome card's #continue-saved, #start-new and #delete-saved, the update and gone
 // cards' #continue-old, #start-latest and #delete-gone, and the downloads' #saved-download, #room-download and
 // #download-first), which the page renders before this module runs (android.html), and alone sets their .disabled,
-// .hidden and #cpus's options. The share's buttons (#row-share's cards: #share-*; the receiver's #receive-*) come and go
-// with their cards, so a click on the page is matched to them. The terminal's panel mounts its terminal in #term-host
-// (TermPanel.tsx renders it on a wide page) when its first shell opens.
+// .hidden and #cpus's options. Start's, Save my phone's and Install APK's presses are also their commands' (commands.ts
+// pageAction: Enter, ⌘S and the command list run the same function). The share's buttons (#row-share's cards:
+// #share-*; the receiver's #receive-*) come and go with their cards, so a click on the page is matched to them. The
+// terminal's panel mounts its terminal in #term-host (TermPanel.tsx renders it on a wide page) when its first shell
+// opens.
 // Files (files-flow.ts, the portal beside the phone while files move): Add files (a pick, a drop on Add to Download or on
 // the Files panel's drop area, a file of a drop outside the stage's targets that is not an app) sends files into the
 // phone's Download folder, and Files' Get and Get as .zip save one file, or a folder's as a .zip, to the computer. One
@@ -188,6 +190,7 @@ import {
 	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan, uiPower,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
+import { pageAction, pageKeyDown, pageKeyOf } from "./commands.ts";
 import { filesFlow } from "./files-flow.ts";
 import { reducedMotion } from "./hooks.ts";
 import {
@@ -444,7 +447,7 @@ let loadOpen = false;
 /** The latest stats of the data disk's overlay (at most about 500 ms old); zeroed blocks count too, so this errs on the early side. */
 const filesDataBlocks = (v: KernelHandle) => (v as WorkerKernel).disks.find((d) => d.index === 0 && d.kind === "data")?.overlayBlocks;
 const apkButton = $<HTMLButtonElement>("row-apk"), apkFile = $<HTMLInputElement>("apkfile");
-apkButton.addEventListener("click", () => apkFile.click());
+apkButton.addEventListener("click", pageAction("apk", () => apkFile.click()));
 const apk = apkInstall({
 	zone: $("android"), input: apkFile, status, log: (m) => log(m), explain: () => uiApkPanel(true),
 	setBusy: (busy, label, progress) => {
@@ -2084,13 +2087,15 @@ const armStart = () => {
 armStart();
 /** The Start ring continues the saved phone while Recent offers it and no New phone pick took the stage. */
 const ringContinues = () => !!androidUi.get().welcome && !!offered && !androidUi.get().newPick;
+/** Start's press (#start, and Enter on the landing): it continues the saved phone the ring offers, else a new phone. */
+const pressStart = pageAction("start", () => choose(ringContinues() ? "continue" : "new"));
 // The start block's buttons (StartBlock.tsx renders them when they apply; Delete's Download a copy first), the welcome card's and
 // the save cards' (SaveCards.tsx: the downloads), and the panel's Report a problem, whose links are made at the click
 // (this moment's time and window), unless a failure's card already holds its own.
 document.addEventListener("click", (e) => {
 	const t = e.target instanceof Element ? e.target : null;
 	if (t?.closest("#android-report-open")) { if (!androidUi.get().error) report("a problem with the running phone"); }
-	else if (t?.closest("#start")) choose(ringContinues() ? "continue" : "new");
+	else if (t?.closest("#start")) pressStart();
 	else if (t?.closest("#continue-saved")) choose("continue");
 	else if (t?.closest("#start-new")) choose("new");
 	else if (t?.closest("#delete-saved") || t?.closest("#delete-gone") || t?.closest("#delete-unreadable")) void deleteSavePressed();
@@ -3434,8 +3439,8 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 		}
 		return String(save.outcome);
 	};
-	// aria-disabled while a save runs: a click then does nothing.
-	$<HTMLButtonElement>("row-save").onclick = () => {
+	// aria-disabled while a save runs: a click then does nothing. The status bar's save, ⌘S and the command list press it.
+	$<HTMLButtonElement>("row-save").onclick = pageAction("save", () => {
 		const tab = androidUi.get().tab;
 		if (androidUi.get().saving || !tab) return;
 		if (androidUi.get().saveName) return answerSaveName(false);
@@ -3454,7 +3459,7 @@ function phoneSaves(vm: WorkerKernel, s: Served, gpu: AndroidGpuFacts, home: Pro
 				answer: (name) => { if (name !== null) void run("save", undefined, name); },
 			});
 		});
-	};
+	});
 	$<HTMLButtonElement>("row-download").onclick = () => void run("download");
 	// The warning (ShareQuestion) is answered before anything is saved: No saves nothing.
 	if (!LOCAL_RUN) $<HTMLButtonElement>("row-share").onclick = async () => {
@@ -3966,6 +3971,10 @@ const touch = new TouchScreen({
 /** Lock screen's state (screenLock): its keys go to the machine the screen's input goes to; a save wakes the screen first. */
 const display = screenLock((k) => inputVm && execWithin(inputVm, SCREEN_KEY_MS, "input", ["keyevent", k]));
 
+// The page's keys from the load on (commands.ts pageKey): Enter presses Start on the landing, and ⌘S, ⌘K and ⌘/ (Ctrl
+// too) are the page's from anywhere but a dialog, also on the phone's screen: onKey below leaves them out of Android's.
+document.addEventListener("keydown", pageKeyDown);
+
 // Touch: Pointer Events on the screen go to `touch` (TouchScreen, android-input.ts). A press of the mouse's main
 // button, a finger or a pen captures its pointer, so a drag that leaves the screen goes on and its release lifts the
 // finger; a pointercancel, a lost capture, the window's blur and a hidden tab lift it too. Only the pointer that
@@ -3973,8 +3982,9 @@ const display = screenLock((k) => inputVm && execWithin(inputVm, SCREEN_KEY_MS, 
 // wheel's steps are a short swipe at the pointer (wheelSwipe), as Android would show its mouse pointer for REL_WHEEL;
 // Ctrl and the wheel, and a trackpad's pinch, stay the browser's zoom. While a Save runs, no press, right click, wheel
 // step, key or Back and Home button reaches Android. No pointer lock: the visitor's pointer stays theirs.
-// Keyboard: while the canvas has focus (a press on the screen gives it). Whatever is held is released when the
-// window loses focus or the tab is hidden. After Lock screen, a press or a key on the screen wakes it first.
+// Keyboard: while the canvas has focus (a press on the screen gives it), but the page's own keys (below). Whatever is
+// held is released when the window loses focus or the tab is hidden. After Lock screen, a press or a key on the screen
+// wakes it first.
 function inputs(vm: KernelHandle) {
 	inputVm = vm;
 	/** The pointer whose press holds the finger. */
@@ -4029,7 +4039,7 @@ function inputs(vm: KernelHandle) {
 	const keys = { guestCaps: false }; // Android's Caps Lock as the page set it: off in every saved set
 	const held = new ScreenKeys((c, d) => void vm.evdev?.key(c, d));
 	const onKey = (down: boolean) => (e: KeyboardEvent) => {
-		if (document.activeElement !== canvas) return;
+		if (document.activeElement !== canvas || pageKeyOf(e)) return;
 		const code = domCodeToLinux(e.code);
 		if (code === undefined) return;
 		e.preventDefault();

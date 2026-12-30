@@ -8,9 +8,10 @@
 // data-bottom (the bottom panel open); data-ended dims the keys that need the machine once the session ended. The notices
 // are the stage's (Notices.tsx). The toast and the
 // drawer's; the questions of a CPU change, of Restart Android, of a switch of the Android version (AndroidQuestion.tsx),
-// of the drawer's Open here (PhonesDrawer.tsx OpenQuestion) and of Delete save (SaveCards.tsx); and the sheets, About
+// of the drawer's Open here (PhonesDrawer.tsx OpenQuestion) and of Delete save (SaveCards.tsx); the sheets, About
 // (AboutSheet.tsx), What's new (WhatsNewSheet.tsx) and Details (DetailsSheet.tsx, which holds the console's log, #log:
-// always mounted, as android.ts writes it from its load on).
+// always mounted, as android.ts writes it from its load on); and the two lists over the page, the command list
+// (CommandList.tsx, ⌘K) and the shortcuts list (Shortcuts.tsx, ⌘/).
 import { useLayoutEffect, useRef } from "react";
 import { nativeSize } from "../../android-layout.ts";
 import { panelShown, setLayout, useAndroidUi } from "../../android-ui.ts";
@@ -19,6 +20,7 @@ import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
 import { AndroidQuestion } from "./AndroidQuestion.tsx";
 import { BottomPanel } from "./BottomPanel.tsx";
+import { CommandList } from "./CommandList.tsx";
 import { WhatsNewSheet } from "./WhatsNewSheet.tsx";
 import { CpuQuestion } from "./CpuQuestion.tsx";
 import { DetailsSheet } from "./DetailsSheet.tsx";
@@ -28,6 +30,7 @@ import { Rail } from "./Rail.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
 import { DeleteSaveQuestion } from "./SaveCards.tsx";
 import { ReceiveRunningQuestion, ShareQuestion } from "./ShareCards.tsx";
+import { Shortcuts } from "./Shortcuts.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 import { Stage } from "./Stage.tsx";
 import { StatusBar } from "./StatusBar.tsx";
@@ -77,6 +80,8 @@ export function Page() {
 			<AboutSheet />
 			<WhatsNewSheet />
 			<DetailsSheet />
+			<CommandList />
+			<Shortcuts />
 		</div>
 	);
 }

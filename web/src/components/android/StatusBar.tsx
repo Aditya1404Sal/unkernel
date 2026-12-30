@@ -1,24 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The status bar (bench.css .b-status), in mono: the phone's light and state, the AI's part (agent-badge.ts statusAi:
-// "AI driving" on blue, "AI paused · your turn" in grey), its facts, the relay, the save's age (#status-save opens
-// Phones, then saves), the bell (the notices' count; hides their stack) and the command list's key.
+// "AI driving" on blue, "AI paused · your turn" in grey), its facts, the relay, the save's age (#status-save: Save my
+// phone, as ⌘S, commands.ts), the bell (the notices' count; hides their stack) and "⌘K every action" (#status-keys:
+// the command list; Ctrl+K off Apple devices).
 import { useEffect, useReducer } from "react";
-import { flushSync } from "react-dom";
 import { statusAi } from "../../agent-badge.ts";
-import { relayUseOf, uiBell, uiPanel, useAndroidUi } from "../../android-ui.ts";
+import { relayUseOf, uiBell, uiPalette, uiPanel, useAndroidUi } from "../../android-ui.ts";
 import { stageDot, stateLine } from "../../android-view.ts";
+import { modKey, runCommand } from "../../commands.ts";
 import { noticesOf } from "../../notices.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
-import { NO_PHONE_YET, STATUS_AI_DRIVING, STATUS_AI_TURN, bellLabel, savedAgo, statusAndroid, statusRelay } from "../../wasmdroid-text.ts";
+import { EVERY_ACTION, NO_PHONE_YET, STATUS_AI_DRIVING, STATUS_AI_TURN, bellLabel, savedAgo, statusAndroid, statusRelay } from "../../wasmdroid-text.ts";
 import { BellIcon } from "../icons.tsx";
 import { useBadge } from "./AgentBadge.tsx";
+import { openedBy } from "./sheet-focus.ts";
 
-/** The save's age: Save my phone, with Phones open so its name card is in a shown panel. */
-function saveFromStatus() {
-	flushSync(() => uiPanel("phones"));
-	document.getElementById("row-save")?.click();
-}
+/** The save's age: Save my phone's command, as ⌘S (commands.ts: Phones opens first, then #row-save's own press). */
+const saveFromStatus = () => runCommand("save");
 
 /** Renders again each second while `on`. */
 export function useEachSecond(on: boolean) {
@@ -66,7 +65,7 @@ export function StatusBar() {
 				<button id="status-bell" type="button" className="b-status-item" aria-label={bellLabel(notices)} aria-pressed={!bell} onClick={uiBell}>
 					<BellIcon size={13} stroke={1.8} />{notices > 0 && <span className="b-bell-n">{notices}</span>}
 				</button>
-				<span id="status-keys" className="b-status-item" hidden><kbd className="b-kbd">⌘K</kbd> every action</span>
+				<button id="status-keys" type="button" className="b-status-item" onClick={(e) => { openedBy(e.currentTarget); uiPalette("commands"); }}><kbd className="b-kbd">{modKey("K")}</kbd> {EVERY_ACTION}</button>
 			</span>
 		</footer>
 	);

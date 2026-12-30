@@ -401,7 +401,7 @@ test("the starfield: a --color-ok fill, its stars still under reduced motion, an
 test("a11y: Save my phone keeps its focus while it saves (aria-disabled, its clicks ignored); the dialog's starfields are progressbars, the stars hidden", () => {
 	const source = (name: string) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
 	assert.doesNotMatch(source("components/android/ThisPhone.tsx"), /id="row-save"[^>]*disabled=\{ended \|\| saving\}/, "not disabled while saving");
-	assert.match(source("android.ts"), /\$<HTMLButtonElement>\("row-save"\)\.onclick = \(\) => \{\n\t\tconst tab = androidUi\.get\(\)\.tab;\n\t\tif \(androidUi\.get\(\)\.saving \|\| !tab\) return;/);
+	assert.match(source("android.ts"), /\$<HTMLButtonElement>\("row-save"\)\.onclick = pageAction\("save", \(\) => \{\n\t\tconst tab = androidUi\.get\(\)\.tab;\n\t\tif \(androidUi\.get\(\)\.saving \|\| !tab\) return;/);
 	const star = source("components/android/Starfield.tsx");
 	assert.match(star, /const aria = label === undefined \? \{ "aria-hidden": true \} : barAria\(label, value, done\);/);
 	assert.match(star, /<span className="cc-starfield" \{\.\.\.aria\}/);
@@ -679,8 +679,9 @@ test("full screen: the strip, cards, tap mark, portal and HUD are inside #left",
 	const badge = readFileSync(new URL("../src/components/android/AgentBadge.tsx", import.meta.url), "utf8");
 	const bar = badge.slice(badge.indexOf('className={b.card ? "ai-bar ai-card" : "ai-bar ai-pill"}'));
 	assert.ok(bar.length < badge.length && bar.includes("<AgentAsk ") && bar.includes("<AgentAccept "), "both cards in the strip's section");
-	// Full screen shows #left.
-	assert.match(readFileSync(new URL("../src/components/android/ThisPhone.tsx", import.meta.url), "utf8"), /document\.getElementById\("left"\)\?\.requestFullscreen\(\)/);
+	// Full screen shows #left (This phone's #row-full and the command list run toggleFullScreen).
+	assert.match(readFileSync(new URL("../src/commands.ts", import.meta.url), "utf8"), /export const toggleFullScreen = [^\n]*document\.getElementById\("left"\)\?\.requestFullscreen\(\)/);
+	assert.match(readFileSync(new URL("../src/components/android/ThisPhone.tsx", import.meta.url), "utf8"), /<button id="row-full" type="button" className="b-link" onClick=\{toggleFullScreen\}>/);
 });
 
 test("drop targets: over the stage while a file drag shows them, the one under the pointer filled as a primary control; neutral, no motion", async (t) => {

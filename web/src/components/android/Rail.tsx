@@ -4,21 +4,18 @@
 // Files, Debug and AI are off until Android runs. Debug counts unseen crashes; AI's dot is agentDot's.
 import type { ReactNode } from "react";
 import {
-	agentDot, agentOf, agentOff, agentTile, androidUi, debugOff, filesApi, filesOff, filesShown, panelShown, phoneDebugOf, uiAgentPanel, uiDebugOpen, uiFiles, uiPanelToggle, useAndroidUi,
+	agentDot, agentOf, agentOff, agentTile, androidUi, debugOff, filesOff, filesShown, panelShown, phoneDebugOf, uiAgentPanel, uiDebugOpen, uiFiles, uiPanelToggle, useAndroidUi,
 	type BenchPanel,
 } from "../../android-ui.ts";
+import { openFiles } from "../../commands.ts";
 import { DEBUG_TIP, RAIL_NAMES, agentTileLabel, debugTileLabel } from "../../wasmdroid-text.ts";
 import { BotIcon, BugIcon, FolderIcon, GlobeIcon, PhonesIcon, SettingsIcon } from "../icons.tsx";
 
 /** A rail panel: a side panel but More (the phone layout's name for Settings). */
 export type RailPanel = Exclude<BenchPanel, "more">;
 
-/** Files: opens or closes its panel; opening reads the six folders and the open one, as Refresh does. */
-const toggleFiles = () => {
-	const open = filesShown(androidUi.get());
-	uiFiles({ filesOpen: !open });
-	if (!open) filesApi()?.refresh();
-};
+/** Files: opens or closes its panel; opening reads the six folders and the open one, as Refresh does (openFiles). */
+const toggleFiles = () => (filesShown(androidUi.get()) ? uiFiles({ filesOpen: false }) : openFiles());
 const PRESS: Record<RailPanel, () => void> = {
 	phones: () => uiPanelToggle("phones"),
 	files: toggleFiles,

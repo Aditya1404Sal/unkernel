@@ -268,3 +268,32 @@ test("keys: a key held as the screen loses the focus goes up then, as its keyup 
 	assert.match(main, /window\.addEventListener\("blur", releaseAll\);/);
 	assert.ok(!/vm\.evdev\?\.key\(c, d\);\n\t\};/.test(main), "no key goes past it");
 });
+
+test("keys: on #fb only the three page shortcuts are kept from Android", async () => {
+	const { androidUi } = await import("../src/android-ui.ts");
+	const { pageKeyOf } = await import("../src/commands.ts");
+	const { fakeAt } = await import("./fake-element.ts");
+	const fb = fakeAt("html", "body", "div#android", "div#android-stage.b-stage", "main#left", "div.android-screen", "canvas#fb") as unknown as EventTarget;
+	const on = (key: string, m: { meta?: boolean; ctrl?: boolean } = {}) => pageKeyOf({ key, metaKey: !!m.meta, ctrlKey: !!m.ctrl, isComposing: false, target: fb });
+	for (const phase of ["phone", "landing"] as const) {
+		androidUi.set({ phase });
+		// ⌘S/Ctrl+S, ⌘K/Ctrl+K and ⌘//Ctrl+/ are the page's on every computer.
+		assert.deepEqual([on("s", { meta: true }), on("s", { ctrl: true }), on("k", { meta: true }), on("K", { ctrl: true }), on("/", { meta: true }), on("/", { ctrl: true })],
+			["save", "save", "commands", "commands", "keys", "keys"], phase);
+		// Everything else reaches Android as today: Esc (Back), Enter, letters, and the other ⌘ and Ctrl keys.
+		const android: Array<[string, { meta?: boolean; ctrl?: boolean }?]> = [
+			["Escape"], ["Enter"], ["s"], ["k"], ["/"], ["a", { ctrl: true }], ["c", { meta: true }], ["v", { ctrl: true }], ["z", { ctrl: true }],
+			["Meta", { meta: true }], ["Control", { ctrl: true }], ["Enter", { meta: true }], ["Backspace"], ["ArrowLeft"], ["F5"],
+		];
+		for (const [key, m] of android) assert.equal(on(key, m), null, `${phase}: ${key} ${JSON.stringify(m ?? {})}`);
+	}
+	// A key typed while an IME composes is the IME's.
+	assert.equal(pageKeyOf({ key: "s", metaKey: true, ctrlKey: false, isComposing: true, target: fb }), null);
+	androidUi.set({ phase: "landing" });
+	// android.ts: the page's keys from the load on (beside the forward to Android), and the forward leaves them out,
+	// their keydown and their keyup.
+	const main = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(main, /\ndocument\.addEventListener\("keydown", pageKeyDown\);\n/);
+	assert.match(main, /const onKey = \(down: boolean\) => \(e: KeyboardEvent\) => \{\n\t\tif \(document\.activeElement !== canvas \|\| pageKeyOf\(e\)\) return;/);
+	assert.ok(main.indexOf('document.addEventListener("keydown", pageKeyDown);') < main.indexOf("function inputs(vm: KernelHandle)"), "registered before any machine runs");
+});

@@ -48,14 +48,19 @@ export function rovingStep(at: number, n: number, key: string): number | null {
 	return null;
 }
 
-/** What a key does in an open menu: the focus moves to item `to`, the focused item is chosen, or the menu closes. */
-export type MenuKey = { to: number } | "choose" | "close" | null;
+/**
+ * What a key does in an open menu: the focus moves to item `to`, the focused item is chosen, the menu closes with the
+ * focus on its key, or the menu is left (closed, and the Tab goes on from its key, as from a menu button).
+ */
+export type MenuKey = { to: number } | "choose" | "close" | "leave" | null;
 /**
  * A key in an open menu of `n` items, the focus on item `at` (-1: none, the focus on its key): Down and Up move and
- * wrap, Home and End go to the ends; Enter or Space chooses the focused item; Esc or Tab closes it; null: nothing.
+ * wrap, Home and End go to the ends; Enter or Space chooses the focused item; Esc closes it; Tab (and Shift+Tab) leaves
+ * it; null: nothing.
  */
 export function menuKey(at: number, n: number, key: string): MenuKey {
-	if (key === "Escape" || key === "Tab") return "close";
+	if (key === "Escape") return "close";
+	if (key === "Tab") return "leave";
 	if (key === "Enter" || key === " ") return at < 0 ? null : "choose";
 	const along = key === "ArrowDown" ? "ArrowRight" : key === "ArrowUp" ? "ArrowLeft" : key === "Home" || key === "End" ? key : null;
 	const to = along === null ? null : rovingStep(at, n, along);

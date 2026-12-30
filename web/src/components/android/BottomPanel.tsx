@@ -4,13 +4,10 @@
 // along, over one pane each, all mounted; the terminal's pane keeps its size and only hides. Transfers lists this tab's
 // transfers and installs, its tab counting the running ones.
 import type { KeyboardEvent } from "react";
-import { flushSync } from "react-dom";
 import { rovingStep } from "../../android-focus.ts";
 import { transferLine, transferPct, transfersRunning } from "../../android-transfers.ts";
-import {
-	agentOf, agentOff, androidUi, bottomShown, debugOff, filesApi, hideTerm, phoneDebugOf, showTerm, termApi, termOff, termShapeFor, termShown, termStartNeeded, uiBottom,
-	uiBottomToggle, useAndroidUi, type BottomTab,
-} from "../../android-ui.ts";
+import { agentOf, agentOff, androidUi, bottomShown, debugOff, filesApi, phoneDebugOf, termOff, uiBottomToggle, useAndroidUi, type BottomTab } from "../../android-ui.ts";
+import { showTab, toggleTerm } from "../../commands.ts";
 import {
 	AI_NO_STEPS, BOTTOM_TABS, BOTTOM_TABS_LABEL, CANCEL_LABEL, LINK_ROWS, TERM_LABEL, TERM_TIP, TRANSFER_DIR, TRANSFERS_NONE, crashTabLabel, transfersTabLabel,
 } from "../../wasmdroid-text.ts";
@@ -20,26 +17,6 @@ import { FillLine } from "./FillLine.tsx";
 import { LogPane } from "./LogPane.tsx";
 import { TermPanel } from "./TermPanel.tsx";
 import { TermSheet } from "./TermSheet.tsx";
-
-/**
- * Terminal: hides it when it shows. Else it shows, and a shell of the layout's shape starts when none ran yet
- * (termStartNeeded); after an end it shows that end's line and New shell. Both in one flushSync, so the sheet's input
- * takes the focus in the tap (a phone raises its keyboard).
- */
-function toggleTerm() {
-	const s = androidUi.get(), { term, layout } = s;
-	if (termShown(s)) return hideTerm();
-	flushSync(() => {
-		showTerm();
-		if (termStartNeeded(term, layout)) void termApi()?.open(termShapeFor(layout));
-	});
-}
-
-/** Shows tab `t`; Terminal as its own press does (a shell starts when none ran). */
-function showTab(t: BottomTab) {
-	if (t !== "terminal") return uiBottom(t);
-	if (!termShown(androidUi.get())) toggleTerm();
-}
 
 const TAB_ORDER: readonly BottomTab[] = ["logcat", "crashes", "terminal", "steps", "transfers"];
 const TAB_IDS: Record<BottomTab, string> = { logcat: "tab-logcat", crashes: "tab-crashes", terminal: "row-term", steps: "tab-steps", transfers: "tab-transfers" };

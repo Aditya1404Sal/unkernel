@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // Settings: a search over its rows (settings-search.ts), then Phone (Android, CPUs, Screen, Kind, the restart line,
-// Theme), This browser (each version's download, the saved phones, Delete everything), Help and the report's box
-// (#android-report). A search hides rows and never unmounts them: android.ts wires #cpus.
+// Theme: the store's choice, which the command list sets too), This browser (each version's download, the saved
+// phones, Delete everything), Help (Keyboard shortcuts first, with its key) and the report's box (#android-report). A
+// search hides rows and never unmounts them: android.ts wires #cpus.
 import { useEffect, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { THEME_KEY, type ThemePref } from "../../android-theme.ts";
-import { androidUi, openNews, panelShown, pageTheme, phonesApi, reloadWith, uiDownloads, uiPanel, useAndroidUi, type AndroidUi } from "../../android-ui.ts";
+import type { ThemePref } from "../../android-theme.ts";
+import { androidUi, openNews, panelShown, pageTheme, phonesApi, reloadWith, uiDownloads, uiPalette, uiPanel, useAndroidUi, type AndroidUi } from "../../android-ui.ts";
 import type { AndroidVersion } from "../../android-versions.ts";
+import { modKey } from "../../commands.ts";
 import { settingsMatch } from "../../settings-search.ts";
 import { sharedCircle } from "../../shared-circle.ts";
 import { hasPhoneRow } from "../../wasmdroid-kind.ts";
 import { storedBytes } from "../../wasmdroid-store.ts";
 import {
-	APP_WORKS_LABEL, CANCEL_LABEL, CPUS_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_EVERYTHING_LABEL, DELETE_LABEL, DETAILS_LABEL, DOWNLOAD_FIRST, KIND_FULL, KIND_LABEL, KIND_LITE, LEGAL_LINK,
+	APP_WORKS_LABEL, CANCEL_LABEL, CPUS_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_EVERYTHING_LABEL, DELETE_LABEL, DETAILS_LABEL, DOWNLOAD_FIRST, KEYS_LABEL, KIND_FULL, KIND_LABEL, KIND_LITE, LEGAL_LINK,
 	LICENCES_LINK, NEWS_LABEL, NO_STORAGE, PHONE_LABEL, PHONE_RESTART_NOTE, REPORT_PROBLEM_LABEL, SAVED_PHONES_ROW, SETTINGS_SEARCH_LABEL, SETTINGS_WORDS, THEME_LABEL,
 	THIS_BROWSER_LABEL, canDelete, deleteAsk, deleteSavesLine, downloadName, savedTotal, settingsNone, sizeText,
 } from "../../wasmdroid-text.ts";
@@ -78,18 +80,10 @@ function Group({ title, hidden, children }: { title: string; hidden: boolean; ch
 
 export function SettingsPanel({ query = "" }: { query?: string }) {
 	const [q, setQ] = useState(query);
-	const [look, setLook] = useState<ThemePref>(() => pageTheme.pref());
+	// The store's choice (android-main.tsx's watchTheme): a pick here, the command list's, or another tab's.
+	const look = useAndroidUi((s) => s.look);
 	const [reporting, setReporting] = useState(false);
-	// The choice made in another tab (unkernel.dev's Settings).
-	useEffect(() => {
-		const f = (e: StorageEvent) => { if (e.key === THEME_KEY || e.key === null) setLook(pageTheme.pref()); };
-		addEventListener("storage", f);
-		return () => removeEventListener("storage", f);
-	}, []);
-	const pick = (e: ChangeEvent<HTMLInputElement>) => {
-		pageTheme.set(e.currentTarget.value as ThemePref);
-		setLook(pageTheme.pref());
-	};
+	const pick = (e: ChangeEvent<HTMLInputElement>) => pageTheme.set(e.currentTarget.value as ThemePref);
 	const phase = useAndroidUi((s) => s.phase);
 	const has1440 = useAndroidUi((s) => s.has1440);
 	const screen = phase === "phone" && has1440;
@@ -105,6 +99,7 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 
 	const found = (words: string) => settingsMatch(q, words);
 	const show = {
+		keys: found(SETTINGS_WORDS.keys),
 		android: versionRow && found(SETTINGS_WORDS.android),
 		cpus: found(SETTINGS_WORDS.cpus),
 		screen: screen && found(SETTINGS_WORDS.screen),
@@ -121,7 +116,7 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 	const download = (d: { v: AndroidVersion; here: boolean }) => found(`${downloadName(d.v)} ${SETTINGS_WORDS.download}${d.here ? ` ${SETTINGS_WORDS.delete}` : ""}`);
 	const phoneGroup = show.android || show.cpus || show.screen || show.kind || show.theme;
 	const browserGroup = downloads.some(download) || show.saved || show.everything;
-	const helpGroup = show.news || show.app || show.report || show.details || show.legal;
+	const helpGroup = show.keys || show.news || show.app || show.report || show.details || show.legal;
 	const nothing = !phoneGroup && !browserGroup && !helpGroup;
 	return (
 		<>
@@ -180,6 +175,8 @@ export function SettingsPanel({ query = "" }: { query?: string }) {
 			</Group>
 			<Group title="Help" hidden={!helpGroup}>
 				<nav className="b-set-list" aria-label="Help">
+					<button type="button" className="b-set-row" data-row="keys" hidden={!show.keys} onClick={(e) => { openedBy(e.currentTarget); androidUi.set(sheetClosed); uiPalette("keys"); }}>
+						<span>{KEYS_LABEL}</span><kbd className="b-kbd">{modKey("/")}</kbd></button>
 					<button type="button" className="b-set-row" data-row="news" hidden={!show.news} onClick={(e) => { openedBy(e.currentTarget); openNews(sheetClosed); }}>
 						<span>{NEWS_LABEL}</span><ChevronIcon size={11} /></button>
 					<button type="button" className="b-set-row" data-row="app" hidden={!show.app} aria-expanded={apkPanel} aria-controls="apk-panel"

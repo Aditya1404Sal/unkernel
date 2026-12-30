@@ -136,8 +136,8 @@ test("Settings' Help and This phone's Advanced are today's controls; Advanced ke
 	const settings = component("SettingsPanel.tsx");
 	const at = settings.indexOf('<nav className="b-set-list" aria-label="Help">');
 	const nav = settings.slice(at, settings.indexOf("</nav>", at));
-	assert.deepEqual([...nav.matchAll(/<button(?: id="([\w-]+)")?/g)].map((m) => m[1] ?? null), [null, null, "android-report-open", "settings-details"]);
-	for (const label of ["<span>{NEWS_LABEL}</span>", "<span>{APP_WORKS_LABEL}</span>", "<span>{REPORT_PROBLEM_LABEL}</span>", "<span>{DETAILS_LABEL}</span>", "{LEGAL_LINK}", "{LICENCES_LINK}"]) assert.ok(nav.includes(label), label);
+	assert.deepEqual([...nav.matchAll(/<button(?: id="([\w-]+)")?/g)].map((m) => m[1] ?? null), [null, null, null, "android-report-open", "settings-details"]);
+	for (const label of ["<span>{KEYS_LABEL}</span>", "<span>{NEWS_LABEL}</span>", "<span>{APP_WORKS_LABEL}</span>", "<span>{REPORT_PROBLEM_LABEL}</span>", "<span>{DETAILS_LABEL}</span>", "{LEGAL_LINK}", "{LICENCES_LINK}"]) assert.ok(nav.includes(label), label);
 	assert.match(nav, /aria-controls="apk-panel"/);
 	assert.ok(!/id="delete-download/.test(settings) && !settings.includes("row-off"), "This phone's, not Settings'");
 	const phone = component("ThisPhone.tsx");
@@ -356,7 +356,7 @@ test("files: a hover or focus on a file shows Get, on a folder Get as .zip", asy
 });
 
 test("files: Add files opens the picker at once", async () => {
-	const { chooseFiles } = await loadTsx(FILES_PANEL);
+	const { chooseFiles } = await import("../src/commands.ts");
 	const clicked: string[] = [];
 	const g = globalThis as { document?: unknown };
 	g.document = { getElementById: (id: string) => ({ click: () => clicked.push(id) }) };
@@ -401,8 +401,9 @@ test("files: the panel's controls follow filesOff as today", async () => {
 	assert.match(panel, /className="b-files-choose" disabled=\{off\}/);
 	assert.match(rail, /<Item id="row-files" p="files" controls="files-panel"[^\n]*off=\{filesIsOff\}/);
 	assert.match(rail, /filesIsOff = useAndroidUi\(filesOff\)/);
-	// Opening Files reads the folders and the open folder, as Refresh does.
-	assert.match(rail, /if \(!open\) filesApi\(\)\?\.refresh\(\);/);
+	// Opening Files reads the folders and the open folder, as Refresh does (commands.ts openFiles, the list's too).
+	assert.match(rail, /const toggleFiles = \(\) => \(filesShown\(androidUi\.get\(\)\) \? uiFiles\(\{ filesOpen: false \}\) : openFiles\(\)\);/);
+	assert.match(readFileSync(`${web}src/commands.ts`, "utf8"), /export function openFiles\(\) \{\n\tuiFiles\(\{ filesOpen: true \}\);\n\tfilesApi\(\)\?\.refresh\(\);\n\}/);
 	// A pick goes through filesPicked; the portal opens no picker (it shows only while files move).
 	assert.match(panel, /<input id="filesinput" type="file" multiple hidden onChange=\{picked\} \/>/);
 	assert.match(panel, /filesPicked\(files\)/);
@@ -1433,8 +1434,10 @@ test("this phone: the name card, the card after a save and the share sender's ca
 	const cards = component("SaveCards.tsx"), share = component("ShareCards.tsx");
 	for (const body of [fnBody(cards, "export function SaveNameCard("), fnBody(cards, "export function SaveCard("), fnBody(share, "export function ShareCard(")])
 		assert.ok(!/createPortal|<Dialog|<Alert\b/.test(body));
-	// What opens one opens Phones: Save from the status bar first; a share once someone opened its link (android.ts).
-	assert.match(component("StatusBar.tsx"), /flushSync\(\(\) => uiPanel\("phones"\)\);/);
+	// What opens one opens Phones: Save from the status bar (and ⌘S, the list: commands.ts saveMyPhone) first; a share
+	// once someone opened its link (android.ts).
+	assert.match(component("StatusBar.tsx"), /const saveFromStatus = \(\) => runCommand\("save"\);/);
+	assert.match(readFileSync(`${web}src/commands.ts`, "utf8"), /function saveMyPhone\(\) \{\n\tflushSync\(\(\) => uiPanel\("phones"\)\);/);
 	assert.match(page(), /if \(st\.stage === "joined" && androidUi\.get\(\)\.share\?\.stage !== "joined"\) \{\n\t+uiToast\(\{ msg: SHARE_JOINED, stay: true \}\);\n\t+uiPhonesOpen\(true\);/);
 });
 

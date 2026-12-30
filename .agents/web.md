@@ -2855,7 +2855,8 @@ panel's rows, tiles and settings with their components.
     most its native size. Before Start the start block (`StartBlock.tsx`) is
     in the screen, over the chosen phone's hatched outline: the version
     line, a first visit's headline and lead (`leadText`), Start `#start`
-    with its Enter cap and its states (Checking, Getting Android N ready
+    with its Enter cap (Enter presses it: The page's keys below) and its
+    states (Checking, Getting Android N ready
     with a green fill line, Starting), under it the human check `#ts`
     (compact where its room is under 300 px, `turnstileSize`) and the
     states' controls (`#download-again`, `#boot-fresh`, `#copy-link`,
@@ -2873,8 +2874,11 @@ panel's rows, tiles and settings with their components.
     no menu; every save sends that wake first and waits for it, so no save
     keeps a screen Lock screen turned off), Restart Android
     `#power-restart` (`#restart`'s question) and Turn off `#row-off` (Off's
-    stop, as in v12). Down and Up move, Enter chooses, Esc or Tab closes it
-    and the focus goes back to Power. A file dragged over the page while the
+    stop, as in v12). Down and Up move, Enter chooses, Esc closes it and the
+    focus goes back to Power; Tab and Shift+Tab close it and go on from Power
+    to the next (or the previous) control, as from a menu button (`menuKey`
+    "leave": Power takes the focus and the browser's own Tab moves it on). A
+    file dragged over the page while the
     phone runs shows the drop targets over the stage (`DropTargets.tsx`; see
     Files below).
   - The bottom panel (`BottomPanel.tsx`, `#android-bottom`): the tabs Logcat
@@ -2926,10 +2930,12 @@ panel's rows, tiles and settings with their components.
     tab's phone's last save, `tabSavedAt()`: its row, the saved phone it
     continued or its newer save; "saved" when that time is not known yet;
     "not saved" only without a save; while the
-    session can save; a press opens Phones, then is Save my phone's, and it
+    session can save; a press is Save my phone's command, as ⌘S: Phones
+    opens, then `#row-save`'s own press; it
     is aria-disabled while a save runs), `#status-bell` (the count of the
     notices open; a press hides or shows their stack) and
-    `#status-keys` (hidden for now).
+    `#status-keys` ("⌘K every action", Ctrl+K off Apple devices; a press
+    opens the command list).
   The notices (`Notices.tsx`) are cards in the stage: in the wide layout
   stacked at its bottom right, over it; in the phone layout in the flow
   above the phone. They are the card of a visit that cannot run Android
@@ -2941,6 +2947,43 @@ panel's rows, tiles and settings with their components.
   Close, which hides it until its cause comes again. The phone layout is
   interim: the rail is a bar along the bottom edge, and the side panel and
   the bottom panel's panes are sheets over the stage.
+- **The page's keys and its two lists** (`src/commands.ts`,
+  `CommandList.tsx`, `Shortcuts.tsx`; `web/test/commands.test.ts`): ⌘S, ⌘K
+  and ⌘/ (and Ctrl+S, Ctrl+K and Ctrl+/, on every computer) are the page's
+  wherever the focus is but a dialog (`Dialog.tsx` keeps a dialog's keys;
+  the power key's menu counts as one), also while the phone's screen has
+  the focus: `src/android.ts`'s forward to Android (`onKey`) leaves them
+  out (`pageKeyOf`), so an Android app does not get Ctrl+S; every other key
+  reaches Android as before (Esc is Back), and the terminal's Ctrl keys stay
+  the shell's (wterm takes them first). Enter presses Start only before
+  Android runs, with the focus on the body, the stage or the Phones panel
+  off any control (a focused button's Enter is its own press; on `#fb`, in a
+  field or in a dialog Enter is not Start's). The document's `keydown`
+  (`pageKeyDown`, from the load on) runs them and keeps the browser's default
+  (no Save Page As); a held key runs once. ⌘S is Save my phone (as
+  `#status-save`; nothing while Save cannot run), ⌘K opens the command list
+  (`#command-list`), ⌘/ the shortcuts list (`#shortcuts`); the lists write ⌘
+  on macOS, iPadOS and iOS and Ctrl elsewhere (`core/commands.ts` `isApple`,
+  `modKey`). The command list is a search field (`#command-search`,
+  Settings' rule: `matchCommands`) over the page's actions (`commandsOf`):
+  Start or Continue before Android runs; Save my phone, Install APK and Add
+  files once it runs; each panel and each bottom tab (opened, as their
+  control's first press opens them); Theme Auto, Dark and Light; Full screen
+  and Restart Android once it runs; Keyboard shortcuts, What's new and
+  About. Each runs the function its own control calls (`runCommand`;
+  `src/android.ts` gives Start's, Save my phone's and Install APK's through
+  `pageAction`), never a click on that control; one that takes no press now
+  is listed dimmed with why, in the page's words for that state where it has
+  them (a save runs, the session ended, Start's own waiting words). A press
+  on a row, or Enter in the field on the first match, closes the list (the
+  focus goes back where it was, `useFocusReturn`) and runs it; Down and Up
+  move along the field and the rows; Esc in the field clears it first, then
+  closes the list, and so does ⌘K. The shortcuts list names Esc (Back),
+  Enter, ⌘S, ⌘K and ⌘/ with the platform's modifier, and that Android does
+  not get the page's three; Close, Esc or ⌘/ closes it. In either list the
+  page's other two shortcuts close it and run (`listKey`: the lists are
+  dialogs, whose keys the document never sees). With a coarse pointer the
+  field and the rows are touch-sized (`--hit`).
 - **The legal footer and the Legal page**: `LegalFoot.tsx`
   (`.android-legal`) is the stage's foot in both phases (`Stage.tsx`, under
   the key pill; `--legal-h` with the stage's padding, its own height on a
@@ -3087,12 +3130,15 @@ panel's rows, tiles and settings with their components.
     the hidden native select `#cpus`), Screen,
     Kind (17 while a phone runs; Restart's question, then `restartAsKind`),
     the amber restart line (only while a phone runs) and Theme (Auto, Dark,
-    Light). This browser: each
+    Light: the store's choice, which the command list's Theme sets too).
+    This browser: each
     served version's download with its size (`storedBytes`, read while the
     panel shows; the running one's as Delete download counts it, with
     `#settings-delete-download`, which opens This phone's Advanced and presses
     `#delete-download`), the saved phones' total, and before Start Delete
-    everything `#delete` with its question and `#download-first`. Help: What's
+    everything `#delete` with its question and `#download-first`. Help:
+    Keyboard shortcuts (with its key, ⌘/ or Ctrl+/; it opens the shortcuts
+    list), What's
     new, Will my app work?, Report a problem `#android-report-open` (whose two
     links `src/android.ts` makes at each click) with the report's box
     `#android-report`, Details `#settings-details`, Legal and Licences.

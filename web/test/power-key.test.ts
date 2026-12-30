@@ -11,6 +11,8 @@ import { menuKey } from "../src/android-focus.ts";
 import { KEY_WAKEUP, SCREEN_KEY_MS, screenLock } from "../src/android-input.ts";
 import { androidUi, askRestart, powerItems, uiPower } from "../src/android-ui.ts";
 import { LOCK_SCREEN_LABEL, POWER_LABEL, RESTART_LABEL, TURN_OFF_LABEL } from "../src/wasmdroid-text.ts";
+import { loadTsx } from "./load-tsx.ts";
+import { byId, find, runHooks } from "./run-hooks.ts";
 
 const src = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const part = (name: string) => src(`../src/components/android/${name}`);
@@ -58,7 +60,9 @@ test("power: arrows move, Enter chooses, Esc closes and the focus goes back to #
 		menuKey(1, 3, "Home"), menuKey(1, 3, "End")], [{ to: 1 }, { to: 0 }, { to: 2 }, { to: 0 }, { to: 2 }, { to: 0 }, { to: 2 }]);
 	// Enter (or Space) chooses the focused item; on the key it is the key's own press.
 	assert.deepEqual([menuKey(1, 3, "Enter"), menuKey(1, 3, " "), menuKey(-1, 3, "Enter")], ["choose", "choose", null]);
-	assert.deepEqual([menuKey(1, 3, "Escape"), menuKey(-1, 3, "Escape"), menuKey(1, 3, "Tab")], ["close", "close", "close"]);
+	assert.deepEqual([menuKey(1, 3, "Escape"), menuKey(-1, 3, "Escape")], ["close", "close"]);
+	// Tab (and Shift+Tab) leaves it, as from a menu button: the menu closes and the focus goes on from the key.
+	assert.deepEqual([menuKey(1, 3, "Tab"), menuKey(-1, 3, "Tab")], ["leave", "leave"]);
 	assert.deepEqual([menuKey(1, 3, "ArrowLeft"), menuKey(1, 3, "a"), menuKey(-1, 0, "ArrowDown")], [null, null, null]);
 	// The menu runs those over its items that take a press. Open, the first takes the focus; closed (Esc, a pick, the
 	// key, a press outside), a focus left in the menu goes back to the key.
@@ -74,6 +78,44 @@ test("power: arrows move, Enter chooses, Esc closes and the focus goes back to #
 	assert.equal(androidUi.get().bench.power, true);
 	uiPower(false);
 	assert.equal(androidUi.get().bench.power, false);
+});
+
+test("power: Tab and Shift+Tab close the menu and move on from the power key; Esc closes it with the focus on the key", async (t) => {
+	const { PowerKey } = await loadTsx(new URL("../src/components/android/PowerKey.tsx", import.meta.url)) as { PowerKey: () => null };
+	// No DOM: the menu's items, the key and the focus are stand-ins the component's refs and document point to.
+	const doc: { activeElement: unknown; addEventListener(): void; removeEventListener(): void } = { activeElement: null, addEventListener() {}, removeEventListener() {} };
+	const g = globalThis as { document?: unknown };
+	g.document = doc;
+	t.after(() => { delete g.document; uiPower(false); });
+	const focused: string[] = [];
+	const el = (name: string) => ({ name, focus() { focused.push(name); doc.activeElement = this; }, click() {} });
+	const list = [el("lock"), el("restart"), el("off")], key = el("key");
+	const run = runHooks(PowerKey, {});
+	let out = run.render();
+	(byId(out, "row-power").props.ref as { current: unknown }).current = key;
+	(byId(out, "power-menu").props.ref as { current: unknown }).current = { querySelectorAll: () => list, contains: (x: unknown) => list.includes(x as never) };
+	const press = (k: string, shiftKey = false) => {
+		const e = { key: k, shiftKey, prevented: false, stopped: false, preventDefault() { e.prevented = true; }, stopPropagation() { e.stopped = true; } };
+		(find(out, (x) => x.props.className === "b-power").props.onKeyDown as (e: unknown) => void)(e);
+		out = run.render();
+		return e;
+	};
+	for (const shift of [false, true]) {
+		uiPower(true);
+		out = run.render();
+		list[1]!.focus();
+		focused.length = 0;
+		const e = press("Tab", shift);
+		// The key takes the focus first and the browser's own Tab goes on from it: to the next control (Shift: the one before).
+		assert.deepEqual([e.prevented, androidUi.get().bench.power, focused], [false, false, ["key"]], shift ? "Shift+Tab" : "Tab");
+	}
+	uiPower(true);
+	out = run.render();
+	list[2]!.focus();
+	focused.length = 0;
+	const esc = press("Escape");
+	assert.deepEqual([esc.prevented, androidUi.get().bench.power, focused], [true, false, ["key"]], "Esc: closed, the focus on the key");
+	run.unmount();
 });
 
 test("power: Restart opens today's restart question", () => {

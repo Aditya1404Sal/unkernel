@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The key pill's power key (#row-power) and its menu above it (#power-menu): Lock screen, Restart Android, Turn off.
-// android.ts wires the key, Lock screen and Turn off once: the menu is always mounted, only hidden while closed.
+// android.ts wires the key, Lock screen and Turn off once: the menu is always mounted, only hidden while closed. Esc
+// closes it with the focus on the key; Tab and Shift+Tab close it and go on to the control after (before) the key.
 import { useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { menuKey } from "../../android-focus.ts";
 import { askRestart, powerItems, uiPower, useAndroidUi, type PowerItem as Item } from "../../android-ui.ts";
@@ -37,6 +38,11 @@ export function PowerKey() {
 		const list = items(menuRef.current);
 		const to = menuKey(list.indexOf(document.activeElement as HTMLButtonElement), list.length, e.key);
 		if (to === null) return;
+		// Tab and Shift+Tab: the key takes the focus, and the browser's own Tab goes on from it.
+		if (to === "leave") {
+			keyRef.current?.focus({ preventScroll: true });
+			return uiPower(false);
+		}
 		e.preventDefault();
 		e.stopPropagation();
 		if (to === "close") uiPower(false);

@@ -5,6 +5,7 @@
 import type { ChangeEvent } from "react";
 import { relParts, type FolderCount, type SharedFile } from "../../android-files.ts";
 import { androidUi, filesApi, filesOff, filesPicked, uiFiles, useAndroidUi, type FilesListUi, type FoldersUi } from "../../android-ui.ts";
+import { chooseFiles } from "../../commands.ts";
 import {
 	ADD_FILES_LABEL, DCIM_LABEL, FILES_DROP, FILES_EMPTY, FILES_KEEP, FILES_READING, FILES_TABS, FILES_TREE_LABEL, GET_LABEL, GET_ZIP_LABEL, GETTING_LABEL,
 	REFRESH_LABEL, fileAge, fileSizeText, filesListFailed, folderLine, getFileLabel, getFolderLabel, olderNotListed, roomFree, type FilesTab,
@@ -16,8 +17,6 @@ type Listed = Extract<FilesListUi, { state: "ok" }>;
 /** A listed file's age: its mtime on the guest's clock, dated by when the guest listed. */
 const ageOf = (f: SharedFile, l: Listed) => fileAge(new Date(l.at - (l.guestNow - f.mtime) * 1000), new Date(l.at));
 
-/** Add files: the picker at once. */
-export const chooseFiles = () => document.getElementById("filesinput")?.click();
 /** A folder pressed: the open one closes; another opens in its place and is read. */
 export function toggleFolder(tab: FilesTab) {
 	if (androidUi.get().filesTab === tab) uiFiles({ filesTab: null });

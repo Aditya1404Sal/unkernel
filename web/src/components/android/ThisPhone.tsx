@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 import { androidUi, askRestart, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
 import { uptimeText } from "../../android-view.ts";
+import { toggleFullScreen } from "../../commands.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
 import { newTabHref } from "../../tab-phone.ts";
 import { LOCAL_RUN, MEMORY_OVERRIDE } from "../../wasmdroid.ts";
@@ -22,7 +23,6 @@ import { useEachSecond } from "./StatusBar.tsx";
 
 /** What a Save waits for (the status line save's "waits: <what> (...)"), else null. */
 const saveWaits = (line: string | undefined) => /^waits: (.*?) \(the status line /.exec(line ?? "")?.[1] ?? null;
-const full = () => void (document.fullscreenElement ? document.exitFullscreen() : document.getElementById("left")?.requestFullscreen())?.catch(() => {});
 
 export function ThisPhone() {
 	const canSave = useAndroidUi((s) => s.canSave);
@@ -54,7 +54,7 @@ export function ThisPhone() {
 			<ShareCard />
 			<SaveCard />
 			<div className="b-links">
-				<button id="row-full" type="button" className="b-link" onClick={full}><FullscreenIcon on={!!document.fullscreenElement} size={14} />{FULL_SCREEN_LABEL}</button>
+				<button id="row-full" type="button" className="b-link" onClick={toggleFullScreen}><FullscreenIcon on={!!document.fullscreenElement} size={14} />{FULL_SCREEN_LABEL}</button>
 				<button id="restart" type="button" className="b-link" title={note} onClick={askRestart}><RebootIcon size={14} />{RESTART_LABEL}</button>
 				<p className="b-note">{note}</p>
 			</div>

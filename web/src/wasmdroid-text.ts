@@ -318,7 +318,28 @@ export const savedTotal = (n: number, bytes: number) => (n === 0 ? "None" : `${n
 export const DELETE_EVERYTHING_LABEL = "Delete everything wasmdroid keeps";
 export const APP_WORKS_LABEL = "Will my app work?";
 export const DETAILS_LABEL = "Details";
+/**
+ * The page's keys and its two lists (commands.ts): the status bar's "⌘K every action", the command list
+ * (CommandList.tsx), the shortcuts list (Shortcuts.tsx, Settings' Help row) and its rows, and the commands' names.
+ */
+export const EVERY_ACTION = "every action";
+export const COMMANDS_LABEL = "Every action";
+export const COMMANDS_SEARCH_LABEL = "Search actions";
+export const commandsNone = (q: string) => `No action matches “${q}”.`;
+export const KEYS_LABEL = "Keyboard shortcuts";
+export const KEYS_ROWS = { back: "Back, while the phone's screen has the focus", start: "Start or Continue, before Android runs", commands: "Every action, with a search" } as const;
+/** The shortcuts list's foot: `mod` is the platform's modifier as the list writes it (⌘ or Ctrl+). */
+export const keysNote = (mod: string) => `${mod}S, ${mod}K and ${mod}/ are the page's, also on the phone's screen: Android does not get them.`;
+export const INSTALL_APK_LABEL = "Install APK", ABOUT_LABEL = "About";
+export const THEME_CHOICES = { auto: "Auto", dark: "Dark", light: "Light" } as const;
+export const themeCommand = (choice: string) => `${THEME_LABEL}: ${choice}`;
+/** Why an action of the command list cannot run now, where the page has no words of its own for that state. */
+export const NOT_RUNNING = "Android is not running yet";
+export const STILL_STARTING = "Android is still starting; try again in a moment";
+export const SESSION_ENDED = "this session has ended; reload the page to start it again";
+export const APK_RUNS = "an APK install runs; try again when it is done";
 export const SETTINGS_WORDS = {
+	keys: `${KEYS_LABEL} keys`,
 	android: "Android version 15 16 17",
 	cpus: "CPUs processors cores",
 	screen: "Screen size resolution 480p 720p 1080p 1440p",

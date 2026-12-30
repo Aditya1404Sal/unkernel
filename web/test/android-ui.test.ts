@@ -1923,9 +1923,10 @@ test("bench: showTerm opens the terminal tab in wide and the sheet in the phone 
 	showTerm();
 	openMore();
 	assert.deepEqual([termShown(androidUi.get()), panelOf()], [false, "more"], "More hides it");
-	// The Terminal tab toggles the terminal.
+	// The Terminal tab toggles the terminal (commands.ts toggleTerm, which the command list runs too).
 	const tabs = readFileSync(new URL("../src/components/android/BottomPanel.tsx", import.meta.url), "utf8");
-	assert.match(tabs, /if \(termShown\(s\)\) return hideTerm\(\);/);
+	assert.match(readFileSync(new URL("../src/commands.ts", import.meta.url), "utf8"), /export function toggleTerm\(\) \{\n\tconst s = androidUi\.get\(\), \{ term, layout \} = s;\n\tif \(termShown\(s\)\) return hideTerm\(\);/);
+	assert.match(tabs, /import \{ showTab, toggleTerm \} from "\.\.\/\.\.\/commands\.ts";/);
 	assert.match(tabs, /onClick=\{t === "terminal" \? toggleTerm : \(\) => uiBottomToggle\(t\)\}/);
 });
 
@@ -2093,7 +2094,8 @@ test("phones: a version pick sets the stage to Start Android N (#start-new's cho
 	assert.match(part("StartBlock.tsx"), /const continues = useAndroidUi\(stageContinues\);/);
 	const page = androidTs();
 	assert.match(page, /const ringContinues = \(\) => !!androidUi\.get\(\)\.welcome && !!offered && !androidUi\.get\(\)\.newPick;/);
-	assert.match(page, /else if \(t\?\.closest\("#start"\)\) choose\(ringContinues\(\) \? "continue" : "new"\);\n\telse if \(t\?\.closest\("#continue-saved"\)\) choose\("continue"\);\n\telse if \(t\?\.closest\("#start-new"\)\) choose\("new"\);/);
+	assert.match(page, /const pressStart = pageAction\("start", \(\) => choose\(ringContinues\(\) \? "continue" : "new"\)\);/);
+	assert.match(page, /else if \(t\?\.closest\("#start"\)\) pressStart\(\);\n\telse if \(t\?\.closest\("#continue-saved"\)\) choose\("continue"\);\n\telse if \(t\?\.closest\("#start-new"\)\) choose\("new"\);/);
 	assert.match(page, /if \(takeNewPick\(sessionStorage\)\) uiNewPick\(true\);/);
 	// Each item of the list picks through pickNewPhone; it shows checked once picked, none while the stage continues.
 	const list = part("AndroidSwitch.tsx");
@@ -2120,8 +2122,11 @@ test("phones: Continue <name> on the stage for a saved phone", (t) => {
 test("status: #status-save runs Save my phone, and is disabled while Save is", (t) => {
 	t.after(resetBench);
 	const bar = part("StatusBar.tsx");
-	// Phones opens first, so the first save's name card is in a shown panel; then #row-save's own action.
-	assert.match(bar, /function saveFromStatus\(\) \{\n\tflushSync\(\(\) => uiPanel\("phones"\)\);\n\tdocument\.getElementById\("row-save"\)\?\.click\(\);\n\}/);
+	// Save my phone's command (commands.ts, as ⌘S): Phones opens first, so the first save's name card is in a shown
+	// panel; then #row-save's own action.
+	const commands = readFileSync(new URL("../src/commands.ts", import.meta.url), "utf8");
+	assert.match(commands, /function saveMyPhone\(\) \{\n\tflushSync\(\(\) => uiPanel\("phones"\)\);\n\tkept\.save\?\.\(\);\n\}/);
+	assert.match(commands, /\tsave: saveMyPhone,\n/);
 	const tag = (src: string, id: string) => new RegExp(`<button id="${id}" [^>]*>`).exec(src)?.[0] ?? "";
 	const save = tag(part("ThisPhone.tsx"), "row-save"), status = tag(bar, "status-save");
 	for (const a of ["disabled={ended}", "aria-disabled={saving || undefined}"]) {
@@ -2129,6 +2134,7 @@ test("status: #status-save runs Save my phone, and is disabled while Save is", (
 		assert.ok(status.includes(a), `#status-save ${a}`);
 	}
 	assert.match(status, /onClick=\{saveFromStatus\}/);
+	assert.match(bar, /const saveFromStatus = \(\) => runCommand\("save"\);/);
 	assert.match(bar, /const saving = useAndroidUi\(\(s\) => s\.saving\);/);
 	// Its words: how long ago this phone was saved (savedAgo), the LED green while it is.
 	assert.match(bar, /const savedAt = useAndroidUi\(tabSavedAt\);/);
