@@ -130,7 +130,7 @@ test("look: Recent's facts run across the row under its name and buttons; a list
 	assert.match(start, /className=\{says \? "b-start-says" : "b-mono b-start-sub"\}>\{says \|\| shared \? line : wrapAtDots\(line\)\}<\/p>/);
 });
 
-test("look: Settings' groups are the panel's own rows, as the mockup: no card, a soft line between rows in view", () => {
+test("look: Settings' groups are the panel's own rows, as the design draws them: no card, a soft line between rows in view", () => {
 	const card = decls("#android #android-settings .cc-card");
 	assert.deepEqual([card.padding, card.border, card.background], ["0", "0", "none"]);
 	assert.equal(decls("#android #android-settings .cc-card-row:not([hidden]) ~ .cc-card-row")["border-top"], "1px solid var(--line-soft)");

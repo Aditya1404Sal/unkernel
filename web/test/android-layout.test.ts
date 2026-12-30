@@ -490,7 +490,7 @@ test("debug: Device's rows fit the side panel, and the old Debug sheet's rules a
 	assert.deepEqual([decls(`${row} input.field`).flex, decls(`${row} input.field`)["min-width"]], ["1 1 auto", "0"]);
 	assert.equal(decls(row)["flex-wrap"], "wrap");
 	assert.equal(decls(`${row} > :not(:first-child)`)["margin-left"], "auto");
-	// Device's and adb's rows are the panel's own (no card), as the mockup draws them: Screen's select fits beside its label.
+	// Device's and adb's rows are the panel's own (no card), as the design draws them: Screen's select fits beside its label.
 	const card = benchRule("#android .dbg-pane .cc-card");
 	assert.deepEqual([card.padding, card.border, card.background], ["0", "0", "none"]);
 	// The five speeds fit the card's width on their own line, touch included (this rule outranks the coarse one).

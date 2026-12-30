@@ -133,7 +133,7 @@ test("stateLine: its facts in order; internet only when known; the uptime only w
 	assert.deepEqual(stateLine({ ...ui, runningSince: null }, 724000), ["4 CPUs", "1080", "internet on"], "starting: no uptime");
 	assert.deepEqual(stateLine({ ...ui, ended: true }, 724000), ["4 CPUs", "1080", "internet on"], "ended: no uptime");
 	assert.deepEqual(stateLine({ cpus: null, ran: null, ended: false, net: null, runningSince: null }, 0), [], "nothing known yet");
-	// Last, the transfers' count while any runs (the Transfers tab's running ones), as the mockup's "1 transfer".
+	// Last, the transfers' count while any runs (the Transfers tab's running ones), as the design's "1 transfer".
 	assert.deepEqual(stateLine(ui, 724000, 1), ["4 CPUs", "1080", "internet on", "12m 04s", "1 transfer"]);
 	assert.deepEqual(stateLine(ui, 724000, 3).at(-1), "3 transfers");
 	assert.deepEqual(stateLine(ui, 724000, 0), stateLine(ui, 724000), "none running: no count");
