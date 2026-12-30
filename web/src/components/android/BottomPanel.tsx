@@ -21,6 +21,7 @@ import { FillLine } from "./FillLine.tsx";
 import { LogPane } from "./LogPane.tsx";
 import { focusOpener, SheetGrab, useSheetDrag } from "./Sheet.tsx";
 import { escCloses } from "./SidePanel.tsx";
+import { TabCount } from "./TabCount.tsx";
 import { TermPanel } from "./TermPanel.tsx";
 import { TermSheet } from "./TermSheet.tsx";
 
@@ -29,16 +30,16 @@ const TAB_IDS: Record<BottomTab, string> = { logcat: "tab-logcat", crashes: "tab
 
 /**
  * A tab: `id` its button, `controls` its pane; a press on the shown tab closes the panel; `rover`: the one Tab reaches;
- * `count` beside its name, red unless `plain`.
+ * `count` beside its name (TabCount.tsx).
  */
-function Tab({ id, t, controls, off, rover, label, help, count, plain }: {
-	id: string; t: BottomTab; controls: string; off: boolean; rover: boolean; label?: string; help?: string; count?: number; plain?: boolean;
+function Tab({ id, t, controls, off, rover, label, help, count }: {
+	id: string; t: BottomTab; controls: string; off: boolean; rover: boolean; label?: string; help?: string; count?: number;
 }) {
 	const on = useAndroidUi((s) => bottomShown(s, t));
 	return (
 		<button id={id} type="button" className="b-tab" aria-label={label} data-help={help} aria-expanded={on} aria-controls={controls} data-on={on || undefined}
 			disabled={off} tabIndex={rover ? 0 : -1} data-tab={t} onClick={t === "terminal" ? toggleTerm : () => uiBottomToggle(t)}>
-			{BOTTOM_TABS[t]}{!!count && <span className="b-tab-n" data-tone={plain ? "plain" : undefined} aria-hidden="true">{count}</span>}
+			{BOTTOM_TABS[t]}<TabCount t={t} n={count ?? 0} />
 		</button>
 	);
 }
@@ -130,7 +131,7 @@ export function BottomPanel() {
 				<Tab id="tab-crashes" t="crashes" controls="pane-crashes" off={debugIsOff} rover={rover === "crashes"} label={crashTabLabel(unseen)} count={unseen} />
 				<Tab id="row-term" t="terminal" controls="pane-terminal" off={termIsOff} rover={rover === "terminal"} label={TERM_LABEL} help={TERM_TIP} />
 				<Tab id="tab-steps" t="steps" controls="pane-steps" off={agentIsOff} rover={rover === "steps"} />
-				<Tab id="tab-transfers" t="transfers" controls="pane-transfers" off={false} rover={rover === "transfers"} label={transfersTabLabel(running)} count={running} plain />
+				<Tab id="tab-transfers" t="transfers" controls="pane-transfers" off={false} rover={rover === "transfers"} label={transfersTabLabel(running)} count={running} />
 			</div>
 			<div id="pane-logcat" className="b-pane" data-pane="logcat" role="region" aria-label={BOTTOM_TABS.logcat} hidden={!logcat}>{logcat && <LogPane />}</div>
 			<div id="pane-crashes" className="b-pane" data-pane="crashes" role="region" aria-label={BOTTOM_TABS.crashes} hidden={!crashTab}><CrashesPane /></div>

@@ -2872,8 +2872,11 @@ panel's rows, tiles and settings with their components.
     and Source over Settings' rows and the legal line at its foot. An item
     is lit while its sheet shows, a bottom tab's too (`tabBarShown`: Logcat
     and Crashes Debug's, the AI's steps AI's, Transfers Files', the
-    terminal and Internet More's). Files, Debug and AI are off as on the
-    rail. Rendered on a wide page too, not shown.
+    terminal and Internet More's). While the AI's accept card is the sheet
+    (`acceptSheet`, the condition of `data-accept`), AI alone is lit and a
+    press on an item does nothing, so the card stays until it is answered
+    or Stop and the sheet open before it comes back. Files, Debug and AI
+    are off as on the rail. Rendered on a wide page too, not shown.
   - The side panel (`SidePanel.tsx`, `#android-side`, named "Side panel"):
     every panel is mounted from the first paint (`#phones-panel`,
     `#files-panel`, `#debug-panel`, `#ai-panel`, `#net-panel`,
@@ -2885,7 +2888,8 @@ panel's rows, tiles and settings with their components.
     search field clears, a name edit cancels; `escCloses`, which a radio, a
     checkbox or a closed select passes). In the phone layout a panel's head
     also holds the bottom tabs it opens as their own sheets (Debug: Logcat
-    and Crashes; AI: AI steps; Files: Transfers). Wide, it pushes the stage
+    and Crashes; AI: AI steps; Files: Transfers), with the tab row's counts
+    (`TabCount.tsx`). Wide, it pushes the stage
     (`data-side="push"`) while the stage beside it still holds the phone at
     the stage's height, else it lies over the stage's left edge (`overlay`),
     ending above the bottom panel's tabs (and above the open bottom panel),
@@ -2944,7 +2948,8 @@ panel's rows, tiles and settings with their components.
     ("65,534 of 70,000 files", amber, as its HUD); a running Get as .zip has
     Cancel; a row past the 50 no longer kept stays out. An install's row is
     done once Android installed it (opened or not), else failed. Its tab
-    counts the running ones in grey, not red.
+    counts the running ones in grey, not red (`TabCount.tsx`, the one count
+    element of the tab row and the sheets' heads).
     Each tab has its pane (`#pane-logcat`,
     `#pane-crashes`, `#pane-terminal`, `#pane-steps`, `#pane-transfers`);
     the terminal's pane keeps its size and only hides. Debug's readers run

@@ -27,6 +27,7 @@ import type { RailPanel } from "./Rail.tsx";
 import { SettingsPanel } from "./SettingsPanel.tsx";
 import { focusOpener, SheetGrab, useSheetDrag } from "./Sheet.tsx";
 import { openedBy } from "./sheet-focus.ts";
+import { TabCount } from "./TabCount.tsx";
 
 /** Closes the open panel, then focuses what opens it: rail button `back`, or tab bar item `item` (flushSync: the panel is inert first). */
 function closePanel(back: string, item: TabBarItem) {
@@ -61,7 +62,7 @@ function SheetTabs({ tabs }: { tabs: readonly BottomTab[] }) {
 		<span className="b-sheet-tabs" hidden={!stack}>
 			{tabs.map((t) => (
 				<button key={t} type="button" className="b-btn small b-sheet-tab" data-tab={t} aria-label={count[t]?.[1]} onClick={() => openSheet(() => showTab(t), "#android-bottom .b-sheet-close")}>
-					{BOTTOM_TABS[t]}{!!count[t]?.[0] && <span className="b-tab-n" aria-hidden="true">{count[t][0]}</span>}
+					{BOTTOM_TABS[t]}<TabCount t={t} n={count[t]?.[0] ?? 0} />
 				</button>
 			))}
 		</span>

@@ -866,6 +866,20 @@ test("sheets: Logcat and Crashes from Debug, the terminal from More, the steps f
 	assert.deepEqual(tabsOf("files-panel"), [["transfers", BOTTOM_TABS.transfers]]);
 	assert.deepEqual([tabsOf("phones-panel"), tabsOf("net-panel")], [[], []]);
 	assert.match(head("debug-panel"), /<span class="b-sheet-tabs">/);
+	// A running transfer's count is plain, as the tab row's (red is for errors: a crash's count), drawn by one element.
+	const { loadTsx } = await import("./load-tsx.ts");
+	const { TabCount } = await loadTsx(new URL("../src/components/android/TabCount.tsx", import.meta.url)) as { TabCount: (p: { t: string; n: number }) => null };
+	const { createElement } = await import("react");
+	const { renderToStaticMarkup } = await import("react-dom/server");
+	const count = (tab: string, n: number) => renderToStaticMarkup(createElement(TabCount, { t: tab, n }));
+	assert.deepEqual([count("transfers", 2), count("crashes", 3), count("crashes", 0)],
+		['<span class="b-tab-n" data-tone="plain" aria-hidden="true">2</span>', '<span class="b-tab-n" aria-hidden="true">3</span>', ""]);
+	ui.androidUi.set({ transfers: [{ id: 1, dir: "in", name: "made-up.bin", done: 0, total: 100, state: "running" }] as never });
+	assert.match(partOf(partOf(await draw("SidePanel.tsx", "SidePanel"), /<section id="files-panel"/, "section"), /<div class="b-panel-head"/, "div"),
+		/data-tab="transfers"[^>]*>[^<]+<span class="b-tab-n" data-tone="plain" aria-hidden="true">1<\/span>/);
+	ui.androidUi.set({ transfers: [] });
+	for (const f of ["SidePanel.tsx", "BottomPanel.tsx"]) assert.match(tsxSrc(f), /<TabCount t=\{t\} n=\{/, f);
+	assert.ok(!/className="b-tab-n"/.test(tsxSrc("SidePanel.tsx") + tsxSrc("BottomPanel.tsx")), "the count's element is TabCount's alone");
 	ui.androidUi.set({ layout: "wide" });
 	assert.match(partOf(partOf(await draw("SidePanel.tsx", "SidePanel"), /<section id="debug-panel"/, "section"), /<div class="b-panel-head"/, "div"), /<span class="b-sheet-tabs" hidden="">/);
 	ui.androidUi.set({ layout: "stack" });
@@ -1061,7 +1075,7 @@ test("phones: New phone in the phone layout is a sheet with the versions as a 2 
 	assert.deepEqual([sticky.position, sticky.bottom], ["sticky", "8px"]);
 });
 
-test("sheets: the AI's accept card is a sheet in the phone layout, out of #left and in the sheet's row", () => {
+test("sheets: the AI's accept card is a sheet in the phone layout, out of #left and in the sheet's row", async (t) => {
 	const badge = tsxSrc("AgentBadge.tsx");
 	// Decided as it draws: the phone layout, not full screen, the accept card; portalled into #android (the page's grid).
 	assert.match(badge, /const sheet = stack && !full && b\?\.card === "accept";/);
@@ -1077,6 +1091,30 @@ test("sheets: the AI's accept card is a sheet in the phone layout, out of #left 
 	assert.equal(benchRule('#android[data-layout="stack"][data-accept] .b-bottom').visibility, "hidden");
 	// A question has no close: its grab springs back (no onClose); Accept and Refuse are its answers.
 	assert.match(tsxSrc("Sheet.tsx"), /d\.sheet\.style\.translate = `0 \$\{close \? d\.dy : d\.dy \/ RESIST\}px`;/);
+	// While it asks, the tab bar lights AI alone; a press on an item changes nothing behind the card, so the answer brings
+	// back the sheet the person had open (More here). Page.tsx's data-accept is the same condition.
+	const ui = await phoneLayout(t, true);
+	const { acceptSheet } = await import("../src/agent-badge.ts");
+	const { loadTsx } = await import("./load-tsx.ts");
+	const { pressTab } = await loadTsx(new URL("../src/components/android/TabBar.tsx", import.meta.url)) as { pressTab: (x: string) => void };
+	const link = (state: string) => ui.androidUi.set((s) => ({ agent: { ...s.agent, phones: { ...s.agent.phones, [s.agent.phone]: { ...AGENT_NONE,
+		link: { on: true, state, shown: null, words: null, who: null, path: null } } } } }) as never);
+	const lit = async () => [...(await draw("TabBar.tsx", "TabBar")).matchAll(/<button id="(tabbar-\w+)"([^>]*)>/g)]
+		.map((m) => [m[1], / aria-expanded="true"/.test(m[2]!), / data-on="true"/.test(m[2]!)] as const).filter(([, x, on]) => x || on).map(([id, x, on]) => `${id} ${x} ${on}`);
+	ui.uiPanel("more");
+	link("asking");
+	assert.deepEqual(await lit(), ["tabbar-ai true true"], "AI lit while it asks, nothing else expanded");
+	const before = ui.androidUi.get().bench;
+	for (const x of ["files", "ai", "more", "phones", "debug"]) pressTab(x);
+	assert.deepEqual(ui.androidUi.get().bench, before, "a press during the question changes no panel");
+	assert.equal(acceptSheet(ui.androidUi.get()), true);
+	assert.match(tsxSrc("Page.tsx"), /const accept = useAndroidUi\(acceptSheet\);/);
+	link("waiting");
+	assert.equal(acceptSheet(ui.androidUi.get()), false);
+	assert.deepEqual(await lit(), ["tabbar-more true true"], "the sheet from before the question comes back");
+	ui.androidUi.set({ layout: "wide" });
+	link("asking");
+	assert.equal(acceptSheet(ui.androidUi.get()), false, "a wide page has the card in #left's strip");
 });
 
 test("touch: the sheets' switches and text links have press areas of 40 px", () => {

@@ -14,12 +14,12 @@
 // always mounted, as android.ts writes it from its load on); and the two lists over the page, the command list
 // (CommandList.tsx, ⌘K) and the shortcuts list (Shortcuts.tsx, ⌘/).
 import { useLayoutEffect, useRef } from "react";
+import { acceptSheet } from "../../agent-badge.ts";
 import { nativeSize } from "../../android-layout.ts";
 import { panelShown, setLayout, useAndroidUi } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
-import { useBadge } from "./AgentBadge.tsx";
 import { AndroidQuestion } from "./AndroidQuestion.tsx";
 import { BottomPanel } from "./BottomPanel.tsx";
 import { CommandList } from "./CommandList.tsx";
@@ -47,8 +47,7 @@ export function Page() {
 	const side = useAndroidUi((s) => s.bench.side);
 	const bottomOpen = useAndroidUi((s) => s.bench.bottomOpen);
 	const ended = useAndroidUi((s) => s.ended);
-	const { b } = useBadge();
-	const accept = layout === "stack" && b?.card === "accept";
+	const accept = useAndroidUi(acceptSheet);
 	const page = useRef<HTMLDivElement>(null);
 	// #android is fixed to the window: its border box is the window the layout rule takes, and the screen its native
 	// size in CSS px (as Phone.tsx caps it; the ratio read again at each measure). Measured before the first paint,

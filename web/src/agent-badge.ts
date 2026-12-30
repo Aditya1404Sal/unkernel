@@ -2,11 +2,11 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // What the badge over the stage shows (AgentBadge.tsx) for a phone's AI state: its row, its LED, its buttons (Stop
 // always the last), the hand-over card or the accept card, the ring and the dim; whether the stage keeps the badge's
-// strip; the status bar's AI part; the tab's title; where a card's keys and the focus go; and how long a tap's mark
-// shows. Pure, no DOM.
+// strip; whether the accept card is the phone layout's sheet; the status bar's AI part; the tab's title; where a card's
+// keys and the focus go; and how long a tap's mark shows. Pure, no DOM.
 import { whoOf } from "./agent-wire.ts";
 import { plain } from "./android-agent.ts";
-import { REASON_CHARS, STEP_CHARS, agentDot, agentTile, type AgentUi, type AskKind } from "./android-ui.ts";
+import { REASON_CHARS, STEP_CHARS, agentDot, agentOf, agentTile, shareArrives, type AgentUi, type AndroidUi, type AskKind } from "./android-ui.ts";
 import type { AndroidVersion } from "./android-versions.ts";
 import { BADGE_AI, BADGE_ROWS, BADGE_TURN_NOTE, badgeStep, tabTitle } from "./wasmdroid-text.ts";
 
@@ -154,6 +154,10 @@ export function badgeStrip(a: AgentUi, o: Pick<BadgeOpts, "hidden" | "viewer">):
 	if (o.hidden || o.viewer) return false;
 	return a.by === "agent" || !!a.link?.on || a.state === "stopped";
 }
+
+/** The accept card is the phone layout's one sheet (Page.tsx data-accept); the tab bar lights AI and ignores presses. */
+export const acceptSheet = (s: AndroidUi): boolean =>
+	s.layout === "stack" && badgeOf(agentOf(s), { name: s.tab?.name ?? "", hidden: s.ended, viewer: shareArrives(s) })?.card === "accept";
 
 /**
  * The tab's title: "The AI needs you · <name>" while the hand-over card is up, "An AI wants to use this phone · <name>"
