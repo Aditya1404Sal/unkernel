@@ -307,8 +307,10 @@ test("card: the hand-over card has Stop as a third button", async () => {
 	assert.ok(buttons.every((x) => has(x.cls, "b-btn")));
 	assert.ok(has(buttons[2]!.cls, "ai-stop"));
 	assert.match(html, /<div class="ai-btns ai-btns3">/);
-	// Its two choices share the row evenly, Stop as wide as its word (the grid is .ai-btns's).
-	assert.equal(rule(".ai-btns3")["grid-template-columns"], "minmax(0, 1fr) minmax(0, 1fr) auto");
+	// Its two choices share the row, each at least as wide as its words, Stop as wide as its word (the grid is
+	// .ai-btns's); 8 px sides leave "Let the AI type it" room inside its border in the 300 px card.
+	assert.equal(rule(".ai-btns3")["grid-template-columns"], "minmax(min-content, 1fr) minmax(min-content, 1fr) auto");
+	assert.equal(rule("#android .ai-btns3 > .b-btn")["padding-inline"], "8px");
 	assert.equal(rule(".ai-btns").display, "grid");
 	// Its kind a neutral chip (mono 10.5 px, the line's border), the reason in the AI's own words.
 	assert.match(html, /<p class="ai-kind"><svg [^>]*>[\s\S]*?<\/svg>Password<\/p>/);

@@ -120,8 +120,10 @@ button.ai-say:hover .ai-text { text-decoration: underline; text-decoration-color
 .ai-note { font-size: 11.5px; line-height: 1.45; color: var(--dim); }
 .ai-note b { font-weight: 500; color: var(--muted); }
 .ai-btns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.ai-btns3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+/* The hand-over row: each choice at least its words' width, Stop its word's; 8 px sides fit the three in 300 px. */
+.ai-btns3 { grid-template-columns: minmax(min-content, 1fr) minmax(min-content, 1fr) auto; }
 #android .ai-card .b-btn { height: 34px; }
+#android .ai-btns3 > .b-btn { padding-inline: 8px; }
 @media (pointer: coarse) { #android .ai-card .b-btn { height: var(--hit); } }
 #fb { transition: filter .2s; }
 #left[data-dim] #fb { filter: brightness(.65); }
