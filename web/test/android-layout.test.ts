@@ -947,7 +947,8 @@ test("sheets: Logcat and Crashes from Debug, the terminal from More, the steps f
 		const top = partOf(bottom, /<div class="b-sheet-top"/, "div");
 		if (tab === "terminal") assert.match(top, /^<div class="b-sheet-top" hidden="">/, "the terminal's sheet has its own head");
 		else {
-			assert.match(bottom, /<div class="b-sheet-top"><div class="b-grab" aria-hidden="true"><i><\/i><\/div><div class="b-panel-head b-sheet-head"><h2>([^<]+)<\/h2><button type="button" class="b-btn small b-panel-close b-sheet-close">Close<\/button><\/div><\/div>/);
+			assert.match(bottom, /<div class="b-sheet-top"><div class="b-grab" aria-hidden="true"><i><\/i><\/div><div class="b-panel-head b-sheet-head"><h2>([^<]+)<\/h2>(?:<span class="b-sheet-tabs">[\s\S]*?<\/button><\/span>)?<button type="button" class="b-btn small b-panel-close b-sheet-close">Close<\/button><\/div><\/div>/);
+			assert.equal(bottom.includes('<span class="b-sheet-tabs">'), item === "debug", `${tab}: a switch only between Debug's two tabs`);
 			assert.equal(/<div class="b-sheet-top">[\s\S]*?<h2>([^<]+)<\/h2>/.exec(bottom)?.[1], BOTTOM_TABS[tab], tab);
 			assert.doesNotMatch(new RegExp(`<div id="pane-${tab}"[^>]*>`).exec(bottom)?.[0] ?? "", / hidden=""/, tab);
 		}
@@ -964,6 +965,45 @@ test("sheets: Logcat and Crashes from Debug, the terminal from More, the steps f
 	// Logcat's bar wraps in a sheet: the live line and its app over the filter, Pause and Clear.
 	assert.equal(benchRule('#android[data-layout="stack"] .dbg-logbar')["flex-wrap"], "wrap");
 	assert.equal(benchRule('#android[data-layout="stack"] .dbg-live-app')["flex-basis"], "calc(100% - 80px)");
+});
+
+test("sheets: the bottom sheet's head switches between its item's tabs: Logcat and Crashes in one press, Debug still lit", async (t) => {
+	const ui = await phoneLayout(t, true);
+	ui.androidUi.set((s) => ({ debug: { ...s.debug, phones: { ...s.debug.phones, [s.debug.phone]: { ...ui.phoneDebugOf(s), unseen: 3 } } } }));
+	const head = async () => partOf(await draw("BottomPanel.tsx", "BottomPanel"), /<div class="b-panel-head b-sheet-head"/, "div");
+	// Logcat's sheet: its name, then the tabs of Debug (the open one pressed, the crashes' count red as the tab row's), then Close.
+	ui.uiBottom("logcat");
+	const h = await head();
+	assert.ok(h.indexOf("<h2>Logcat</h2>") < h.indexOf('<span class="b-sheet-tabs">') && h.indexOf('<span class="b-sheet-tabs">') < h.indexOf("b-sheet-close"), h);
+	assert.match(h, /<button type="button" class="b-btn small b-sheet-tab" data-tab="logcat" aria-pressed="true">Logcat<\/button>/);
+	assert.match(h, /<button type="button" class="b-btn small b-sheet-tab" data-tab="crashes" aria-label="[^"]+" aria-pressed="false">Crashes<span class="b-tab-n" aria-hidden="true">3<\/span><\/button>/);
+	assert.match(tsxSrc("BottomPanel.tsx"), /\{siblings\.length > 1 && <SheetTabs tabs=\{siblings\} current=\{current\} \/>\}/);
+	// One press shows Crashes' sheet with Debug still lit, and one press back.
+	const { loadTsx } = await import("./load-tsx.ts");
+	const { runHooks, find } = await import("./run-hooks.ts");
+	const { SheetTabs } = await loadTsx(new URL("../src/components/android/SidePanel.tsx", import.meta.url)) as { SheetTabs: (p: object) => null };
+	const press = (current: string, tab: string) => {
+		const r = runHooks(SheetTabs, { tabs: ["logcat", "crashes"], current });
+		(find(r.render(), (e) => e.props["data-tab"] === tab).props.onClick as () => void)();
+		r.unmount();
+	};
+	const shown = () => { const s = ui.androidUi.get(); return [s.bench.bottomOpen ? s.bench.bottom : null, ui.tabBarShown(s)]; };
+	press("logcat", "crashes");
+	assert.deepEqual(shown(), ["crashes", "debug"], "Crashes' sheet, Debug lit");
+	press("crashes", "logcat");
+	assert.deepEqual(shown(), ["logcat", "debug"], "and back");
+	// Files' Transfers and AI's steps are their item's one tab: no switch.
+	for (const tab of ["transfers", "steps"] as const) {
+		ui.uiBottom(tab);
+		assert.ok(!(await head()).includes("b-sheet-tabs"), tab);
+	}
+	// The lit Debug keeps its meaning: a press closes its sheet.
+	ui.uiBottom("crashes");
+	const { pressTab } = await loadTsx(new URL("../src/components/android/TabBar.tsx", import.meta.url)) as { pressTab: (x: string) => void };
+	pressTab("debug");
+	assert.deepEqual(shown(), [null, null]);
+	// Touch: the switch's buttons in the bottom sheet's head are var(--hit) high, as its Close.
+	assert.equal(benchRule("#android .b-bottom :is(.b-sheet-close, .b-sheet-tab)").height, "var(--hit)");
 });
 
 test("sheets: a crossing to wide shows the same panel in the side panel, and back", async (t) => {
@@ -1105,22 +1145,40 @@ test("phones: New phone in the phone layout is a sheet with the versions as a 2 
 	ui.uiPanel("phones");
 	const panel = await draw("PhonesPanel.tsx", "PhonesPanel");
 	// Start under the grid, as the stage's #start: the same words and the same press (runCommand's start, #start's action).
-	const start = /<button type="button" class="b-start b-sheet-start"([^>]*)>[\s\S]*?<span class="b-start-t">([^<]+)<\/span>/.exec(panel);
+	const start = /<div class="b-sheet-foot"([^>]*)><button type="button" class="b-start b-sheet-start"([^>]*)>[\s\S]*?<span class="b-start-t">([^<]+)<\/span>/.exec(panel);
 	assert.ok(start, panel);
-	assert.deepEqual([/ hidden=""/.test(start![1]!), / disabled=""/.test(start![1]!), start![2]], [false, false, "Start Android 17"]);
+	assert.deepEqual([/ hidden=""/.test(start![1]!), / disabled=""/.test(start![2]!), start![3]], [false, false, "Start Android 17"]);
 	assert.ok(panel.indexOf('class="b-vlist"') < panel.indexOf("b-sheet-start"), "the versions, then Start");
 	assert.match(tsxSrc("PhonesPanel.tsx"), /onClick=\{\(\) => runCommand\("start"\)\}/);
 	assert.equal(panel.split('id="start"').length, 1, "no second #start: the stage's stays the only one");
 	// A wide page, or a stage that continues the saved phone (Recent's Continue is the sheet's press then): no sheet Start.
 	ui.androidUi.set({ layout: "wide" });
-	assert.match(/<button type="button" class="b-start b-sheet-start"[^>]*>/.exec(await draw("PhonesPanel.tsx", "PhonesPanel"))?.[0] ?? "", / hidden=""/);
+	assert.match(/<div class="b-sheet-foot"[^>]*>/.exec(await draw("PhonesPanel.tsx", "PhonesPanel"))?.[0] ?? "", / hidden=""/);
 	// The grid: two columns of the four phones; the stage's own Start and headline give way while the sheet is open.
 	assert.equal(benchRule('#android[data-layout="stack"] .b-vlist')["grid-template-columns"], "repeat(2, minmax(0, 1fr))");
 	assert.equal(benchRule('#android[data-layout="stack"] .b-vlist').display, "grid");
 	assert.equal(benchRule('#android[data-layout="stack"][data-panel="phones"] .b-startblock :is(.b-start-head, #start)').display, "none");
-	// Start stays at the sheet's foot while New phone shows (four phones push it under the half-window sheet's edge).
-	const sticky = benchRule('#android[data-layout="stack"] .b-sheet-start');
-	assert.deepEqual([sticky.position, sticky.bottom], ["sticky", "8px"]);
+	// Start stays at the sheet's foot while New phone shows (four phones push it under the half-window sheet's edge), on
+	// a foot of the sheet's own background with its own padding, so no row shows through or round it.
+	const foot = benchRule('#android[data-layout="stack"] .b-sheet-foot');
+	assert.deepEqual([foot.position, foot.bottom, foot["z-index"], foot.background, foot.padding, foot.margin], ["sticky", "0", "1", "var(--panel)", "8px 14px 10px", "0 -14px"]);
+	assert.equal(benchRule("#android .b-sheet-start")["margin-top"], undefined, "the foot's padding, not the button's margin");
+	// No opacity on the stuck Start in any state: no rule that styles it (its own, .b-start's) sets one; while it waits a
+	// disabled look of its own (the page's greys, its words kept), after the dark theme's Start so it holds in both.
+	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+	for (const m of bench.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+		const styles = m[1]!.split(",").map((x) => x.trim().split(/\s+/).pop()!).some((last) => /\.b-(sheet-)?start(?![-\w])/.test(last) && !last.includes(":not(.b-sheet-start)"));
+		if (styles) assert.ok(!/(^|;)\s*opacity\s*:/.test(m[2]!), m[1]!.trim());
+	}
+	assert.match(bench, /\n#android \.b-start:disabled:not\(\.b-sheet-start\) \{ opacity: \.5; cursor: default; \}/, "the stage's Start dims as before");
+	const off = benchRule('#android[data-layout="stack"] .b-sheet-start:disabled');
+	assert.deepEqual([off["border-color"], off.background, off.color, off["box-shadow"], off.cursor], ["var(--line)", "var(--sub)", "var(--muted)", "none", "default"]);
+	assert.ok(bench.indexOf('\n#android[data-layout="stack"] .b-sheet-start:disabled {') > bench.indexOf('\n:root[data-theme="dark"] #android .b-start {'));
+	ui.androidUi.set({ layout: "stack", loading: true });
+	const waiting = /<div class="b-sheet-foot"[^>]*><button type="button" class="b-start b-sheet-start" disabled=""/.exec(await draw("PhonesPanel.tsx", "PhonesPanel"));
+	assert.ok(waiting, "while it waits it is disabled, its words kept");
+	// A focused row in the sheet's body scrolls clear of the foot (its height: 8 + 46 + 10 px).
+	assert.equal(benchRule('#android[data-layout="stack"] #phones-panel .b-panel-body')["scroll-padding-bottom"], "64px");
 });
 
 test("sheets: the AI's accept card is a sheet in the phone layout, out of #left and in the sheet's row", async (t) => {

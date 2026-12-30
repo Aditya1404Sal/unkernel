@@ -53,15 +53,19 @@ const isSelect = (t: EventTarget | null) => typeof (t as Element | null)?.closes
 export const escCloses = (e: { key: string; defaultPrevented: boolean; target: EventTarget | null }) =>
 	e.key === "Escape" && !e.defaultPrevented && (!isField(e.target) || isToggle(e.target) || isSelect(e.target));
 
-/** The bottom tabs a panel's head opens in the phone layout, each as its own sheet (the wide page has the tab row). */
-function SheetTabs({ tabs }: { tabs: readonly BottomTab[] }) {
+/**
+ * The bottom tabs a panel's head opens in the phone layout, each as its own sheet (the wide page has the tab row); in
+ * the bottom sheet's head (BottomPanel.tsx) its item's tabs, `current` pressed, a press showing that tab in its place.
+ */
+export function SheetTabs({ tabs, current }: { tabs: readonly BottomTab[]; current?: BottomTab }) {
 	const stack = useAndroidUi((s) => s.layout === "stack");
 	const unseen = useAndroidUi((s) => phoneDebugOf(s).unseen), running = useAndroidUi((s) => transfersRunning(s.transfers));
 	const count: Partial<Record<BottomTab, [number, string]>> = { crashes: [unseen, crashTabLabel(unseen)], transfers: [running, transfersTabLabel(running)] };
 	return (
 		<span className="b-sheet-tabs" hidden={!stack}>
 			{tabs.map((t) => (
-				<button key={t} type="button" className="b-btn small b-sheet-tab" data-tab={t} aria-label={count[t]?.[1]} onClick={() => openSheet(() => showTab(t), "#android-bottom .b-sheet-close")}>
+				<button key={t} type="button" className="b-btn small b-sheet-tab" data-tab={t} aria-label={count[t]?.[1]} aria-pressed={current && t === current}
+					onClick={current ? () => showTab(t) : () => openSheet(() => showTab(t), "#android-bottom .b-sheet-close")}>
 					{BOTTOM_TABS[t]}<TabCount t={t} n={count[t]?.[0] ?? 0} />
 				</button>
 			))}

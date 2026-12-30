@@ -57,17 +57,18 @@ function NewPhone() {
 
 /**
  * The sheet's Start (no id: the stage's #start is the one android.ts takes): its words and its press, which the stage's
- * own Start gives way to while the sheet is open. Not on a wide page, nor while the stage continues the saved phone
- * (Recent's Continue is the sheet's press then) or says a sentence in Start's place.
+ * own Start gives way to while the sheet is open, on a foot kept at the sheet's bottom. Not on a wide page, nor while
+ * the stage continues the saved phone (Recent's Continue is the sheet's press then) or says a sentence in Start's place.
  */
 function SheetStart() {
 	const stack = useAndroidUi((s) => s.layout === "stack");
 	const { loading, receiving, continues, shared, says, ready, label } = useStart();
 	return (
-		<button type="button" className="b-start b-sheet-start" hidden={!stack || continues || shared !== null || says} disabled={!ready || loading || receiving}
-			onClick={() => runCommand("start")}>
-			<span className="b-start-l"><PlayIcon size={12} /><span className="b-start-t">{label}</span></span>
-		</button>
+		<div className="b-sheet-foot" hidden={!stack || continues || shared !== null || says}>
+			<button type="button" className="b-start b-sheet-start" disabled={!ready || loading || receiving} onClick={() => runCommand("start")}>
+				<span className="b-start-l"><PlayIcon size={12} /><span className="b-start-t">{label}</span></span>
+			</button>
+		</div>
 	);
 }
 

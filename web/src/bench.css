@@ -638,8 +638,11 @@
 #android[data-layout="stack"] .b-vlist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 #android[data-layout="stack"] .b-vitem { grid-template-columns: minmax(0, 1fr) auto; row-gap: 3px; padding: 8px 10px; }
 #android[data-layout="stack"] .b-vitem-w { grid-column: 1 / -1; grid-row: 2; }
-#android .b-sheet-start { width: 100%; min-width: 0; margin-top: 4px; }
-#android[data-layout="stack"] .b-sheet-start { position: sticky; bottom: 8px; z-index: 1; }
+#android .b-sheet-start { width: 100%; min-width: 0; }
+/* Its foot: kept at the sheet's bottom on the sheet's own background, edge to edge, so no row shows through or round
+   Start; the body scrolls a focused row clear of it (the foot's height). */
+#android[data-layout="stack"] .b-sheet-foot { position: sticky; bottom: 0; z-index: 1; margin: 0 -14px; padding: 8px 14px 10px; background: var(--panel); }
+#android[data-layout="stack"] #phones-panel .b-panel-body { scroll-padding-bottom: 64px; }
 #android[data-layout="stack"][data-panel="phones"] .b-startblock :is(.b-start-head, #start) { display: none; }
 /* The AI's accept card as a sheet (AgentBadge.tsx, .ai-sheet in #android): the card's words at the sheet's width. */
 #android[data-layout="stack"] .ai-sheet {
@@ -655,7 +658,7 @@
 	#android .b-chip > .b-chip-n::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) min(0px, calc((100% - var(--hit)) / 2)); }
 	#android .b-top-end > :is(.cc-apk-q, #row-apk) { height: var(--hit); min-width: var(--hit); }
 	#android .b-bottom .b-sheet-head { height: calc(var(--hit) + 4px); }
-	#android .b-bottom .b-sheet-close { height: var(--hit); }
+	#android .b-bottom :is(.b-sheet-close, .b-sheet-tab) { height: var(--hit); }
 	#android .b-bottom .b-pane :is(.b-btn.small, .field) { height: var(--hit); }
 	#android .b-more > .b-more-row { min-height: var(--hit); }
 }
@@ -685,13 +688,15 @@
 	box-shadow: inset 0 2px 1px rgba(255,255,255,.2), inset 0 -3px 1px rgba(0,0,0,.4), 0 0 0 4px rgba(35,35,35,.05), 0 5px 10px rgba(23,33,58,.2);
 	font: 500 14px/1 var(--font-sans); white-space: nowrap; cursor: pointer;
 }
-#android .b-start:disabled { opacity: .5; cursor: default; }
+#android .b-start:disabled:not(.b-sheet-start) { opacity: .5; cursor: default; }
 :root[data-theme="dark"] #android .b-start {
 	border-color: #fff; background: linear-gradient(#fafafa,#e5e5e5); color: #0a0a0a;
 	box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.6), 0 0 0 4px rgba(35,35,35,.05);
 }
 #android .b-kbd { padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--sub); color: var(--muted); font: 400 10.5px/1 var(--font-mono); }
 #android .b-start .b-kbd { flex: none; border-color: rgba(127,127,127,.3); background: rgba(127,127,127,.18); color: inherit; }
+/* New phone's Start while it waits: the page's greys and its words, no opacity (the rows under its foot never show). */
+#android[data-layout="stack"] .b-sheet-start:disabled { border-color: var(--line); background: var(--sub); color: var(--muted); box-shadow: none; cursor: default; }
 
 /* The command list and the shortcuts list (CommandList.tsx, Shortcuts.tsx): small dialogs in the page's greys; a row
    that cannot run now dims its name and says why. */

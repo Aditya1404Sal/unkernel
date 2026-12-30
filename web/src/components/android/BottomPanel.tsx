@@ -20,7 +20,7 @@ import { CrashesPane } from "./CrashesPane.tsx";
 import { FillLine } from "./FillLine.tsx";
 import { LogPane } from "./LogPane.tsx";
 import { focusOpener, SheetGrab, useSheetDrag } from "./Sheet.tsx";
-import { escCloses } from "./SidePanel.tsx";
+import { escCloses, SheetTabs } from "./SidePanel.tsx";
 import { TabCount } from "./TabCount.tsx";
 import { TermPanel } from "./TermPanel.tsx";
 import { TermSheet } from "./TermSheet.tsx";
@@ -116,12 +116,15 @@ export function BottomPanel() {
 		closeSheet();
 	};
 	const drag = useSheetDrag(closeSheet);
+	// The sheet's head switches between the tabs its tab bar item opens (Debug: Logcat and Crashes).
+	const siblings = TAB_ORDER.filter((t) => t !== "terminal" && TABBAR_OF_TAB[t] === TABBAR_OF_TAB[current]);
 	return (
 		<section id="android-bottom" className="b-bottom b-sheet" aria-label="Bottom panel" data-sheet={sheet || undefined} onKeyDown={keysOfSheet}>
 			<div className="b-sheet-top" hidden={!sheet}>
 				<SheetGrab onClose={closeSheet} />
 				<div className="b-panel-head b-sheet-head" {...drag}>
 					<h2>{BOTTOM_TABS[current]}</h2>
+					{siblings.length > 1 && <SheetTabs tabs={siblings} current={current} />}
 					<button type="button" className="b-btn small b-panel-close b-sheet-close" onClick={closeSheet}>{CLOSE_LABEL}</button>
 				</div>
 			</div>

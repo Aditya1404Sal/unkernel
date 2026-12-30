@@ -2980,9 +2980,12 @@ panel's rows, tiles and settings with their components.
     and Download full log. Each showing opens the newest listed, and while
     the tab shows the open one stays (a newer crash joins the list, not its
     place); Down and Up move along the list. In the phone layout the tab row
-    is not shown: the open tab is a sheet with its own head (its name and
-    Close, which, as Esc, closes it and gives the focus to its tab bar
-    item); Logcat's bar wraps there, the live line and its app over the
+    is not shown: the open tab is a sheet with its own head (its name, the
+    tabs of its tab bar item when it has two, Debug's Logcat and Crashes,
+    `SheetTabs` with the open one pressed and the counts of `TabCount.tsx`,
+    a press showing that tab in its place with Debug still lit; and Close,
+    which, as Esc, closes it and gives the focus to its tab bar item; a
+    press on the lit item closes it too); Logcat's bar wraps there, the live line and its app over the
     filter, Pause and Clear.
   - The status bar (`StatusBar.tsx`, `.b-status`, in mono): `#status-box`
     (the phone's light: neutral while it starts, green while it runs,
@@ -3120,7 +3123,10 @@ panel's rows, tiles and settings with their components.
     change, `pickCpus()`, and Download, `downloadRow`; in the phone layout
     the versions are a 2 x 2 grid with Start under them, the sheet's own
     with no id, whose press is the stage's `#start` command, kept at the
-    sheet's foot while the stage's Start gives way), Saved phones
+    sheet's foot on a foot of the sheet's background (`.b-sheet-foot`, so
+    no row shows through or round it; the body's `scroll-padding-bottom`
+    keeps a focused row clear of it; while it waits it is the page's greys
+    with its words, no opacity) while the stage's Start gives way), Saved phones
     (`PhonesDrawer.tsx`, `#phones-drawer`, folded while there are none) and
     Load from file (`#load-file`, its input `#loadfile`) with "about 400
     MB once" (`LOAD_FILE_ONCE`). While Android
