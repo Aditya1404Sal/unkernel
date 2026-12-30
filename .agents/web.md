@@ -3018,7 +3018,11 @@ panel's rows, tiles and settings with their components.
   buttons, fields, links and segmented parts are touch-sized (`--hit`,
   40 px; an icon button as wide), and so are the power menu's items; the
   key pill's keys keep their size and the pill its height (chooseBench's
-  `NAV_H`): a key's press area is 40 px high, past its own edges.
+  `NAV_H`): a key's press area is 40 px high, past its own edges. The
+  status bar keeps its 24 px too (`--status-h`, chooseBench's `STATUS_H`):
+  its controls (`#status-box`, `#status-relay`, `#status-save`,
+  `#status-bell`, `#status-keys`) each have a press area 40 px high from
+  the window's foot, reaching 16 px over the bar's top.
   - Phones (`PhonesPanel.tsx`): before Start a share's `#receive-card`,
     then Recent (the saved phone's row `#welcome`: its name, its facts,
     `recentFacts()`, Continue `#continue-saved` and Delete save

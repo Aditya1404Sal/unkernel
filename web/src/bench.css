@@ -477,11 +477,13 @@
 #android .b-bell-n { font-variant-numeric: tabular-nums; }
 /* The toast is placed in the stage's row, so it starts under the top bar however tall that is. */
 #android .toast { position: absolute; grid-area: stage; top: 8px; }
-/* Touch: the notices' controls and the bell. The status bar keeps its height; the bell's press area reaches up past it. */
+/* Touch: the notices' controls and the status bar's. The status bar keeps its height; each control's press area reaches
+   up past it from the window's foot. */
 @media (pointer: coarse) {
 	#android .b-status { overflow: visible; }
-	#android #status-bell { position: relative; justify-content: center; min-width: var(--hit); }
-	#android #status-bell::before { content: ""; position: absolute; inset: auto 0 0; height: var(--hit); }
+	#android .b-status :is(.b-status-box, .b-status-item) { position: relative; }
+	#android .b-status :is(.b-status-box, .b-status-item)::before { content: ""; position: absolute; inset: auto 0 0; height: var(--hit); }
+	#android #status-bell { justify-content: center; min-width: var(--hit); }
 	#android .b-notice :is(.b-btn.small, .btn) { height: var(--hit); }
 	#android .b-notice :is(.android-note-files, .android-report) a:not(.btn) { display: inline-flex; align-items: center; min-height: var(--hit); }
 	#android .b-notice-close { width: var(--hit); height: var(--hit); }

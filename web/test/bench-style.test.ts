@@ -132,21 +132,25 @@ function reach(r: Rule, el: FakeEl, pseudo: string | null = null): [number, numb
 /** a wins over b: more specific, or as specific and later in the page. */
 const wins = (a: { w: number[]; r: Placed }, b: { w: number[]; r: Placed }) =>
 	compareSpecificity(a.w, b.w) > 0 || (compareSpecificity(a.w, b.w) === 0 && (a.r.sheet - b.r.sheet || a.r.at - b.r.at) > 0);
-/**
- * Under a coarse pointer, `el`'s `prop` is the touch size: the rule that wins `prop` for it (of both sheets' rules that
- * set it, the coarse blocks' included) is a coarse one whose value is built on var(--hit).
- */
-function touchSized(el: FakeEl, prop: string): string {
+/** The rule that wins `prop` for `el` (its `pseudo`: before, after) among both sheets' rules, the coarse blocks' included; null for none. */
+function winner(el: FakeEl, prop: string, pseudo: string | null = null): Placed | null {
 	const set = placed.flatMap((r) => {
 		// A keyframe's step is no selector.
 		if (!(prop in r.decls) || /^(from|to|\d)/.test(r.sel)) return [];
-		const w = reach(r, el);
+		const w = reach(r, el, pseudo);
 		return w ? [{ w, r }] : [];
 	});
-	const top = set.reduce<(typeof set)[number] | null>((best, x) => (!best || wins(x, best) ? x : best), null);
+	return set.reduce<(typeof set)[number] | null>((best, x) => (!best || wins(x, best) ? x : best), null)?.r ?? null;
+}
+/**
+ * Under a coarse pointer, `el`'s `prop` (its `pseudo`'s) is the touch size: the rule that wins `prop` for it (of both
+ * sheets' rules that set it, the coarse blocks' included) is a coarse one whose value is built on var(--hit).
+ */
+function touchSized(el: FakeEl, prop: string, pseudo: string | null = null): string {
+	const top = winner(el, prop, pseudo);
 	assert.ok(top, `no rule sets ${prop}`);
-	assert.ok(top.r.coarse && top.r.decls[prop]!.includes("var(--hit)"), `${prop}: ${top.r.sel} { ${prop}: ${top.r.decls[prop]} } wins`);
-	return top.r.sel;
+	assert.ok(top.coarse && top.decls[prop]!.includes("var(--hit)"), `${prop}: ${top.sel} { ${prop}: ${top.decls[prop]} } wins`);
+	return top.sel;
 }
 /** Wide (a tablet can be), in the side panel `panel`, under `parts`. */
 const inPanel = (panel: string, ...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "aside#android-side.b-side", `section#${panel}.b-panel`, "div.b-panel-body", ...parts);
@@ -339,23 +343,29 @@ test("touch: the notices' buttons, links and Close, and the bell's width", () =>
 	touchSized(fakeAt("html", "div#android[data-layout=wide]", "footer.b-status", "span.b-status-end", "button#status-bell.b-status-item"), "min-width");
 });
 
-test("touch: the bell's press area is var(--hit) high, upwards from the window's foot; the status bar does not clip it", () => {
-	const bar = fakeAt("html", "div#android[data-layout=wide]", "footer.b-status");
-	const bell = fakeAt("html", "div#android[data-layout=wide]", "footer.b-status", "span.b-status-end", "button#status-bell.b-status-item");
-	const area = placed.filter((r) => r.coarse && reach(r, bell, "before"));
-	assert.equal(area.length, 1);
-	assert.deepEqual([area[0]!.decls.content, area[0]!.decls.position, area[0]!.decls.inset, area[0]!.decls.height], ['""', "absolute", "auto 0 0", "var(--hit)"]);
-	assert.ok(placed.some((r) => r.coarse && reach(r, bell) && r.decls.position === "relative"), "the area is the bell's");
-	assert.ok(placed.some((r) => r.coarse && reach(r, bar) && r.decls.overflow === "visible"), "the bar lets it out");
+/** The status bar's controls (StatusBar.tsx): the phone's box, the relay, the save's age, the bell and the command list's key. */
+const statusBar = (...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "footer.b-status", ...parts);
+const STATUS_CONTROLS = [
+	statusBar("button#status-box.b-status-box"), statusBar("button#status-relay.b-status-item"), statusBar("span.b-status-end", "button#status-save.b-status-item"),
+	statusBar("span.b-status-end", "button#status-bell.b-status-item"), statusBar("span.b-status-end", "button#status-keys.b-status-item"),
+];
+
+test("touch: each status bar control's press area is var(--hit) high, upwards from the window's foot; the status bar does not clip it", () => {
+	for (const el of STATUS_CONTROLS) {
+		touchSized(el, "height", "before");
+		const area = (prop: string) => winner(el, prop, "before");
+		assert.deepEqual(["content", "position", "inset"].map((p) => area(p)?.coarse && area(p)!.decls[p]), ['""', "absolute", "auto 0 0"], el.id);
+		const own = winner(el, "position");
+		assert.ok(own?.coarse && own.decls.position === "relative", `${el.id}: the area is the control's`);
+	}
+	assert.ok(placed.some((r) => r.coarse && reach(r, statusBar()) && r.decls.overflow === "visible"), "the bar lets them out");
 });
 
 test("touch: the status bar keeps its 24 px (android-layout.ts counts on it)", () => {
 	const page = fakeAt("html", "div#android[data-layout=wide]");
-	const bar = fakeAt("html", "div#android[data-layout=wide]", "footer.b-status");
-	const bell = fakeAt("html", "div#android[data-layout=wide]", "footer.b-status", "span.b-status-end", "button#status-bell.b-status-item");
 	const coarse = (el: FakeEl, prop: string) => placed.filter((r) => r.coarse && prop in r.decls && !/^(from|to|\d)/.test(r.sel) && reach(r, el)).map((r) => r.sel);
 	assert.deepEqual(coarse(page, "--status-h"), []);
-	for (const el of [bar, bell]) for (const prop of ["height", "min-height"]) assert.deepEqual(coarse(el, prop), [], prop);
+	for (const el of [statusBar(), ...STATUS_CONTROLS]) for (const prop of ["height", "min-height"]) assert.deepEqual(coarse(el, prop), [], `${el.id || "the bar"}: ${prop}`);
 });
 
 test("touch: the Transfers tab's Cancel keeps its target size", () => {
