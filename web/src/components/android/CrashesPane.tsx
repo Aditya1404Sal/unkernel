@@ -102,12 +102,16 @@ const Crash = memo(function Crash({ row, open, onSel }: { row: CrashRow; open: b
 	);
 });
 
-/** Scrolls trace box `b` so its first own frame shows, two lines under the top, if it lies below the box's view. */
+/**
+ * Opens trace box `b` at its top (one box serves every crash, so the last one's scroll must not carry over), then
+ * scrolls it so its first own frame shows, two lines under the top, if that lies below the box's view.
+ */
 export function showFirstOwn(b: HTMLElement): void {
+	b.scrollTop = 0;
 	const own = b.querySelector<HTMLElement>(".dbg-own");
 	if (!own) return;
 	const top = own.getBoundingClientRect().top - b.getBoundingClientRect().top;
-	if (top + own.offsetHeight > b.clientHeight) b.scrollTop += top - 2 * own.offsetHeight;
+	if (top + own.offsetHeight > b.clientHeight) b.scrollTop = top - 2 * own.offsetHeight;
 }
 /** showFirstOwn once box `b` has a height: now, or when its hidden pane shows; the function it returns ends the wait. */
 export function showFirstOwnOnce(b: HTMLElement): () => void {

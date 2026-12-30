@@ -2998,9 +2998,10 @@ panel's rows, tiles and settings with their components.
     "Other apps · N", every crash while no app is picked; the open one's
     text at the right (stacked, the list over the text), its exception
     line red and the app's own frames (`ownLine`: Java frames in its
-    package, native ones in its installed code) on a soft yellow, the first
-    of them scrolled into view as it opens, or once its hidden tab shows
-    (`showFirstOwnOnce`), with Copy
+    package, native ones in its installed code) on a soft yellow; each crash
+    opens at its text's top with the first of them scrolled into view (the
+    last crash's scroll does not carry over), or so once its hidden tab
+    shows (`showFirstOwnOnce`), with Copy
     and Download full log. Each showing opens the newest listed, and while
     the tab shows the open one stays (a newer crash joins the list, not its
     place); Down and Up move along the list. In the phone layout the tab row

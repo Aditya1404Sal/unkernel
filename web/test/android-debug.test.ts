@@ -392,15 +392,20 @@ test("crashes: the app's own lines are marked", async () => {
 	assert.equal(ownLine(`\tat ${pkg}.A.b(A.java:1)`, pkg), true);
 	assert.equal(ownLine(`\tat ${pkg}er.A.b(A.java:1)`, pkg), false);
 	assert.equal(ownLine(`Process: ${pkg}, PID: 1`, pkg), false);
-	// Opened, the text shows its first own frame (two lines under its top) when it lies below the box's view; else it stays.
+	// Opened, the text starts at its top and shows its first own frame (two lines under its top) when it lies below the
+	// box's view. The box is one element for every crash: one left scrolled (432 px) opens the next at its own place too.
 	if (!parts.has("CrashesPane")) parts.set("CrashesPane", loadTsx(new URL("../src/components/android/CrashesPane.tsx", import.meta.url)));
 	const { showFirstOwn } = await parts.get("CrashesPane")! as unknown as { showFirstOwn: (b: unknown) => void };
-	const box = (ownTop: number | null) => ({ scrollTop: 0, clientHeight: 200, getBoundingClientRect: () => ({ top: 100 }),
-		querySelector: () => (ownTop === null ? null : { offsetHeight: 16, getBoundingClientRect: () => ({ top: 100 + ownTop }) }) });
-	for (const [ownTop, want] of [[320, 288], [150, 0], [190, 158], [null, 0]] as const) {
-		const b = box(ownTop);
+	// `ownTop`: the first own frame's place in the text (null: none); the frame moves up as the box scrolls.
+	const box = (ownTop: number | null, scrollTop = 0) => {
+		const b = { scrollTop, clientHeight: 200, getBoundingClientRect: () => ({ top: 100 }),
+			querySelector: () => (ownTop === null ? null : { offsetHeight: 16, getBoundingClientRect: () => ({ top: 100 + ownTop - b.scrollTop }) }) };
+		return b;
+	};
+	for (const [ownTop, from, want] of [[320, 0, 288], [150, 0, 0], [190, 0, 158], [null, 0, 0], [150, 432, 0], [320, 432, 288], [900, 432, 868], [null, 432, 0]] as const) {
+		const b = box(ownTop, from);
 		showFirstOwn(b);
-		assert.equal(b.scrollTop, want, `own frame at ${ownTop}`);
+		assert.equal(b.scrollTop, want, `own frame at ${ownTop}, the box at ${from}`);
 	}
 	// The pane is hidden until its tab shows (no height): the box scrolls once it has one (a ResizeObserver), once only.
 	const { showFirstOwnOnce } = await parts.get("CrashesPane")! as unknown as { showFirstOwnOnce: (b: unknown) => () => void };
