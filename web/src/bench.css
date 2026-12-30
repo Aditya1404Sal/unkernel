@@ -719,9 +719,11 @@
 #android #android-settings .b-search-box { position: relative; display: block; }
 #android #android-settings .b-search-box > svg { position: absolute; top: 50%; left: 9px; translate: 0 -50%; color: var(--dim); pointer-events: none; }
 #android #android-settings .b-search { width: 100%; height: 30px; padding: 0 8px 0 28px; font: 400 12px/1 var(--font-sans); }
-/* A row's control wraps to the end; a rule only between rows in view, as a search hides some. */
+/* A group's rows are the panel's own (no card, as the mockup); a row's control wraps to the end; a soft line only between
+   rows in view, as a search hides some. */
+#android #android-settings .cc-card { padding: 0; border: 0; background: none; }
 #android #android-settings .cc-card-row { flex-wrap: wrap; border-top: 0; }
-#android #android-settings .cc-card-row:not([hidden]) ~ .cc-card-row { border-top: 1px solid var(--line); }
+#android #android-settings .cc-card-row:not([hidden]) ~ .cc-card-row { border-top: 1px solid var(--line-soft); }
 #android #android-settings .cc-card-row > :is(.android-res, .android-textbtn, .b-set-trash) { margin-left: auto; }
 /* Delete download: a trash icon at its row's end (its name for screen readers and the pointer's tip). */
 #android #android-settings .b-set-trash { width: 26px; padding: 0; justify-content: center; color: var(--muted); }

@@ -3275,7 +3275,9 @@ panel's rows, tiles and settings with their components.
   - Settings (`SettingsPanel.tsx`): a search over its rows (a magnifier
     in the field, its text in the sans; `settings-search.ts` `settingsMatch`: case and accents ignored, every
     word starts a word of the row's `SETTINGS_WORDS`; rows are hidden, never
-    unmounted, and Esc in the field clears it). Then Phone: Android (the
+    unmounted, and Esc in the field clears it). The groups are the
+    panel's own rows (no card), a soft line between the rows in view. Then
+    Phone: Android (the
     version switch where more than one version is served; a pick asks first,
     `AndroidQuestion.tsx` `#android-ask`: Save and switch
     `#android-ask-save`, Switch `#android-ask-switch`, Cancel

@@ -112,6 +112,12 @@ test("contrast: white words on a signal's fill, and words on a tinted line, keep
 	assert.match(text("src/android.css"), /\n\.dbg-ext \{[^}]*color: var\(--dim\);/);
 });
 
+test("look: Settings' groups are the panel's own rows, as the mockup: no card, a soft line between rows in view", () => {
+	const card = decls("#android #android-settings .cc-card");
+	assert.deepEqual([card.padding, card.border, card.background], ["0", "0", "none"]);
+	assert.equal(decls("#android #android-settings .cc-card-row:not([hidden]) ~ .cc-card-row")["border-top"], "1px solid var(--line-soft)");
+});
+
 test("look: the dark hatch has two colours; the power menu's items are the text's size in the ink; the command list's focus is not its hover", () => {
 	// Before Start: light's stripes are its two subs; dark's two subs are one colour, so its second stripe is the inner line's.
 	assert.equal(decls('#android[data-phase="landing"] .android-frame').background, "repeating-linear-gradient(-45deg, var(--sub-2) 0 6px, var(--sub) 6px 12px)");
