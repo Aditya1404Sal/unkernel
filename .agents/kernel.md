@@ -486,9 +486,12 @@ MTE, PAC, BTI, GCS or POE.
   alignment fault that raised a signal, set to 0 by an undefined
   instruction or a misaligned pc or SP, and left as it is by handled page
   faults, BRK, single-step and signals that no fault raised)
-  with an fpsimd_context record (FPSR, FPCR, V0..V31) and the null
-  terminator in `__reserved`, and a frame record {x29, x30} above it that
-  x29 points to; no ESR record. x30 is `sa_restorer` when SA_RESTORER is
+  with an fpsimd_context record (FPSR, FPCR, V0..V31), an esr_context
+  record as arm64 has it (`thread.fault_code`: set with fault_address by a
+  page or alignment fault that raised a signal, no record after an
+  undefined instruction; Wine and FEX take "was it a store" from its WnR
+  bit) and the null terminator in `__reserved`, and a frame record
+  {x29, x30} above it that x29 points to. x30 is `sa_restorer` when SA_RESTORER is
   set (musl always sets it), else the `[sigpage]` page (`mov x8, #139;
   svc #0`), which is where glibc's handlers return: its `sigaction()`
   sets no restorer of its own. A debugger's breakpoint in `[sigpage]` goes
@@ -506,7 +509,7 @@ MTE, PAC, BTI, GCS or POE.
   (HWCAP_LRCPC, bit 15, and HWCAP_ILRCPC, bit 26, listed as `lrcpc` and
   `ilrcpc`: one KW_ISA_* bit for LDAPUR/STLUR, ID_AA64ISAR1_EL1.LRCPC = 2),
   SHA3 (bit 17), DOTPROD (HWCAP_ASIMDDP, bit 20, listed as `asimddp`;
-  `dotprod` also names it in `kw.isa=`), SHA512 (bit 21). The `/proc/cpuinfo` `Features` line lists
+  `dotprod` also names it in `kw.isa=`), SHA512 (bit 21), FLAGM (bit 27). The `/proc/cpuinfo` `Features` line lists
   the same names in HWCAP order, with arm64's other fields for kwemu's
   MIDR_EL1 (implementer 0x00, architecture 8, variant 0x0, part 0x000,
   revision 0) and BogoMIPS from `loops_per_jiffy` (2000.00). User space

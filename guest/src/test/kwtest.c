@@ -238,6 +238,7 @@ static const struct a64_feat {
 	{ "asimddp", 1UL << 20, 1, 0x4e819420 },	/* sdot v0.4s, v1.16b, v1.16b */
 	{ "sha512", 1UL << 21, 1, 0xcec08020 },	/* sha512su0 v0.2d, v1.2d */
 	{ "ilrcpc", 1UL << 26, 1, 0xd94003e0 },	/* ldapur x0, [sp] */
+	{ "flagm", 1UL << 27, 1, 0xd500401f },	/* cfinv */
 };
 #define NFEAT (int)(sizeof(a64_feats) / sizeof(a64_feats[0]))
 #define A64_RET 0xd65f03c0u
@@ -302,17 +303,22 @@ static int run_code(const uint32_t *w, int n, long a0, long a1, long *ret)
 
 /*
  * uc_mcontext.fault_address of the signal @what raises, after a page fault
- * that raises none; fa_sig and fa_addr are its number and si_addr.
+ * that raises none; fa_sig and fa_addr are its number and si_addr, fa_esr
+ * the frame's ESR record (0: none).
  */
-enum fa_what { FA_SEGV, FA_UDF, FA_LDXR, FA_SP, FA_PC, FA_KILL };
+enum fa_what { FA_SEGV, FA_STORE, FA_UDF, FA_LDXR, FA_SP, FA_PC, FA_KILL };
 static volatile int fa_sig;
-static volatile unsigned long fa_addr, fa_fault;
+static volatile unsigned long fa_addr, fa_fault, fa_esr;
 
 static void on_fault_address(int sig, siginfo_t *si, void *ucv)
 {
 	fa_sig = sig;
 	fa_addr = (unsigned long)si->si_addr;
 	fa_fault = ((ucontext_t *)ucv)->uc_mcontext.fault_address;
+	fa_esr = 0;
+	for (uint32_t *r = (uint32_t *)((ucontext_t *)ucv)->uc_mcontext.__reserved; r[0]; r += r[1] / 4)
+		if (r[0] == 0x45535201) /* ESR_MAGIC */
+			fa_esr = *(uint64_t *)(r + 2);
 	siglongjmp(trap_jmp, 1);
 }
 
@@ -334,6 +340,9 @@ static unsigned long fault_address(enum fa_what what, char *fresh, unsigned long
 		switch (what) {
 		case FA_SEGV:
 			__asm__ volatile("ldr xzr, [%0]" : : "r"(addr) : "memory");
+			break;
+		case FA_STORE:
+			__asm__ volatile("str xzr, [%0]" : : "r"(addr) : "memory");
 			break;
 		case FA_UDF:
 			__asm__ volatile(".inst 0" : : : "memory");
@@ -497,7 +506,7 @@ static void isa_checks(void)
 	/*
 	 * ID_AA64ISAR0_EL1 (kwemu's answer) says what AT_HWCAP says: AES (2 with
 	 * PMULL), SHA1, SHA2 (2 with SHA512), CRC32, Atomic (2), SHA3, DP
-	 * (asimddp); SHA512 only together with SHA2 (kw.isa=-sha2 drops both).
+	 * (asimddp), TS (flagm); SHA512 only together with SHA2 (kw.isa=-sha2 drops both).
 	 * ID_AA64ISAR1_EL1: JSCVT, LRCPC (2 with ilrcpc, which kwemu lists only
 	 * together with lrcpc).
 	 */
@@ -524,6 +533,8 @@ static void isa_checks(void)
 			want_isar0 |= 1UL << 32;
 		if (hwcap & (1UL << 20))
 			want_isar0 |= 1UL << 44;
+		if (hwcap & (1UL << 27))
+			want_isar0 |= 1UL << 52;
 		CHECK(isar0 == want_isar0 && (!(hwcap & (1UL << 21)) || (hwcap & (1UL << 6))),
 		      "ID_AA64ISAR0_EL1 %#lx matches AT_HWCAP (want %#lx); SHA512 only with SHA2", isar0, want_isar0);
 	}
@@ -632,15 +643,22 @@ static void isa_checks(void)
 		f = fault_address(FA_SEGV, fa, bad_addr);
 		CHECK(fa_sig == SIGSEGV && fa_addr == bad_addr && f == fa_addr,
 		      "fault_address: SIGSEGV %d: %#lx, si_addr %#lx", fa_sig, f, fa_addr);
+		CHECK(fa_esr == 0x92000007, "ESR record: a load, no page: %#lx", fa_esr);
 		f = fault_address(FA_KILL, fa, 0);
 		CHECK(fa_sig == SIGUSR1 && f == bad_addr, "fault_address: kill() after it: signal %d, %#lx kept", fa_sig, f);
 		f = fault_address(FA_UDF, fa, 0);
 		CHECK(fa_sig == SIGILL && f == 0, "fault_address: UDF: signal %d, %#lx", fa_sig, f);
+		CHECK(!fa_esr, "ESR record: none after UDF: %#lx", fa_esr);
 		f = fault_address(FA_KILL, fa, 0);
 		CHECK(fa_sig == SIGUSR1 && f == 0, "fault_address: kill() after it: signal %d, %#lx", fa_sig, f);
 		f = fault_address(FA_LDXR, fa, mis_addr);
 		CHECK(fa_sig == SIGBUS && fa_addr == mis_addr && f == fa_addr,
 		      "fault_address: misaligned LDXR: signal %d, %#lx, si_addr %#lx", fa_sig, f, fa_addr);
+		CHECK(fa_esr == 0x92000021, "ESR record: misaligned LDXR: %#lx", fa_esr);
+		mprotect(fa + 4096, 4096, PROT_READ);
+		*(volatile char *)(fa + 4096); /* the page is there */
+		fault_address(FA_STORE, fa, bad_addr);
+		CHECK(fa_sig == SIGSEGV && fa_esr == 0x9200004f, "ESR record: a store to a read-only page: signal %d, %#lx", fa_sig, fa_esr);
 		f = fault_address(FA_SP, fa, mis_addr);
 		CHECK(fa_sig == SIGBUS && fa_addr == mis_addr && f == 0,
 		      "fault_address: load through a misaligned SP: signal %d, %#lx, si_addr %#lx", fa_sig, f, fa_addr);

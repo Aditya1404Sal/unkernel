@@ -3,12 +3,12 @@
 unkernel runs Linux 7.4, compiled to a single wasm module (`arch/wasm` with an
 MMU), in Node 24 or a browser with JSPI. User space is unmodified aarch64
 Linux ELF (ARMv8.0-A with FP, AdvSIMD and the crypto, CRC32, LSE, JSCVT,
-dot product and RCpc extensions; a64/isa.md), run by kwemu, a software CPU in Zig
+dot product, RCpc and FlagM extensions; a64/isa.md), run by kwemu, a software CPU in Zig
 linked into the kernel: the AArch64 front end (src/a64: a reference interpreter, a
 decoded-op tier and a wasm JIT) on an ISA-neutral MMU, block cache and JIT
 core (src/emu). The same kernel also runs x86-64 ELF programs as their own
 tasks, on kwemu's x86 front end (src/x64; x64.md). Its contract with the
-kernel is `include/kw_emu.h` (ABI 9).
+kernel is `include/kw_emu.h` (ABI 10).
 The kernel bundle (`unkernel.wasm`) carries a small base initramfs that
 boots a distro image (Alpine or Debian, read-only erofs, attached as a disk)
 under an overlay root, or the base shell without one. README.md is the overview,
@@ -32,6 +32,7 @@ programs).
 | [.agents/vk.md](.agents/vk.md) | guest Vulkan on WebGPU (kwvk): the ICD, the host renderer, the SPIR-V translator, the relay and headless tests |
 | [.agents/va.md](.agents/va.md) | guest VA-API on WebCodecs (kwva): the libva driver, the host decoder and its codecs (VP9, H.264, AV1, HEVC), decoders other than the modelled one, zero-copy output (dmabuf export into virtio-gpu resources), the relay and headless tests |
 | [.agents/x64.md](.agents/x64.md) | x86-64 and i386 guest binaries: the native x86 front end (src/x64) and the kernel's x86-64 and i386 tasks, the images' x86 libraries on first use, what runs, measurements, references |
+| [.agents/wine.md](.agents/wine.md) | Wine and Proton in the Debian guest: flavours and setup, Direct3D through wined3d, DXVK and vkd3d, headless tests, what works per flavour, the numbered gaps |
 | [.agents/status.md](.agents/status.md) | roadmap and open issues; read only for planning, or when asked |
 
 ## Building and testing

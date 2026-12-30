@@ -134,14 +134,16 @@ attaches by URL and reads lazily with Range requests (the SDK's
 server starts or a page build begins (the `unkernel:build-info` plugin's
 `config` hook in `vite.config.ts`, before anything is served or built), and
 logs which and why (a build between two lines of `=`). Building or
-deploying the page needs no kernel toolchain.
+deploying the page needs no kernel toolchain (but one for the Wine apps'
+programs, which it fetches: below).
 
 - The source, in this order:
   1. `KW_KERNEL=<file>` and/or `KW_DISTROS=<dir>` (relative to `web/`):
      that base bundle and the images in that directory (`<name>.erofs`, or
      `<name>.ext4` where there is no `.erofs`; `distros.json` there gives
      image ids), the other part from the local build, whatever `KW_LOCAL`
-     says.
+     says. `KW_WINE_PROGRAMS=<file>` is a ready file of the Wine apps'
+     programs (below), `KW_WINE_PROGRAMS=0` none, with any source.
   2. A local build, when one may be used: `KW_LOCAL=1` forces it,
      `KW_LOCAL=0` forbids it, and by default it is used unless `CI` or
      `VERCEL` is set (a deploy or CI build has no `vendor/` and must ship
@@ -165,7 +167,7 @@ deploying the page needs no kernel toolchain.
   addresses, `*.vercel.app`). The kernels and the Vulkan translator are
   their `.wasm.gz` (the mirror sends files as they are; the SDK gunzips a
   body that starts with gzip's magic, `js/core/load.ts`), the GL renderer
-  and the images as they are, and nothing goes into the output;
+  and the images as they are, and none of them goes into the output;
   `page.json`'s ABI must be this checkout's. The GitHub API gives the
   newest release (60 requests an hour per IP without `GITHUB_TOKEN` or
   `GH_TOKEN`; on any API failure the build follows `github.com`'s
@@ -181,6 +183,24 @@ deploying the page needs no kernel toolchain.
   then (CI, Vercel, `KW_LOCAL=0`) fails (or give `KW_KERNEL` and
   `KW_DISTROS`, `KW_LOCAL=1` or a matching `KW_KERNEL_RELEASE`). A
   release changes a deployed page only once the page is rebuilt.
+- The Wine apps' programs (`virtual:unkernel-kernel`'s `winePrograms`, `{url,
+  size, sha256}` or null; Wine itself is the apps' `tree`, below) are made by
+  the page's build and by the dev server when it starts, from source and
+  with any kernel, a release's too: no release has them. Both run
+  `guest/wine/programs.sh`, which does nothing when its output is of these
+  sources (0.05 s), else takes about 15 s, and the first time downloads 87
+  MB (llvm-mingw, Dear ImGui, Vulkan headers, all from github.com) into
+  `vendor/`, where the toolchain takes 620 MB. It needs an x86-64 Linux with
+  bash, curl, tar, gzip and xz or bsdtar, and nothing else of `vendor/`. The
+  file is `vendor/build/wine/wine-programs.bin`; on Vercel
+  `.vercel/cache/unkernel/wine-programs.bin`, a directory that Vercel's build
+  cache keeps, so only a deploy after a change to the sources (or without
+  the cache) builds it. The dev server serves it at
+  `/_wine/wine-programs.bin`, a build emits it as `/assets/wine-programs-<16
+  hex digits of its sha256>.bin` on the page's own origin. When the script
+  fails (offline, another platform) the build goes on, as it does without the
+  GL renderer or the Vulkan translator: the log has the error, and the apps
+  with `needs.winPrograms` (all but Wine and Doom) are dimmed with the reason.
 - The kernel's URLs (`virtual:unkernel-kernel`'s `kernelUrl` and
   `kernelSmpUrl`, which `src/sdk.ts` exports): `baseSplit()` takes the
   SMP patch section off the bundle: the UP kernel is the bundle without it
@@ -297,7 +317,7 @@ deploying the page needs no kernel toolchain.
   both files emitted under fixed names into
   `/assets/virgl-<16 hex digits of their sha256>/` (virgl.mjs loads
   `./virgl.wasm` next to itself, so neither may be renamed alone); the dev
-  server answers `/_gl/virgl.mjs` and `/_gl/virgl.wasm` itself (`serveGl()` in `scripts/kernel-plugin.ts`,
+  server answers `/_gl/virgl.mjs` and `/_gl/virgl.wasm` itself (`serveFiles()` in `scripts/kernel-plugin.ts`,
   `no-cache` with an ETag, untransformed: Vite would rewrite the module).
   Either is fetched only by a load with GL on, on the guest's first GL use
   (the SDK imports the module then; Guest GL, below).
@@ -1251,7 +1271,7 @@ external buffer), else as wl_shm windows (frames read back).
   `web/scripts/kernel.ts`): `KW_VK=<dir>` (`KW_VK=0`: none), else with a
   local kernel `vendor/build/vk/kwvk-naga.wasm` (`vk/naga/build.sh`), else
   the release's `kwvk-naga.wasm.gz` on the mirror (`page.json`'s `vk`). The dev server answers
-  `/_vk/kwvk-naga.wasm` (`serveGl()`), a build emits
+  `/_vk/kwvk-naga.wasm` (`serveFiles()`), a build emits
   `/assets/kwvk-naga-<16 hex digits of its sha256>.wasm`;
   `virtual:unkernel-kernel`'s `vkShaderUrl`, which `src/sdk.ts` passes to
   `webKernel()`. The build log's `Vulkan
@@ -1296,6 +1316,17 @@ external buffer), else as wl_shm windows (frames read back).
   within seconds of its click (it presents a few frames, then waits for
   events: no frame rate in the row); both pictures as on lavapipe, no
   device lost.
+- The Windows folder (`apps/windows/`, Debian; `needs.wine`, `wayland`,
+  `net`, and `vk` for those on guest Vulkan): Windows programs in Wine, on
+  `apps/wine.ts`, which has the packages (76 on a fresh disk), Wine
+  itself, shared by the apps (a `tree` in `~/.local/share/kw-wine`), and
+  `wine.sh`, which binds it to `/opt/wine`, makes the prefix and starts the
+  program on the relay's Xwayland (or `WSI=wayland`). Wine (a shell, Notepad
+  open), one program as arm64, x86-64 and i386 at once, Chocolate Doom's
+  Windows build with Freedoom (both fetched from their GitHub releases
+  through the mirror), Dear ImGui, and a cube each on Direct3D 8 (32-bit), 9, 11 and 12, the last on guest Vulkan,
+  the others on guest GL, 9 and 11 also with DXVK on guest Vulkan. What works, and the numbers: wine.md, On the page.
+  `test/wine/page-check.mjs` clicks them all.
 - The llama.cpp app (`apps/agents/llama.ts`, in the AI folder, described at its top; a Terminal
   window of its own): a language model with every layer on kwvk. The
   installer puts in `libvulkan1 vulkan-tools libgomp1 libssl3t64 curl
@@ -2701,7 +2732,17 @@ API (`kw-files-v1`), then pushes it with one `vm.exec()` (through a
 not fatal, so the app's script checks the file itself and downloads it
 when it is missing (Ubuntu does). A `bundle` is many files fetched so,
 each from its `mirror` (a CORS site, `fetch()`) first when it names one
-(VLC). On 2026-11-15 (Node, the default Wisp
+(VLC). A `tree` (Wine) is a directory that the page makes out of byte
+ranges of others' `.tar.gz` files, by a recipe (`src/picked.ts`): it fetches
+six ranges at once from a server with CORS and Range, inflates them with
+`DecompressionStream`, checks each file's SHA-256 and streams tars into
+`DIR.part` (then a `pack` of the page's own files), renamed to `DIR` when all is there. Its failure is the
+install's (Retry): the app cannot run without it. The ranges stay in the
+Cache API, so a retry fetches only what is missing. The release mirror
+serves any GitHub repository's releases so, but only to the
+project's origins (unkernel.dev, www.unkernel.dev and localhost do, others
+get 403; 2026-12-30). On
+2026-11-15 (Node, the default Wisp
 server) the riscv64 Ubuntu Base tarball (31 MB) took 1.5 to 4.4 s to
 fetch and 0.2 s to push; the arm64 26.10 one (35 MB) took 0.3 s to push
 (Node SDK, 2026-11-18). Launch failures are toasts. The installer is
@@ -2796,7 +2837,8 @@ installs come from the data disk on later tours. `KW.showcase` has
   Elsewhere, `NITRO_PRESET=vercel pnpm build:web` produces the same for
   `vercel deploy --prebuilt`. Vercel's build sets `VERCEL`, so it takes
   the newest release: deploy only after a release with this layout
-  (unkernel.wasm, distros.json, the images) exists. The images are about
+  (unkernel.wasm, distros.json, the images) exists. It also builds the Wine
+  apps' programs, about 20 s the first time (above). The images are about
   77 MB of static files (alpine 4.0, debian 72.6 MB).
 - A LAN `http://` page is not a secure context: no clipboard API, no
   `deviceMemory`, no Web Locks, and no cross-origin isolation. It still
