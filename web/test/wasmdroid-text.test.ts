@@ -759,6 +759,9 @@ test("files: failures and the refusals' words", () => {
 	assert.match(FILES_NOT_READY, /^Android is not ready yet/);
 	assert.match(FILES_ENDED, /reload the page to send files$/);
 	assert.equal(FILES_ABOUT.length, 3);
+	// About's Files: dropped on Add to Download over the phone, or Add files in Files (the portal no longer takes files).
+	assert.equal(FILES_ABOUT[0], "Add files sends files from your computer into the phone's Download folder, where its apps find them: drag them onto the phone and drop them on Add to Download, or press Add files in Files.");
+	assert.match(FILES_ABOUT[1]!, /^Get files lists /);
 	assert.equal(FILES_ABOUT[2], FILES_KEEP);
 });
 test("fileSizeText: B, KB, MB with one decimal, GB with one decimal", () => {

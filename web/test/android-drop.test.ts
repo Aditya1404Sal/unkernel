@@ -28,9 +28,11 @@ test("splitDrop outside a target: app files and a saved phone's file take today'
 	assert.equal(s.folders, 1);
 });
 
-test("dropTargetsOf: one app or saved phone's file alone shows Install the app and Add to Download; anything else, Add to Download", () => {
-	for (const n of ["a.apk", "B.APKS", "c.xapk", "d.apkm", "e.aab", "p.wasmdroid"]) assert.deepEqual(dropTargetsOf([n]), ["install", "download"], n);
-	for (const n of ["photo.jpg", "app.zip", "README"]) assert.deepEqual(dropTargetsOf([n]), ["download"], n);
+test("dropTargetsOf: one app (.apk, .apks, .xapk, .apkm) alone shows Install the app and Add to Download; anything else, Add to Download", () => {
+	for (const n of ["a.apk", "B.APKS", "c.xapk", "d.apkm", "E.ApkM"]) assert.deepEqual(dropTargetsOf([n]), ["install", "download"], n);
+	// An .aab and a saved phone's file are no app to install from the stage: Add to Download alone (outside a target they keep today's path).
+	for (const n of ["e.aab", "p.wasmdroid", "photo.jpg", "app.zip", "README", "a.apk.txt"]) assert.deepEqual(dropTargetsOf([n]), ["download"], n);
+	assert.deepEqual(dropTargetsOf(["a.apk", "b.xapk"]), ["download"], "two apps");
 	assert.deepEqual(dropTargetsOf(["a.apk", "photo.jpg"]), ["download"], "an app with another file");
 	assert.deepEqual(dropTargetsOf([]), ["download"]);
 });

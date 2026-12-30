@@ -930,7 +930,7 @@ export function fileBadge(name: string): { text: string; tone: FileTone } {
 
 /** About's "Your files". */
 export const FILES_ABOUT: readonly string[] = [
-	"Add files sends files from your computer into the phone's Download folder, where its apps find them: drop them on the portal beside the phone, or click it to choose. On a narrow window or a phone, Files has Add files.",
+	"Add files sends files from your computer into the phone's Download folder, where its apps find them: drag them onto the phone and drop them on Add to Download, or press Add files in Files.",
 	"Get files lists the files in the phone's shared folders and saves one, or a folder's files as one .zip, to your computer.",
 	FILES_KEEP,
 ];

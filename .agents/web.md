@@ -3617,7 +3617,7 @@ panel's rows, tiles and settings with their components.
   phone runs, its session goes on and no save runs, in both layouts
   (`dragWatch`: dragenter and dragleave depth, a 1000 ms dragover timer
   as a fallback): "Install the app" and "Add to Download" for one app
-  file (`.apk`, `.apks`, `.xapk`, `.apkm`, `.aab` or a saved phone's
+  (`.apk`, `.apks`, `.xapk` or `.apkm`; not an `.aab` or a saved phone's
   file), else "Add to Download" alone (`dropTargetsOf`; while dragged the
   browser shows no names, only each item's type, so one file item whose
   type an app may have, an APK's, none or `application/octet-stream`,

@@ -467,6 +467,11 @@ test("drop: a .wasmdroid file loads the phone before Start and is refused while 
 		// Add to Download keeps it as a file in the phone.
 		p.drop(["Phone.wasmdroid"], "download");
 		assert.deepEqual(p.sent, [{ files: ["Phone.wasmdroid"], folders: 0, onTarget: true }]);
+		// By its name it is no app: Add to Download alone, and outside that target it still goes to the load.
+		assert.deepEqual(dropTargetsOf(["Phone.wasmdroid"]), DOWNLOAD_ONLY);
+		androidUi.set({ runningSince: null });
+		p.drop(["Phone.wasmdroid"]);
+		assert.deepEqual(p.loads, ["Phone.wasmdroid", "Phone.wasmdroid", "Phone.wasmdroid", "Phone.wasmdroid"], "outside a target before Start: the load");
 		// The page's load is android.ts's loadSaveFile, which refuses with today's words once a phone runs.
 		const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 		assert.match(src, /\n\tsaveFile: \(f\) => void loadSaveFile\(f\),\n/);
@@ -509,7 +514,18 @@ test("drop: two apps show only Add to Download", () => {
 		// One app shows both.
 		p.listeners.dragenter!(p.ev(["application/vnd.android.package-archive"], "other"));
 		assert.deepEqual(p.drags.at(-1), { targets: BOTH, at: null });
-		assert.deepEqual(dropTargetsOf(["a.apk"]), BOTH);
+		for (const n of ["a.apk", "b.apks", "c.xapk", "d.apkm"]) assert.deepEqual(dropTargetsOf([n]), BOTH, n);
+	} finally { p.restore(); }
+});
+
+test("drop: an .aab or a saved phone's file shows Add to Download alone; outside a target an .aab still takes the install path", async () => {
+	for (const n of ["app.aab", "Phone.wasmdroid"]) assert.deepEqual(dropTargetsOf([n]), DOWNLOAD_ONLY, n);
+	const p = targetPage();
+	try {
+		p.drop(["app.aab"]);
+		await ended(p);
+		assert.deepEqual(p.apk.runs.map((r) => [r.file, r.via, r.result]), [["app.aab", "drop", "refused"]], "today's install path and its refusal");
+		assert.deepEqual(p.sent, []);
 	} finally { p.restore(); }
 });
 

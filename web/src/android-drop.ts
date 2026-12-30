@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // What a drop on the android page is. A file drag shows the stage's targets (DropTargets.tsx): Install the app and Add
-// to Download for one app file, else Add to Download alone (dropTargetsOf; while dragged, the browser tells each item's
-// type but no name: dragTargets). A drop on Install the app goes to the install path of android-apk.ts, as a pick does;
+// to Download for one app (.apk, .apks, .xapk, .apkm), else Add to Download alone (dropTargetsOf; while dragged, the
+// browser tells each item's type but no name: dragTargets). A drop on Install the app goes to the install path of android-apk.ts, as a pick does;
 // on Add to Download, or on the Files panel's drop area, every file goes into the phone's Download folder, app files too;
 // outside a target, today's default: an app file (APK, XAPK and so on, or a saved phone's file) keeps the install path
 // and any other file goes in (routeDrop, splitDrop). A folder is counted and refused (a dropped folder reads as one
@@ -12,6 +12,8 @@
 import { isSaveFile } from "./wasmdroid-file.ts";
 
 const APP_FILE = /\.(apk|apks|xapk|apkm|aab)$/i;
+/** An app the stage's Install the app takes: an .aab is no install format and a saved phone's file loads instead. */
+const INSTALLABLE = /\.(apk|apks|xapk|apkm)$/i;
 
 /** True for a file the install path takes: an app or bundle by its name, or a saved phone's file. */
 export const isAppKind = (name: string): boolean => APP_FILE.test(name) || isSaveFile(name);
@@ -25,10 +27,10 @@ export type DropUi = { readonly targets: readonly DropTarget[]; readonly at: Dro
 
 const BOTH: readonly DropTarget[] = ["install", "download"];
 const DOWNLOAD: readonly DropTarget[] = ["download"];
-/** The targets for a drop of `names`: one app or saved phone's file alone, both; anything else, or more than one app, Add to Download. */
-export const dropTargetsOf = (names: readonly string[]): readonly DropTarget[] => (names.length === 1 && isAppKind(names[0]!) ? BOTH : DOWNLOAD);
+/** The targets for a drop of `names`: one app (.apk, .apks, .xapk, .apkm) alone, both; anything else, or more than one app, Add to Download. */
+export const dropTargetsOf = (names: readonly string[]): readonly DropTarget[] => (names.length === 1 && INSTALLABLE.test(names[0]!) ? BOTH : DOWNLOAD);
 
-/** The types an app file may have while dragged: an APK's, or none or a generic one (a bundle or a saved phone has no type of its own). */
+/** The types an app may have while dragged: an APK's, or none or a generic one (a bundle has no type of its own). */
 const APP_TYPES = new Set(["application/vnd.android.package-archive", "application/octet-stream", ""]);
 /**
  * The targets while a drag is over the page: its names come only with the drop, its items' types before, so each file
