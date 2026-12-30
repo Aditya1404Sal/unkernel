@@ -12,7 +12,7 @@
 // badgeBand); a 2 px ring round the phone while the AI drives (data-ring); the screen dimmed under the hand-over card
 // (data-dim). When the AI closed the phone, or its program is gone, its words take the screen's place.
 // The canvas has no border or padding (a check maps taps by its content box) and stays the page's first canvas. A
-// visit that cannot run Android hides it (the card with why is a notice, Page.tsx). A press on the phone takes a
+// visit that cannot run Android hides it (the card with why is a notice, Notices.tsx). A press on the phone takes a
 // toast away (uiPhonePress).
 import { useEffect, useState, type CSSProperties } from "react";
 import { badgeBand, nativeSize } from "../../android-layout.ts";

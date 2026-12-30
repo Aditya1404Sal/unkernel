@@ -2850,7 +2850,9 @@ panel's rows, tiles and settings with their components.
     so the panel never takes from the phone.
   - The stage (`Stage.tsx`, `#android-stage`): the dot grid with `#left`
     (`Phone.tsx`: the frame, the screen `.android-screen` with `#fb`, the
-    AI's badge and cards, the files portal; Full screen shows `#left`
+    AI's strip over the phone (its pill and its cards, `AgentBadge.tsx`)
+    and its tap mark on the screen (`TapMark`: each AI tap's place for
+    `TAP_MARK_MS`, from `onTap`), the files portal; Full screen shows `#left`
     alone), the phone as large as the room allows at the screen's ratio, at
     most its native size. Before Start the start block (`StartBlock.tsx`) is
     in the screen, over the chosen phone's hatched outline: the version
@@ -2918,7 +2920,11 @@ panel's rows, tiles and settings with their components.
     place); Down and Up move along the list.
   - The status bar (`StatusBar.tsx`, `.b-status`, in mono): `#status-box`
     (the phone's light: neutral while it starts, green while it runs,
-    `stageDot`; Android N, or no phone yet; a press opens Phones), the facts
+    `stageDot`; Android N, or no phone yet; a press opens Phones), the AI's
+    part while an AI uses the phone (`statusAi`: "AI driving" on the AI's
+    blue while it acts, "AI paused · your turn" in grey while it is paused,
+    asks the person (the hand-over card) or the phone is the person's), the
+    facts
     (`stateLine()`: the CPU count, the screen size, "internet on" or
     "internet off" when the page knows it, the uptime, counted each second;
     the store's `net` and `runningSince`, which `src/android.ts` sets: `net`
