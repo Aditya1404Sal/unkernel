@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The stage (bench.css .b-stage): the phone (#left, Phone.tsx), under it the key pill (Back, Home, Apps, a divider,
-// PowerKey.tsx; its room kept before Start) and the legal line. Back, Home and Apps leave the focus as it was.
+// PowerKey.tsx; its room kept before Start) and the legal line, and the notices over its bottom right (Notices.tsx). Back, Home and Apps leave the focus as it was.
 import type { MouseEvent } from "react";
 import { useAndroidUi } from "../../android-ui.ts";
 import { BackIcon, GridIcon, HomeIcon } from "../icons.tsx";
 import { LegalFoot } from "./LegalFoot.tsx";
+import { Notices } from "./Notices.tsx";
 import { Phone } from "./Phone.tsx";
 import { PowerKey } from "./PowerKey.tsx";
 
@@ -26,6 +27,7 @@ export function Stage() {
 				<PowerKey />
 			</nav>
 			<LegalFoot />
+			<Notices />
 		</div>
 	);
 }

@@ -445,17 +445,11 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-res .android-seg-item { height: 24px; font-size: 12px; }
 .android-res .android-seg-item[aria-checked="true"] { background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
 
-/* The notices (Page.tsx Notes) over the column, at the top of the stacked page: the error card, #fresh (its edge in the
-   warning tone), #saved (a title, the three links with their sizes, how to restore them), the last visit's stop, #low-memory. */
-.android-notes { grid-area: notes; min-width: 0; display: flex; flex-direction: column; }
-#android[data-layout="stack"] .android-notes { justify-self: center; width: min(100%, 560px); }
-.android-notes > * { margin: 0 0 12px; }
-.android-notes > .alert { width: auto; }
+/* A card's look (the APK, share and Save cards), and the parts of #saved's notice (bench.css .b-notice). */
 .android-note {
 	padding: 8px 12px; border: 1px solid var(--alert-border); border-radius: 12px; background: var(--alert-bg); box-shadow: var(--alert-shadow);
 	font-size: 12.5px; line-height: 1.45; color: var(--color-muted); overflow-wrap: anywhere;
 }
-.android-note[data-tone="warn"] { border-color: color-mix(in srgb, var(--color-warn) 55%, transparent); }
 .android-note a { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; }
 .android-note-title { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--color-fg); }
 .android-note-title + p { margin-top: 2px; }
@@ -542,11 +536,9 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-delete { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; font-size: 12px; color: #cfd6de; }
 .android-ts:empty { display: none; }
 .android-copytext { width: 100%; max-width: 32ch; padding: 6px 8px; border: 1px solid #3a424c; border-radius: 6px; background: #12161b; color: #e8eaed; font-size: 12px; text-align: center; }
-/* The report links (ReportLinks.tsx): the mail button and the Gmail link beside it; the notice that the last visit stopped. */
+/* The report links (ReportLinks.tsx): the mail button and the Gmail link beside it. */
 .android-report { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; margin-top: 10px; font-size: 12px; }
 .android-report a:not(.btn) { color: inherit; text-decoration: underline; }
-.android-last-stopped { font-size: 12px; color: var(--color-muted); }
-.android-last-stopped .android-report { margin: 0 0 0 6px; }
 
 /* The state line: the facts in mono. The state's dot in its colour (.cc-dot) is the stage's corner dot's. */
 .cc-state { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 12.5px; }
@@ -1081,7 +1073,7 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 	/* The state dot leaves the stage's corner, which is the screen's now, for the slim row's left end. */
 	#android[data-layout="stack"][data-phase="phone"] .stage-dot-corner { display: none; }
 	#android[data-layout="stack"][data-phase="phone"] .stage-dot-row { display: grid; }
-	#android[data-layout="stack"] :is(.android-notes, .android-legal) { padding-inline: 8px; }
+	#android[data-layout="stack"] .android-legal { padding-inline: 8px; }
 	/* About, What's new, the relay guide and Details along the bottom edge, as the popover is. */
 	dialog.android-sheet {
 		width: 100%; max-width: 100%; max-height: min(88dvh, calc(100dvh - var(--st) - 16px)); margin: auto 0 0;

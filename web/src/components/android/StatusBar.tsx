@@ -2,14 +2,15 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The status bar (bench.css .b-status), in mono: the phone's light and state, the AI's part (agent-badge.ts statusAi:
 // "AI driving" on blue, "AI paused · your turn" in grey), its facts, the relay, the save's age (#status-save opens
-// Phones, then saves), the bell (hides the notices) and the command list's key.
+// Phones, then saves), the bell (the notices' count; hides their stack) and the command list's key.
 import { useEffect, useReducer } from "react";
 import { flushSync } from "react-dom";
 import { statusAi } from "../../agent-badge.ts";
 import { relayUseOf, uiBell, uiPanel, useAndroidUi } from "../../android-ui.ts";
 import { stageDot, stateLine } from "../../android-view.ts";
+import { noticesOf } from "../../notices.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
-import { BELL_LABEL, NO_PHONE_YET, STATUS_AI_DRIVING, STATUS_AI_TURN, savedAgo, statusAndroid, statusRelay } from "../../wasmdroid-text.ts";
+import { NO_PHONE_YET, STATUS_AI_DRIVING, STATUS_AI_TURN, bellLabel, savedAgo, statusAndroid, statusRelay } from "../../wasmdroid-text.ts";
 import { BellIcon } from "../icons.tsx";
 import { useBadge } from "./AgentBadge.tsx";
 
@@ -45,6 +46,7 @@ export function StatusBar() {
 	const saving = useAndroidUi((s) => s.saving);
 	const savedAt = useAndroidUi(tabSavedAt);
 	const bell = useAndroidUi((s) => s.bench.bell);
+	const notices = useAndroidUi((s) => noticesOf(s).length);
 	const ai = statusAi(useBadge().b);
 	// The uptime and the save's age move on.
 	useEachSecond(phone);
@@ -61,7 +63,9 @@ export function StatusBar() {
 			<span className="b-status-end">
 				<button id="status-save" type="button" className="b-status-item" hidden={!phone || !canSave} disabled={ended} aria-disabled={saving || undefined}
 					onClick={saveFromStatus}><i className={`b-led${savedAt === null ? "" : " ok"}`} aria-hidden="true" />{savedAgo(Date.now(), savedAt)}</button>
-				<button id="status-bell" type="button" className="b-status-item" aria-label={BELL_LABEL} aria-pressed={!bell} onClick={uiBell}><BellIcon size={13} stroke={1.8} /></button>
+				<button id="status-bell" type="button" className="b-status-item" aria-label={bellLabel(notices)} aria-pressed={!bell} onClick={uiBell}>
+					<BellIcon size={13} stroke={1.8} />{notices > 0 && <span className="b-bell-n">{notices}</span>}
+				</button>
 				<span id="status-keys" className="b-status-item" hidden><kbd className="b-kbd">⌘K</kbd> every action</span>
 			</span>
 		</footer>

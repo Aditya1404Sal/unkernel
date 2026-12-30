@@ -5,23 +5,16 @@
 // (Stage.tsx: the phone, Phone.tsx, its keys and the legal line), the bottom panel (BottomPanel.tsx) and the status bar
 // (StatusBar.tsx), in one DOM tree that bench.css lays out by #android's data-layout (setLayout, measured here: wide, the
 // workbench; stack, the phone layout), data-panel (the side panel shown), data-side (how it meets the stage) and
-// data-bottom (the bottom panel open); data-ended dims the keys that need the machine once the session ended. Over
-// the stage the notices: #fresh (a restore whose screen failed its check, with the link that boots fresh), #saved (a Save's three files and how to restore them), the notice that the relay of the
-// person's own does not answer (#relay-down), the notice that the last visit stopped, the low-memory warning
-// (#low-memory) and the card of a visit that cannot run Android; the status bar's bell hides them. The toast and the
+// data-bottom (the bottom panel open); data-ended dims the keys that need the machine once the session ended. The notices
+// are the stage's (Notices.tsx). The toast and the
 // drawer's; the questions of a CPU change, of Restart Android, of a switch of the Android version (AndroidQuestion.tsx),
 // of the drawer's Open here (PhonesDrawer.tsx OpenQuestion) and of Delete save (SaveCards.tsx); and the sheets, About
 // (AboutSheet.tsx), What's new (WhatsNewSheet.tsx) and Details (DetailsSheet.tsx, which holds the console's log, #log:
 // always mounted, as android.ts writes it from its load on).
 import { useLayoutEffect, useRef } from "react";
 import { nativeSize } from "../../android-layout.ts";
-import { androidUi, panelShown, relayUseOf, setLayout, uiRelayChosen, uiToast, useAndroidUi } from "../../android-ui.ts";
-import { OURS, chooseOurRelay, relayDown } from "../../wasmdroid-relay.ts";
+import { panelShown, setLayout, useAndroidUi } from "../../android-ui.ts";
 import { RES } from "../../wasmdroid-visit.ts";
-import { isBrave } from "../../wasmdroid-report.ts";
-import { isMobile } from "../../../../js/web/memory.ts";
-import { RELAY_NOT_KEPT, USE_OURS_LABEL, lastStoppedText, lowMemoryText, relayDownText } from "../../wasmdroid-text.ts";
-import { ErrorCard } from "../Dialog.tsx";
 import { ToastView } from "../ToastView.tsx";
 import { AboutSheet } from "./AboutSheet.tsx";
 import { AndroidQuestion } from "./AndroidQuestion.tsx";
@@ -32,7 +25,6 @@ import { DetailsSheet } from "./DetailsSheet.tsx";
 import { HelpTip } from "./HelpTip.tsx";
 import { OpenQuestion, PhonesToast } from "./PhonesDrawer.tsx";
 import { Rail } from "./Rail.tsx";
-import { ReportLinks } from "./ReportLinks.tsx";
 import { RestartQuestion } from "./RestartQuestion.tsx";
 import { DeleteSaveQuestion } from "./SaveCards.tsx";
 import { ReceiveRunningQuestion, ShareQuestion } from "./ShareCards.tsx";
@@ -40,11 +32,6 @@ import { SidePanel } from "./SidePanel.tsx";
 import { Stage } from "./Stage.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 import { TopBar } from "./TopBar.tsx";
-
-const MOBILE = isMobile();
-
-/** A file's size for #saved: MiB, or KiB under 0.1 MiB (the manifest). */
-const size = (mib: number) => (mib < 0.1 ? `${Math.max(1, Math.round(mib * 1024))} KiB` : `${mib.toFixed(1)} MiB`);
 
 export function Page() {
 	const phase = useAndroidUi((s) => s.phase);
@@ -77,7 +64,6 @@ export function Page() {
 			<Stage />
 			<BottomPanel />
 			<StatusBar />
-			<Notes />
 			<Toast />
 			<PhonesToast />
 			<CpuQuestion />
@@ -91,75 +77,6 @@ export function Page() {
 			<AboutSheet />
 			<WhatsNewSheet />
 			<DetailsSheet />
-		</div>
-	);
-}
-
-/**
- * Back to wasmdroid's relay from one that does not answer: forgets the saved choice, takes ?wisp= off the address
- * (uiRelayChosen: a link's relay has no saved choice, and Restart would come back to it), then asks Restart's question. A browser that
- * refuses to forget the choice says so and changes nothing.
- */
-function useOurs() {
-	let kept = false;
-	try {
-		kept = chooseOurRelay(localStorage);
-	} catch {
-		// said below
-	}
-	if (!kept) return uiToast({ msg: RELAY_NOT_KEPT });
-	uiRelayChosen(OURS);
-	androidUi.set({ restartAsk: {} });
-}
-
-/**
- * The notices, each hidden while it has nothing to say. #fresh's text and its link are what a check reads ("This
- * restore's screen failed its check (<why>): boot LineageOS fresh"). #saved's links are the Save's files again, should
- * the browser hold a download back. The card says why Android does not run on this visit (with the report's links once
- * the page has them; the phone's screen stays dark); the last visit's stop is a landing notice.
- */
-function Notes() {
-	const fresh = useAndroidUi((s) => s.fresh);
-	const saved = useAndroidUi((s) => s.saved);
-	const lastStopped = useAndroidUi((s) => (s.phase === "landing" ? s.lastStopped : null));
-	const landing = useAndroidUi((s) => s.phase === "landing");
-	const pending = useAndroidUi((s) => s.lastStoppedPending);
-	const offersStart = useAndroidUi((s) => s.circle.kind === "checking" || s.circle.kind === "downloading" || s.circle.kind === "ready");
-	const nav = navigator as Navigator & { deviceMemory?: number; brave?: unknown };
-	const lowMemory = landing && offersStart && !lastStopped && !pending && !isBrave(nav, undefined) ? lowMemoryText(nav.deviceMemory, MOBILE) : null;
-	const phonesWarn = useAndroidUi((s) => s.phonesWarn);
-	const error = useAndroidUi((s) => s.error);
-	const report = useAndroidUi((s) => s.report);
-	const use = useAndroidUi(relayUseOf);
-	const down = useAndroidUi((s) => relayDown(relayUseOf(s), s.net));
-	const bell = useAndroidUi((s) => s.bench.bell);
-	return (
-		<div className="android-notes" hidden={bell}>
-			{down && use.kind === "own" && (
-				<div className="android-note" data-tone="warn">
-					<p id="relay-down" role="alert">{relayDownText(use.host, use.loopback)}</p>
-					<button id="relay-ours" type="button" className="btn btn-sm" onClick={useOurs}>{USE_OURS_LABEL}</button>
-				</div>
-			)}
-			{error && <ErrorCard id="android-error" title={error.title} msg={error.msg} actions={report ? <ReportLinks links={report} /> : undefined} />}
-			<p id="fresh" role="alert" hidden={!fresh} className="android-note" data-tone="warn">
-				{fresh && <>{`This restore's screen failed its check (${fresh.why}): `}<a href={fresh.href}>boot LineageOS fresh</a></>}
-			</p>
-			<section id="saved" hidden={!saved} aria-labelledby="saved-title" className="android-note">
-				{saved && <>
-					<h2 id="saved-title" className="android-note-title">Saved: this session has ended</h2>
-					<p>Your browser downloads the three files. If it held one back, take it here:</p>
-					<ul className="android-note-files">
-						{saved.map((f) => (
-							<li key={f.name}><a href={f.url} download={f.name}>{f.name}</a> <span>{size(f.mib)}</span></li>
-						))}
-					</ul>
-					<p className="android-note-hint">To restore it, put the three files in one folder on a site that serves this page, then open this page with <span className="whitespace-nowrap">?restore=</span> and the URL of manifest.json.</p>
-				</>}
-			</section>
-			{lastStopped && <p className="android-last-stopped">{lastStoppedText(MOBILE)} <ReportLinks links={lastStopped} /></p>}
-			{phonesWarn && <p id="phones-warn" className="android-note" data-tone="warn">{phonesWarn}</p>}
-			{lowMemory && <p id="low-memory" className="android-note" data-tone="warn">{lowMemory}</p>}
 		</div>
 	);
 }

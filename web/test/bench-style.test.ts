@@ -106,8 +106,8 @@ const SIGNALS: Record<string, string[]> = {
 		'#android[data-layout="wide"] #left[data-ring]:not(:fullscreen) .android-frame',
 		':is(#android[data-layout="stack"] #left[data-ring], #android #left[data-ring]:fullscreen) .android-screen::after',
 	],
-	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n", '#android .b-xfer[data-state="failed"] .b-xfer-line', '#android .b-xfer[data-state="failed"] .b-fill > i'],
-	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]', "#android #android-settings .b-warn-line"],
+	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n", '#android .b-xfer[data-state="failed"] .b-xfer-line', '#android .b-xfer[data-state="failed"] .b-fill > i', '#android .b-notice[data-tone="error"] > .b-notice-icon'],
+	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]', "#android #android-settings .b-warn-line", '#android .b-notice[data-tone="warn"] > .b-notice-icon'],
 	"--warn-text": ["#android #android-settings .b-warn-line", '#android .b-xfer[data-state="done"][data-cut] .b-xfer-line'],
 };
 
@@ -327,6 +327,19 @@ test("touch: Settings' search, rows and segmented controls keep their target siz
 	const coarse = rules(media.slice(media.indexOf("{") + 1));
 	assert.equal(coarse.find((r) => r.sel === "#android #android-settings :is(.b-search, .b-set-row, .android-textbtn)")?.decls["min-height"], "var(--hit)");
 	assert.equal(coarse.find((r) => r.sel === "#android #android-settings .b-seg > *")?.decls.height, "calc(var(--hit) - 4px)");
+});
+
+test("touch: the notices' buttons, links and Close, and the bell", () => {
+	const note = (id: string, ...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "div#android-stage.b-stage", "div.b-notices", `section#${id}.b-notice`, ...parts);
+	for (const prop of ["height", "width"]) touchSized(note("fresh", "button.b-notice-close"), prop);
+	touchSized(note("relay-down", "div.b-notice-body", "button#relay-ours.b-btn.small"), "height");
+	touchSized(note("android-error", "div.b-notice-body", "span.android-report", "a.btn.btn-sm"), "height");
+	touchSized(note("saved", "div.b-notice-body", "ul.android-note-files", "li", "a"), "min-height");
+	touchSized(note("last-stopped", "div.b-notice-body", "span.android-report", "a"), "min-height");
+	const bell = fakeAt("html", "div#android[data-layout=wide]", "footer.b-status", "span.b-status-end", "button#status-bell.b-status-item");
+	for (const prop of ["height", "min-width"]) touchSized(bell, prop);
+	// The status bar grows with it, so it is not cut off.
+	assert.match(bench, /@media \(pointer: coarse\) \{[^@]*\n\thtml #android\[data-layout="wide"\] \{ --status-h: var\(--hit\); \}/);
 });
 
 test("touch: the Transfers tab's Cancel keeps its target size", () => {

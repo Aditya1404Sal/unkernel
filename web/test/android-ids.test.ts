@@ -71,6 +71,14 @@ test("the wired ids are each rendered exactly once", () => {
 	for (const id of once) assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
 });
 
+test("ids: #relay-down, #android-error, #fresh, #saved, #phones-warn, #low-memory and #last-stopped are rendered once", () => {
+	const src = component("Notices.tsx");
+	for (const id of ["relay-down", "android-error", "fresh", "saved", "phones-warn", "low-memory", "last-stopped"]) {
+		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);
+		assert.match(src, new RegExp(`\n\t\t\t<Notice id="${id}" `), `${id}'s card is under no condition`);
+	}
+});
+
 test("#row-ai, #ai-link, #ai-copy and #ai-panel are rendered once", () => {
 	for (const id of ["row-ai", "ai-link", "ai-copy", "ai-panel", "ai-mode", "ai-mode-note"])
 		assert.equal(literalIds.filter((x) => x === id).length, 1, `${id} rendered ${literalIds.filter((x) => x === id).length} times`);

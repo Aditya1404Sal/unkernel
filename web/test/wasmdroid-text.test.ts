@@ -173,17 +173,17 @@ test("lowMemoryText: 2 GB or less warns", () => {
 });
 
 test("the landing shows the memory texts", () => {
-	const src = readFileSync(new URL("../src/components/android/Page.tsx", import.meta.url), "utf8");
-	assert.match(src, /android-last-stopped[^\n]*lastStoppedText\(MOBILE\)/);
-	assert.match(src, /id="low-memory"/);
-	assert.match(src, /lowMemoryText\(/);
-	assert.match(src, /!lastStopped/);
-	assert.match(src, /!pending/);
-	assert.match(src, /offersStart/);
-	assert.match(src, /circle\.kind === "ready"/);
-	assert.match(src, /!isBrave\(nav, undefined\)/);
-	assert.ok(!/unsupported|"gpu"|"inapp"|"resting"|"failed"/.test(src.slice(src.indexOf("const offersStart"), src.indexOf("const lowMemory"))));
-	assert.ok(!src.includes("LAST_STOPPED"));
+	const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+	const cards = src("components/android/Notices.tsx"), notices = src("notices.ts"), ui = src("android-ui.ts");
+	assert.match(cards, /lastStoppedText\(MOBILE\)/);
+	assert.match(cards, /id="low-memory"/);
+	assert.match(notices, /lowMemoryText\(/);
+	assert.match(notices, /isBrave\(nav, undefined\) \? null/);
+	// The warning waits for a landing that offers Start, with no last-stopped notice there or due.
+	const offers = ui.slice(ui.indexOf("const offersStart"), ui.indexOf("const CAUSES"));
+	for (const c of [/!s\.lastStopped\b/, /!s\.lastStoppedPending/, /s\.phase === "landing"/, /circle\.kind === "ready"/]) assert.match(offers, c);
+	assert.ok(!/unsupported|"gpu"|"inapp"|"resting"|"failed"/.test(offers));
+	for (const f of [cards, notices]) assert.ok(!f.includes("LAST_STOPPED"));
 });
 
 test("a reload during Start leaves no start mark", () => {
@@ -991,8 +991,8 @@ test("the Internet group, the no-answer notice and About use the relay's copy an
 	assert.match(net, /<RelayRow local=\{local\} \/>/);
 	assert.match(net, /\{!local && <RelayMore \/>\}/);
 	assert.ok(!src("SettingsPanel.tsx").includes("<RelayRow"), "its own panel, Internet");
-	const page = src("Page.tsx");
-	for (const c of ["relayDown(", "relayDownText(", "USE_OURS_LABEL", "chooseOurRelay(", "uiRelayChosen(", "RELAY_NOT_KEPT", "restartAsk: {}", 'id="relay-down"', 'id="relay-ours"']) assert.ok(page.includes(c), c);
+	const page = src("Notices.tsx");
+	for (const c of ["relayDownText(", "USE_OURS_LABEL", "chooseOurRelay(", "uiRelayChosen(", "RELAY_NOT_KEPT", "restartAsk: {}", 'id="relay-down"', 'id="relay-ours"']) assert.ok(page.includes(c), c);
 	assert.ok(page.indexOf("uiRelayChosen(") < page.indexOf("restartAsk: {}"), "a link relay's ?wisp= goes before Restart's question");
 	assert.ok(!page.includes("RelaySheet"), "the guide is the Internet panel's, not a sheet");
 	const about = src("AboutSheet.tsx");
@@ -1050,8 +1050,8 @@ test("SITE.legal is legal.html beside the page", () => {
 test("legal: the legal line is on the stage in both phases", () => {
 	const stage = readFileSync(new URL("../src/components/android/Stage.tsx", import.meta.url), "utf8");
 	assert.equal(stage.match(/<LegalFoot/g)?.length, 1);
-	// At the stage's foot, after the phone and its keys, with no phase or condition around it.
-	assert.match(stage, /<\/nav>\n\t+<LegalFoot \/>\n\t+<\/div>/);
+	// At the stage's foot, after the phone and its keys, with no phase or condition around it (the notices lie over it).
+	assert.match(stage, /<\/nav>\n\t+<LegalFoot \/>\n\t+<Notices \/>\n\t+<\/div>/);
 	assert.ok(stage.indexOf("<Phone />") < stage.indexOf("<LegalFoot />"));
 	const page = readFileSync(new URL("../src/components/android/Page.tsx", import.meta.url), "utf8");
 	assert.match(page, /\n\t+<Stage \/>\n/, "the stage on the page in both phases");

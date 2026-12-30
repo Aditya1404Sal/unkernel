@@ -125,6 +125,8 @@ export const BotIcon = (p: P) => (
 );
 /** A bell: the notices (the android page's status bar). */
 export const BellIcon = (p: P) => <Icon {...p}><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z" /><path d="M10 20.5a2 2 0 0 0 4 0" /></Icon>;
+/** A crossed circle: an error notice. */
+export const ErrorIcon = (p: P) => <Icon {...p}><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></Icon>;
 /** A broken chain: the AI's connection dropped. */
 export const UnlinkIcon = (p: P) => (
 	<Icon {...p}><path d="M11 6.6l1.7-1.7a4 4 0 0 1 5.7 5.7l-1.7 1.7" /><path d="M13 17.4l-1.7 1.7a4 4 0 0 1-5.7-5.7l1.7-1.7" /><path d="M3.5 3.5l2.5 2.5M20.5 20.5 18 18M8.5 3v2M3 8.5h2" /></Icon>

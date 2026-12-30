@@ -224,7 +224,7 @@ test("the legal line: at the stage's foot in the room under the pill, small and 
 	assert.match(bench, /\n#android \.b-stage \.android-legal p \{ margin: 0 0 2px; text-wrap: balance; \}/);
 	assert.match(bench, /\n#android\[data-layout="stack"\] \.b-stage \.android-legal \{ height: auto;/, "in the phone layout under the phone, as long as it needs");
 	const narrow = css.lastIndexOf(`@media (max-width: ${STACK_BELOW - 0.02}px)`);
-	assert.equal(decls('#android[data-layout="stack"] :is(.android-notes, .android-legal)', narrow)["padding-inline"], "8px");
+	assert.equal(decls('#android[data-layout="stack"] .android-legal', narrow)["padding-inline"], "8px");
 });
 test("portalPlace: full size with its label in a wide room; smaller, then at the screen's edge; always at the edge when stacked", () => {
 	assert.deepEqual(portalPlace(237, "wide"), { size: 104, edge: false, label: true });

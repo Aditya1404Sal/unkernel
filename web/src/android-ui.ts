@@ -274,7 +274,7 @@ export interface AndroidUi {
 	 * Android installs), and its fill line's share (`sent`: the last share told, 0 before any), else null.
 	 */
 	apkBusy: { label: string; progress: number | null; sent: number } | null;
-	/** Why Android does not run on this visit: a card among the notices (Page.tsx Notes). */
+	/** Why Android does not run on this visit: a card among the notices (Notices.tsx). */
 	error: { title: string; msg: string } | null;
 	/** A Save's files, as links to download (again). */
 	saved: Array<{ name: string; url: string; mib: number }> | null;
@@ -1085,7 +1085,7 @@ export const askRestart = () => androidUi.set({ restartAsk: {} });
 export const uiBell = () => androidUi.set((s) => ({ bench: { ...s.bench, bell: !s.bench.bell } }));
 /** Closes notice `id` until its cause comes again. */
 export const uiNoticeClose = (id: NoticeId) => androidUi.set((s) => (s.bench.closed.includes(id) ? {} : { bench: { ...s.bench, closed: [...s.bench.closed, id] } }));
-/** The landing offers Start and no last-stopped notice is there, or due (Page.tsx's low-memory warning waits for it). */
+/** The landing offers Start and no last-stopped notice is there, or due (the low-memory warning waits for it). */
 const offersStart = (s: AndroidUi) =>
 	s.phase === "landing" && !s.lastStopped && !s.lastStoppedPending && (s.circle.kind === "checking" || s.circle.kind === "downloading" || s.circle.kind === "ready");
 /** Each notice's cause in the store (null: none). The low-memory warning's other part, the browser's memory, stays the same in a visit. */

@@ -67,6 +67,8 @@ export const thisAndroid = (v: AndroidVersion, kind: Variant) => `${v}${kind ===
 export const thisSetup = (cpus: number | null, res: Res, theme: "dark" | "light") =>
 	[cpus ? cpusText(cpus) : "", `${res}p`, theme === "dark" ? "Dark" : "Light"].filter(Boolean).join(" · ");
 export const BELL_LABEL = "Notices";
+/** The bell's name, with the count of the notices open. */
+export const bellLabel = (n: number): string => (n ? `${BELL_LABEL}: ${n}` : BELL_LABEL);
 /** The note under the Android switch (AndroidSwitch.tsx): the version's LineageOS and patch month, and where Google sign-in fails. */
 export const versionNote = (f: Pick<VersionFacts, "lineage" | "patch" | "signIn">) =>
 	`LineageOS ${f.lineage} · security patches from ${f.patch}${f.signIn ? "" : " · Google sign-in does not work on this version"}`;
