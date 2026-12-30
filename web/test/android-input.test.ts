@@ -269,6 +269,107 @@ test("keys: a key held as the screen loses the focus goes up then, as its keyup 
 	assert.ok(!/vm\.evdev\?\.key\(c, d\);\n\t\};/.test(main), "no key goes past it");
 });
 
+// The screen's keys as android.ts's onKey takes them (pinned below): the page keeps its own (`page`: commands.ts
+// pageKeyOf), the rest go through ScreenKeys to Android.
+const KEY_LEFTCTRL = 29, KEY_S = 31, KEY_K = 37, KEY_C = 46, KEY_SLASH = 53, KEY_LEFTMETA = 125;
+function screenKeys() {
+	const sent: Array<[number, boolean]> = [];
+	const keys = new ScreenKeys((code, down) => void sent.push([code, down]));
+	const on = (code: number, down: boolean, page = false) => {
+		if (!keys.kept(code, down, page)) keys.key(code, down);
+	};
+	return { sent, keys, on, take: () => sent.splice(0) };
+}
+
+test("keys: a key Android has down goes up there when its release comes with Ctrl or ⌘ (S down, the modifier, S up)", () => {
+	for (const [mod, name] of [[KEY_LEFTCTRL, "Ctrl"], [KEY_LEFTMETA, "⌘"]] as const) {
+		const { keys, on, take } = screenKeys();
+		on(KEY_S, true);
+		on(mod, true);
+		// S's keyup carries the modifier: pageKeyOf reads it as Ctrl+S or ⌘S, but Android has S down.
+		on(KEY_S, false, true);
+		on(mod, false);
+		assert.deepEqual(take(), [[KEY_S, true], [mod, true], [KEY_S, false], [mod, false]], `${name}: Android's order as before, S not held`);
+		keys.blur();
+		assert.deepEqual(take(), [], `${name}: nothing left down`);
+	}
+	// android.ts: the page's keys are kept from Android through ScreenKeys' kept, on the keydown and the keyup.
+	const main = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(main, /const onKey = \(down: boolean\) => \(e: KeyboardEvent\) => \{\n\t\tif \(document\.activeElement !== canvas\) return;\n\t\tconst code = domCodeToLinux\(e\.code\);\n(?:\t\t\/\/ .*\n)*\t\tif \(code === undefined \|\| held\.kept\(code, down, !!pageKeyOf\(e\)\)\) return;\n/);
+});
+
+test("keys: ⌘ on the screen waits for the next key that goes to Android: ⌘C a chord as before, a lone ⌘ one tap, ⌘S, ⌘K and ⌘/ no ⌘", () => {
+	const { on, take } = screenKeys();
+	// A lone tap: nothing at the press, down and up at the release.
+	on(KEY_LEFTMETA, true);
+	assert.deepEqual(take(), [], "held back");
+	on(KEY_LEFTMETA, false);
+	assert.deepEqual(take(), [[KEY_LEFTMETA, true], [KEY_LEFTMETA, false]], "one tap");
+	// ⌘C: ⌘ goes down with C, then all as typed; a second C in the same hold sends no second ⌘.
+	on(KEY_LEFTMETA, true);
+	on(KEY_C, true);
+	on(KEY_C, false);
+	on(KEY_C, true);
+	on(KEY_C, false);
+	on(KEY_LEFTMETA, false);
+	assert.deepEqual(take(), [[KEY_LEFTMETA, true], [KEY_C, true], [KEY_C, false], [KEY_C, true], [KEY_C, false], [KEY_LEFTMETA, false]], "⌘C");
+	// ⌘S, ⌘K, ⌘/: the page's; Android gets no ⌘ (no lone tap either), nor the key.
+	for (const key of [KEY_S, KEY_K, KEY_SLASH]) {
+		on(KEY_LEFTMETA, true);
+		on(key, true, true);
+		on(key, false, true);
+		on(KEY_LEFTMETA, false);
+		assert.deepEqual(take(), [], `⌘ with ${key}`);
+	}
+	// ⌘S, then C in the same hold: ⌘ goes down with C.
+	on(KEY_LEFTMETA, true);
+	on(KEY_S, true, true);
+	on(KEY_S, false, true);
+	on(KEY_C, true);
+	on(KEY_C, false);
+	on(KEY_LEFTMETA, false);
+	assert.deepEqual(take(), [[KEY_LEFTMETA, true], [KEY_C, true], [KEY_C, false], [KEY_LEFTMETA, false]], "⌘S then ⌘C");
+	// After a page key, the next lone ⌘ is a tap again; Ctrl is not held back.
+	on(KEY_LEFTMETA, true);
+	on(KEY_LEFTMETA, false);
+	on(KEY_LEFTCTRL, true);
+	assert.deepEqual(take(), [[KEY_LEFTMETA, true], [KEY_LEFTMETA, false], [KEY_LEFTCTRL, true]]);
+});
+
+test("keys: a blur while ⌘ is held back sends nothing for it; a ⌘ that went with a key goes up", () => {
+	const { keys, on, take } = screenKeys();
+	on(KEY_LEFTMETA, true);
+	keys.blur();
+	assert.deepEqual(take(), [], "a lone ⌘ held back: nothing");
+	// ⌘K: the command list takes the focus (the screen's blur); its keyups go to the list.
+	on(KEY_LEFTMETA, true);
+	on(KEY_K, true, true);
+	keys.blur();
+	assert.deepEqual(take(), [], "⌘K");
+	// Back on the screen: a lone ⌘ is one tap, as before.
+	on(KEY_LEFTMETA, true);
+	on(KEY_LEFTMETA, false);
+	assert.deepEqual(take(), [[KEY_LEFTMETA, true], [KEY_LEFTMETA, false]]);
+	// ⌘ held with C: the blur lets both go, as any key Android has down.
+	on(KEY_LEFTMETA, true);
+	on(KEY_C, true);
+	keys.blur();
+	assert.deepEqual(take(), [[KEY_LEFTMETA, true], [KEY_C, true], [KEY_LEFTMETA, false], [KEY_C, false]]);
+});
+
+test("keys: while a Save runs, a held-back ⌘'s release sends nothing and a key Android has down still goes up", () => {
+	const { keys, on, take } = screenKeys();
+	on(KEY_S, true);
+	on(KEY_LEFTMETA, true);
+	take();
+	// The Save's path in onKey: releases only (pinned below).
+	keys.release(KEY_LEFTMETA);
+	keys.release(KEY_S);
+	assert.deepEqual(take(), [[KEY_S, false]], "no ⌘ tap is a press during a Save");
+	const main = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+	assert.match(main, /if \(touch\.saving\) \{\n\t\t\tif \(!down && code !== KEY_CAPSLOCK\) held\.release\(code\);\n\t\t\treturn;\n\t\t\}/);
+});
+
 test("keys: on #fb only the three page shortcuts are kept from Android", async () => {
 	const { androidUi } = await import("../src/android-ui.ts");
 	const { pageKeyOf } = await import("../src/commands.ts");
@@ -290,10 +391,10 @@ test("keys: on #fb only the three page shortcuts are kept from Android", async (
 	// A key typed while an IME composes is the IME's.
 	assert.equal(pageKeyOf({ key: "s", metaKey: true, ctrlKey: false, isComposing: true, target: fb }), null);
 	androidUi.set({ phase: "landing" });
-	// android.ts: the page's keys from the load on (beside the forward to Android), and the forward leaves them out,
-	// their keydown and their keyup.
+	// android.ts: the page's keys from the load on (beside the forward to Android), and the forward leaves them out:
+	// their keydown, and their keyup unless Android has that key down (ScreenKeys kept, the tests above).
 	const main = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 	assert.match(main, /\ndocument\.addEventListener\("keydown", pageKeyDown\);\n/);
-	assert.match(main, /const onKey = \(down: boolean\) => \(e: KeyboardEvent\) => \{\n\t\tif \(document\.activeElement !== canvas \|\| pageKeyOf\(e\)\) return;/);
+	assert.match(main, /\t\tif \(code === undefined \|\| held\.kept\(code, down, !!pageKeyOf\(e\)\)\) return;\n/);
 	assert.ok(main.indexOf('document.addEventListener("keydown", pageKeyDown);') < main.indexOf("function inputs(vm: KernelHandle)"), "registered before any machine runs");
 });

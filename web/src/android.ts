@@ -4039,13 +4039,14 @@ function inputs(vm: KernelHandle) {
 	const keys = { guestCaps: false }; // Android's Caps Lock as the page set it: off in every saved set
 	const held = new ScreenKeys((c, d) => void vm.evdev?.key(c, d));
 	const onKey = (down: boolean) => (e: KeyboardEvent) => {
-		if (document.activeElement !== canvas || pageKeyOf(e)) return;
+		if (document.activeElement !== canvas) return;
 		const code = domCodeToLinux(e.code);
-		if (code === undefined) return;
+		// ⌘S, ⌘K and ⌘/ are the page's; the release of a key Android has down still goes (S, then ⌘, then S up).
+		if (code === undefined || held.kept(code, down, !!pageKeyOf(e))) return;
 		e.preventDefault();
 		// A key's release still goes while a Save runs: one held at the click is not kept down.
 		if (touch.saving) {
-			if (!down && code !== KEY_CAPSLOCK) held.key(code, false);
+			if (!down && code !== KEY_CAPSLOCK) held.release(code);
 			return;
 		}
 		if (down) {

@@ -214,6 +214,9 @@ export function keyEvents(code: number, down: boolean, hostCaps: boolean, state:
 	return out;
 }
 
+/** Linux's KEY_LEFTMETA and KEY_RIGHTMETA: ⌘ on a Mac, the Windows key elsewhere. */
+const META_KEYS: ReadonlySet<number> = new Set([125, 126]);
+
 /**
  * The page's keys on the phone (android.ts gives it those typed while the screen has the focus), each sent with `send`:
  * the ones still down go up when the screen loses the focus (a card takes it, a press elsewhere), as their keyup then
@@ -221,17 +224,62 @@ export function keyEvents(code: number, down: boolean, hostCaps: boolean, state:
  */
 export class ScreenKeys {
 	readonly #down = new Set<number>();
+	/** Meta pressed but not sent: it goes down just before the next key Android gets (⌘C stays a chord). */
+	readonly #metaBack = new Set<number>();
+	#pageKey = false;
 	readonly #send: (code: number, down: boolean) => void;
 	constructor(send: (code: number, down: boolean) => void) {
 		this.#send = send;
 	}
 	key(code: number, down: boolean): void {
+		if (META_KEYS.has(code) && !this.#down.has(code)) {
+			if (down) return void this.#metaBack.add(code);
+			if (!this.#metaBack.has(code)) return this.#send(code, false);
+			// Released alone: one tap, none after a page key (a lone Meta tap is Android's All apps); a blur sends none.
+			const tap = !this.#pageKey;
+			this.#letMetaGo(code);
+			if (tap) {
+				this.#send(code, true);
+				this.#send(code, false);
+			}
+			return;
+		}
+		// A press, or the release of a key Android has down, takes the held-back Meta down first.
+		if (down || this.#down.has(code)) {
+			for (const m of this.#metaBack) {
+				this.#down.add(m);
+				this.#send(m, true);
+			}
+			this.#metaBack.clear();
+			this.#pageKey = false;
+		}
 		if (down) this.#down.add(code);
 		else this.#down.delete(code);
 		this.#send(code, down);
 	}
+	/**
+	 * Whether the page keeps a key event from Android: a page key's press (`page`: commands.ts pageKeyOf), and its
+	 * release unless Android has that key down (pressed before ⌘ or Ctrl). A page key's press drops a held-back Meta's tap.
+	 */
+	kept(code: number, down: boolean, page: boolean): boolean {
+		if (!page) return false;
+		if (!down) return !this.#down.has(code);
+		if (this.#metaBack.size) this.#pageKey = true;
+		return true;
+	}
+	/** A release alone (while a Save runs no press goes): a held-back Meta is let go unsent. */
+	release(code: number): void {
+		if (this.#metaBack.has(code)) this.#letMetaGo(code);
+		else this.key(code, false);
+	}
 	blur(): void {
+		this.#metaBack.clear();
+		this.#pageKey = false;
 		for (const c of [...this.#down]) this.key(c, false);
+	}
+	#letMetaGo(code: number): void {
+		this.#metaBack.delete(code);
+		if (!this.#metaBack.size) this.#pageKey = false;
 	}
 }
 

@@ -2954,7 +2954,9 @@ panel's rows, tiles and settings with their components.
   wherever the focus is but a dialog (`Dialog.tsx` keeps a dialog's keys;
   the power key's menu counts as one), also while the phone's screen has
   the focus: `src/android.ts`'s forward to Android (`onKey`) leaves them
-  out (`pageKeyOf`), so an Android app does not get Ctrl+S; every other key
+  out (`pageKeyOf`, `ScreenKeys.kept`: their press, and their release
+  unless Android has that key down, as for S typed just before ⌘), so an
+  Android app does not get Ctrl+S; every other key
   reaches Android as before (Esc is Back), and the terminal's Ctrl keys stay
   the shell's (wterm takes them first). Enter presses Start only before
   Android runs, with the focus on the body, the stage or the Phones panel
@@ -3415,7 +3417,11 @@ panel's rows, tiles and settings with their components.
   macOS sends a keydown when Caps Lock turns on and a keyup when it turns
   off, while Android toggles on each press, so the page sends one press
   and release of Caps Lock when the two states differ at a key event.
-  No pointer lock. The page is
+  A Meta press (⌘, the Windows key) waits in `ScreenKeys` for the next key
+  that goes to Android and goes down just before it, so ⌘C stays a chord;
+  released with none, it is one tap, or nothing after a page key (⌘S, ⌘K,
+  ⌘/: Android takes a lone Meta tap for All apps); the screen's blur lets
+  a waiting Meta go unsent. No pointer lock. The page is
   touchable once the touchscreen is open. A Save ends a wheel swipe and
   refuses while a finger is down (the snapshot would keep it, and its
   release would reach the restored Android as a tap); while it runs, no
