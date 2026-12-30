@@ -1453,8 +1453,8 @@ test("setup: the command lines are the design's, with the site's origin and the 
 });
 
 const link = (state: LinkUi["state"], o: Partial<LinkUi> = {}): LinkUi => ({ on: true, state, shown: null, words: null, who: null, path: null, ...o });
-/** The hint as one line of text, the name in its place. */
-const hintText = (l: LinkUi) => linkHint(l)?.map((p) => (typeof p === "string" ? p : p.who)).join("") ?? null;
+/** The hint as one line of text, the name in its place; `w`: what the AI waits for. */
+const hintText = (l: LinkUi, w: "paused" | "turn" | null = null) => linkHint(l, w)?.map((p) => (typeof p === "string" ? p : p.who)).join("") ?? null;
 
 test("agent panel: the steps' words are the design's", () => {
 	assert.deepEqual([AI_MODE_NOTE, AI_LINK_WHO, AI_GUIDE, AI_STEP_SETUP, AI_FIRST_TIME, AI_SETUP_NOTE, AI_BY_HAND, AI_SET_UP, AI_NEEDS_COMPUTER,
@@ -1490,8 +1490,9 @@ test("agent panel: the four steps in their order and the set-up folds", () => {
 	assert.doesNotMatch(panel, /id="ai-words"|id="ai-who"/, "the card's ids stay the card's");
 	assert.doesNotMatch(panel, /\{AI_SETUP\}|\{AI_ONCE\}|\{AI_PASTE\}/);
 	assert.match(panel, /typeof p === "string" \? p : <bdi key=\{i\}>\{p\.who\}<\/bdi>/);
-	assert.match(panel, /linkTitle\(link\)/);
-	assert.match(panel, /linkHint\(link\)/);
+	assert.match(panel, /linkTitle\(link, wait\)/);
+	assert.match(panel, /linkHint\(link, wait\)/);
+	assert.match(panel, /\{link\?\.on \? AI_LINK_TIP : AI_LINK_OFF_TIP\}/, "step 2 says how to turn the link on while it is off");
 	assert.match(panel, /words=\{link\.state === "asking" \? link\.words : undefined\}/, "the words show only while it asks");
 });
 
@@ -1520,6 +1521,30 @@ test("link: the state line's title, hint and path note per state", () => {
 		"An AI uses this phone", "The AI's computer could not connect to this browser", "The link ended: turn it on again for a new link",
 	]);
 	for (const s of ["connecting", "ended", "off"] as const) assert.equal(linkHint(link(s)), null, s);
+});
+
+test("agent panel: step 2 says how to turn the link on while the switch is off; the field's tip stays the secret's", async () => {
+	const T = await import("../src/wasmdroid-text.ts");
+	assert.equal((T as Record<string, unknown>).AI_LINK_OFF_TIP, "Turn on Let an AI use this phone: the link and Copy show above.");
+	assert.equal(T.AI_LINK_TIP, "The secret is hidden. Copy copies all of it.");
+});
+
+test("link: while the AI waits for the person (paused, or the person's turn) the state line says so and how to go on", () => {
+	const waits = "An AI uses this phone \u00b7 waiting for you";
+	for (const w of ["paused", "turn"] as const) {
+		assert.deepEqual(linkTitle(link("connected"), w), [waits], w);
+		assert.deepEqual(linkTitle(link("connected", { who: "claude-code" }), w), [waits], `${w}, with the AI's name`);
+	}
+	assert.equal(hintText(link("connected"), "paused"), "Resume gives it the phone back. Stop ends it.");
+	assert.equal(hintText(link("connected", { who: "claude-code" }), "turn"), "Hand back when you are done. Stop ends it.");
+	// While the AI acts: today's title and hint.
+	assert.deepEqual(linkTitle(link("connected", { who: "claude-code" }), null), ["\u201c", { who: "claude-code" }, "\u201d uses this phone"]);
+	assert.deepEqual(linkTitle(link("connected"), null), ["An AI uses this phone"]);
+	assert.equal(hintText(link("connected"), null), "Touch the phone to pause it. Stop ends it.");
+	// The link's other states keep their lines.
+	for (const s of ["waiting", "asking", "connecting", "lost", "no_path", "old", "ended"] as const) {
+		for (const w of ["paused", "turn"] as const) assert.deepEqual([linkTitle(link(s), w), linkHint(link(s), w)], [linkTitle(link(s)), linkHint(link(s))], `${s} ${w}`);
+	}
 });
 
 test("link: old says \"The AI's program is older than this page\" and lost says \"AI connection lost · trying again\"", () => {

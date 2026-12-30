@@ -1253,8 +1253,9 @@ export const AI_ACCEPT_NOTE = "Accept only if its two words are the ones your AI
 export const AI_FOLD_SETUP = "Set up your agent";
 export const AI_FOLD_SEES = "What your agent sees";
 export const AI_ASK_CHECK = "Same words in your AI's chat? Press Accept on the phone.";
-/** The link's field: its start, then the hidden secret. */
+/** The link's field: its start, then the hidden secret; set-up step 2 says this, or how to turn the link on while it is off. */
 export const AI_LINK_TIP = "The secret is hidden. Copy copies all of it.";
+export const AI_LINK_OFF_TIP = "Turn on Let an AI use this phone: the link and Copy show above.";
 export const AI_LINK_HIDDEN = "the secret, hidden";
 export const AI_LINK_NOTE = "Anyone with this link can ask to use this phone. The link ends when you turn this off or close the tab.";
 export const AI_COPY_REFUSED = "The link was not copied: this browser refused the clipboard.";
@@ -1276,15 +1277,23 @@ const LINK_LINES: Record<Exclude<LinkUi["state"], "off">, string> = {
 export const linkLine = (l: LinkUi): string => (l.state === "off" ? "" : LINK_LINES[l.state]);
 /** A line's parts: words, and the AI's name as its client gives it, which the panel isolates (<bdi>). */
 export type HintPart = string | { who: string };
-/** The state's title: the connected one names the AI, every other is the state line. */
-export const linkTitle = (l: LinkUi): readonly HintPart[] => (l.state === "connected" && l.who ? ["\u201c", { who: l.who }, "\u201d uses this phone"] : [linkLine(l)]);
-export function linkHint(l: LinkUi): readonly HintPart[] | null {
+/** What a connected AI waits for (android-ui.ts agentWait): the person's Resume, or the person's turn to end; null while it acts. */
+export type LinkWait = "paused" | "turn" | null;
+/** The state's title: a connected AI waiting for the person says so, else it names the AI; every other is the state line. */
+export function linkTitle(l: LinkUi, wait: LinkWait = null): readonly HintPart[] {
+	if (l.state !== "connected") return [linkLine(l)];
+	if (wait) return ["An AI uses this phone \u00b7 waiting for you"];
+	return l.who ? ["\u201c", { who: l.who }, "\u201d uses this phone"] : [linkLine(l)];
+}
+export function linkHint(l: LinkUi, wait: LinkWait = null): readonly HintPart[] | null {
 	switch (l.state) {
 		case "waiting": return ["The link ends when you turn this off or close the tab."];
 		case "asking":
 			if (l.words) return l.who ? ["It calls itself \u201c", { who: l.who }, "\u201d. Its words:"] : ["Its words:"];
 			return l.who ? ["It calls itself \u201c", { who: l.who }, "\u201d."] : null;
-		case "connected": return ["Touch the phone to pause it. Stop ends it."];
+		case "connected":
+			if (wait === "paused") return ["Resume gives it the phone back. Stop ends it."];
+			return [wait === "turn" ? "Hand back when you are done. Stop ends it." : "Touch the phone to pause it. Stop ends it."];
 		case "lost": return ["The phone has no internet until the connection is back."];
 		case "no_path": return ["The link stays on, so the AI can try again. Some networks block direct connections, such as phone networks, offices and hotels."];
 		case "old": return ["On the AI's computer, run the set-up command again (step 1, Set it up by hand)."];

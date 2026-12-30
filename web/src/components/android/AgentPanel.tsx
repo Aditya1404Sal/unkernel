@@ -7,15 +7,15 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { checkAgentRelay, relayPort } from "../../android-adb.ts";
 import {
-	agentApi, agentCopy, agentDot, agentOf, agentSwitch, agentTile, firstOpen, linkField, panelLink, relayUseOf, uiToast, useAndroidUi,
+	agentApi, agentCopy, agentDot, agentOf, agentSwitch, agentTile, agentWait, firstOpen, linkField, panelLink, relayUseOf, uiToast, useAndroidUi,
 } from "../../android-ui.ts";
 import { TEST_SITE } from "../../wasmdroid.ts";
 import {
 	ACCEPT_WORDS_SR, AI_ACCEPT_NOTE, AI_ASK_CHECK, AI_BROWSER, AI_BY_HAND, AI_COPY_REFUSED, AI_FIRST_TIME, AI_FOLD_SEES, AI_FOLD_SETUP, AI_GO_ON, AI_GUIDE,
-	AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_TIP, AI_LINK_WHO, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NEEDS_COMPUTER, AI_NET, AI_NET_NOW, AI_ONCE_NOTE, AI_FOR_CLAUDE, AI_FOR_OTHERS, AI_OTHER_FETCH, AI_OTHER_RESTART,
+	AI_LINK_HIDDEN, AI_LINK_NOTE, AI_LINK_OFF_TIP, AI_LINK_TIP, AI_LINK_WHO, AI_MAC_NET, AI_MODE, AI_MODE_NOTE, AI_NEEDS_COMPUTER, AI_NET, AI_NET_NOW, AI_ONCE_NOTE, AI_FOR_CLAUDE, AI_FOR_OTHERS, AI_OTHER_FETCH, AI_OTHER_RESTART,
 	AI_OPENED, AI_OPENED_NOTE, AI_OS_LABEL, AI_OWN_NOTE, AI_OWN_PHONES, AI_PASTE_EXAMPLE, AI_SEES, AI_SEES_TEXT, AI_SETUP_NOTE, AI_SET_UP, AI_STEP_ACCEPT,
 	AI_STEP_COPY, AI_STEP_PASTE, AI_STEP_SETUP, COPIED_LABEL, COPY_LABEL, RELAY_OS_LABEL, agentRelayLine, linkHint, linkPathNote, linkTitle,
-	otherLine, relayNote, setupLines, type HintPart, type RelayOs,
+	otherLine, relayNote, setupLines, type HintPart, type LinkWait, type RelayOs,
 } from "../../wasmdroid-text.ts";
 import type { LinkUi } from "../../agent-link.ts";
 import { BotIcon, CheckIcon, ChevronIcon, GlobeIcon, PhonesIcon, SlidersIcon } from "../icons.tsx";
@@ -55,7 +55,7 @@ function Mode() {
 			</div>
 			{!on && <p className="android-pop-note" id="ai-mode-note">{AI_MODE_NOTE}</p>}
 			{link && <LinkField link={link} />}
-			{link && link.state !== "off" && <StateLine link={link} dot={dot} words={link.state === "asking" ? link.words : undefined} />}
+			{link && link.state !== "off" && <StateLine link={link} dot={dot} wait={agentWait(agent)} words={link.state === "asking" ? link.words : undefined} />}
 			<div className="ai-folds">
 				<Fold key={old ? "old" : "new"} top title={AI_FOLD_SETUP} open={old}>
 					<p className="relay-small">{AI_LINK_WHO}</p>
@@ -127,7 +127,7 @@ function Guide({ link, os, setOs, first }: { link: LinkUi | null; os: RelayOs; s
 		<div className="relay-guide">
 			<ol className="relay-steps" aria-label={AI_GUIDE}>
 				<li>{first ? one : <Fold icon={<CheckIcon size={15} />} title={AI_SET_UP}>{one}</Fold>}</li>
-				<li><h3>{AI_STEP_COPY}</h3><p className="relay-small">{AI_LINK_TIP}</p></li>
+				<li><h3>{AI_STEP_COPY}</h3><p className="relay-small">{link?.on ? AI_LINK_TIP : AI_LINK_OFF_TIP}</p></li>
 				<li><h3>{AI_STEP_PASTE}</h3><p className="relay-small">{AI_PASTE_EXAMPLE}</p></li>
 				<li><h3>{AI_STEP_ACCEPT}</h3><p className="relay-small">{AI_ACCEPT_NOTE}</p></li>
 			</ol>
@@ -181,18 +181,18 @@ function OwnPhones({ os }: { os: RelayOs }) {
 const parts = (ps: readonly HintPart[]) => ps.map((p, i) => (typeof p === "string" ? p : <bdi key={i}>{p.who}</bdi>));
 
 /**
- * The link's state in words, with a second line where a next step helps, and the check words while it asks. Its LED is
- * the link's own error (no path) or warning (an older program), else the rail's dot.
+ * The link's state in words (what a connected AI waits for, `wait`), with a second line where a next step helps, and the
+ * check words while it asks. Its LED is the link's own error (no path) or warning (an older program), else the rail's dot.
  */
-function StateLine({ link, dot, words }: { link: LinkUi; dot: "ai" | "warn" | null; words?: LinkUi["words"] }) {
+function StateLine({ link, dot, wait, words }: { link: LinkUi; dot: "ai" | "warn" | null; wait: LinkWait; words?: LinkUi["words"] }) {
 	const tone = link.state === "no_path" ? "err" : link.state === "old" ? "warn" : dot;
 	// While it waits, the link's own note above already says what the hint would.
-	const hint = link.state === "waiting" ? null : linkHint(link);
+	const hint = link.state === "waiting" ? null : linkHint(link, wait);
 	return (
 		<div className="ai-line" role="status">
 			<span className={tone ? `b-led ${tone}` : "b-led"} aria-hidden="true" />
 			<div className="ai-line-text">
-				<b>{parts(linkTitle(link))}</b>
+				<b>{parts(linkTitle(link, wait))}</b>
 				{hint && <small>{parts(hint)}</small>}
 				{words && (
 					<>

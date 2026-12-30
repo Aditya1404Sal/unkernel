@@ -66,7 +66,7 @@ import { startMarkOf } from "./wasmdroid-report.ts";
 import {
 	AFTER_SWITCH, AI_MARKS, LINK_ROWS, LOCK_SCREEN_LABEL, MB, RESTART_LABEL, SAVE_HOLDS, SAVING_LABEL, SHARE_HOLDS, TURN_OFF_LABEL, WHATS_NEW, gettingRow, openingTitle, readyRow, resChoices,
 	savedRow, savingRow, switchingTitle,
-	type FilesTab, type Kept, type ResChoice,
+	type FilesTab, type Kept, type LinkWait, type ResChoice,
 } from "./wasmdroid-text.ts";
 import { resOf, type Circle, type Res, type Variant } from "./wasmdroid-visit.ts";
 import { LOCAL_RUN, RES_KEY, localRelayHost } from "./wasmdroid.ts";
@@ -1266,6 +1266,8 @@ export function agentTile(a: AgentUi): { mark: string | null; tone: "off" | "on"
 	}
 	return { mark: null, tone: "off" };
 }
+/** What the connected AI waits for, from the same state as agentTile: the person's Resume, or the end of the person's turn. */
+export const agentWait = (a: AgentUi): LinkWait => (a.state === "paused" ? "paused" : a.state === "person" ? "turn" : null);
 /** The rail's AI dot: blue while an AI acts or connects; amber only while it needs the person or lost its link; else none. */
 export const agentDot = (t: ReturnType<typeof agentTile>): "ai" | "warn" | null =>
 	(t.tone === "on" ? "ai" : t.mark === AI_MARKS.needs || t.mark === AI_MARKS.lost ? "warn" : null);
