@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The notices (bench.css .b-notices), stacked at the stage's bottom right: each a card with its icon, words, actions and
+// The notices (bench.css .b-notices), stacked at the stage's bottom right (in the phone layout at its top): each a card with its icon, words, actions and
 // Close, always mounted and hidden while it is not open (notices.ts noticesOf); the status bar's bell hides the stack.
 // #fresh's words and its link are what a check reads ("This restore's screen failed its check (<why>): boot LineageOS
 // fresh"), so Close is an icon. #saved's links are the Save's files again, should the browser hold a download back.

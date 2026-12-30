@@ -432,7 +432,7 @@
 #android[data-layout="stack"] .b-status { display: none; }
 
 /* The notices (Notices.tsx): cards stacked at the stage's bottom right; the stack takes presses on its cards only. The
-   tone is the icon's colour alone. */
+   tone is the icon's colour alone. In the phone layout they stand in the flow above the phone, so never over Start. */
 #android .b-notices {
 	position: absolute; z-index: 30; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px;
 	width: min(380px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; overscroll-behavior: contain; pointer-events: none;
@@ -442,6 +442,8 @@
 	border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); box-shadow: 0 8px 24px rgba(23,33,58,.14), 0 1px 2px rgba(23,33,58,.06);
 	font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; pointer-events: auto;
 }
+#android[data-layout="stack"] .b-notices { position: static; flex: none; align-self: center; gap: 0; width: min(100%, 560px); max-height: 35%; }
+#android[data-layout="stack"] .b-notice { margin-bottom: 8px; }
 :root[data-theme="dark"] #android .b-notice { box-shadow: 0 8px 24px rgba(0,0,0,.55); }
 #android .b-notice-icon { display: flex; margin-top: 1px; color: var(--dim); }
 #android .b-notice[data-tone="warn"] > .b-notice-icon { color: var(--warn); }
@@ -454,10 +456,11 @@
 #android .b-bell-n { font-variant-numeric: tabular-nums; }
 /* The toast is placed in the stage's row, so it starts under the top bar however tall that is. */
 #android .toast { position: absolute; grid-area: stage; top: 8px; }
-/* Touch: the notices' controls and the bell; the status bar grows to hold the bell. */
+/* Touch: the notices' controls and the bell. The status bar keeps its height; the bell's press area reaches up past it. */
 @media (pointer: coarse) {
-	html #android[data-layout="wide"] { --status-h: var(--hit); }
-	#android #status-bell { justify-content: center; min-width: var(--hit); height: var(--hit); }
+	#android .b-status { overflow: visible; }
+	#android #status-bell { position: relative; justify-content: center; min-width: var(--hit); }
+	#android #status-bell::before { content: ""; position: absolute; inset: auto 0 0; height: var(--hit); }
 	#android .b-notice :is(.b-btn.small, .btn) { height: var(--hit); }
 	#android .b-notice :is(.android-note-files, .android-report) a:not(.btn) { display: inline-flex; align-items: center; min-height: var(--hit); }
 	#android .b-notice-close { width: var(--hit); height: var(--hit); }

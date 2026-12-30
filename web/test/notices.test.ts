@@ -145,13 +145,27 @@ test("bell: the count is the notices open; a press shows or hides the stack", as
 	assert.deepEqual(count(), [4]);
 });
 
-test("notices: the stack is at the stage's bottom right, and the toast below the top bar", () => {
-	const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
-	const bench = read("bench.css");
-	const rule = (sel: string) => new RegExp(`\\n${sel.replace(/[.[\]()]/g, "\\$&")} \\{([^}]*)\\}`).exec(bench)?.[1] ?? "";
+const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+const rule = (sel: string) => new RegExp(`\\n${sel.replace(/[.[\]()]/g, "\\$&")} \\{([^}]*)\\}`).exec(read("bench.css"))?.[1] ?? "";
+
+test("notices: the wide layout's stack is at the stage's bottom right", () => {
 	assert.match(read("components/android/Stage.tsx"), /<Notices \/>/);
 	assert.ok(!read("components/android/Page.tsx").includes("<Notes"));
 	for (const d of ["position: absolute;", "right: 12px;", "bottom: 12px;"]) assert.ok(rule("#android .b-notices").includes(d), d);
-	// The toast is placed in the stage's row, which starts where the top bar ends.
+});
+
+test("notices: the stacked layout's stack is in the flow before the phone and Start, never over the stage", () => {
+	const stacked = rule('#android[data-layout="stack"] .b-notices');
+	// In the flow: no position of its own, so its offsets do nothing; a bounded height leaves the phone its room.
+	for (const d of ["position: static;", "flex: none;", "max-height: 35%;"]) assert.ok(stacked.includes(d), d);
+	assert.ok(!/\border:/.test(stacked), "the flow's order is the document's");
+	const stage = read("components/android/Stage.tsx");
+	assert.ok(stage.indexOf("<Notices />") >= 0 && stage.indexOf("<Notices />") < stage.indexOf("<Phone />"), "before the phone");
+	// Start is the phone's part (StartBlock.tsx, in its screen), so what comes before the phone comes before Start.
+	assert.match(read("components/android/Phone.tsx"), /<StartBlock\b/);
+});
+
+test("notices: the toast is below the top bar", () => {
+	// Placed in the stage's row, which starts where the top bar ends.
 	for (const d of ["position: absolute;", "grid-area: stage;", "top: 8px;"]) assert.ok(rule("#android .toast").includes(d), d);
 });

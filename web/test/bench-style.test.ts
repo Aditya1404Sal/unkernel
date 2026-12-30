@@ -329,17 +329,33 @@ test("touch: Settings' search, rows and segmented controls keep their target siz
 	assert.equal(coarse.find((r) => r.sel === "#android #android-settings .b-seg > *")?.decls.height, "calc(var(--hit) - 4px)");
 });
 
-test("touch: the notices' buttons, links and Close, and the bell", () => {
+test("touch: the notices' buttons, links and Close, and the bell's width", () => {
 	const note = (id: string, ...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "div#android-stage.b-stage", "div.b-notices", `section#${id}.b-notice`, ...parts);
 	for (const prop of ["height", "width"]) touchSized(note("fresh", "button.b-notice-close"), prop);
 	touchSized(note("relay-down", "div.b-notice-body", "button#relay-ours.b-btn.small"), "height");
 	touchSized(note("android-error", "div.b-notice-body", "span.android-report", "a.btn.btn-sm"), "height");
 	touchSized(note("saved", "div.b-notice-body", "ul.android-note-files", "li", "a"), "min-height");
 	touchSized(note("last-stopped", "div.b-notice-body", "span.android-report", "a"), "min-height");
+	touchSized(fakeAt("html", "div#android[data-layout=wide]", "footer.b-status", "span.b-status-end", "button#status-bell.b-status-item"), "min-width");
+});
+
+test("touch: the bell's press area is var(--hit) high, upwards from the window's foot; the status bar does not clip it", () => {
+	const bar = fakeAt("html", "div#android[data-layout=wide]", "footer.b-status");
 	const bell = fakeAt("html", "div#android[data-layout=wide]", "footer.b-status", "span.b-status-end", "button#status-bell.b-status-item");
-	for (const prop of ["height", "min-width"]) touchSized(bell, prop);
-	// The status bar grows with it, so it is not cut off.
-	assert.match(bench, /@media \(pointer: coarse\) \{[^@]*\n\thtml #android\[data-layout="wide"\] \{ --status-h: var\(--hit\); \}/);
+	const area = placed.filter((r) => r.coarse && reach(r, bell, "before"));
+	assert.equal(area.length, 1);
+	assert.deepEqual([area[0]!.decls.content, area[0]!.decls.position, area[0]!.decls.inset, area[0]!.decls.height], ['""', "absolute", "auto 0 0", "var(--hit)"]);
+	assert.ok(placed.some((r) => r.coarse && reach(r, bell) && r.decls.position === "relative"), "the area is the bell's");
+	assert.ok(placed.some((r) => r.coarse && reach(r, bar) && r.decls.overflow === "visible"), "the bar lets it out");
+});
+
+test("touch: the status bar keeps its 24 px (android-layout.ts counts on it)", () => {
+	const page = fakeAt("html", "div#android[data-layout=wide]");
+	const bar = fakeAt("html", "div#android[data-layout=wide]", "footer.b-status");
+	const bell = fakeAt("html", "div#android[data-layout=wide]", "footer.b-status", "span.b-status-end", "button#status-bell.b-status-item");
+	const coarse = (el: FakeEl, prop: string) => placed.filter((r) => r.coarse && prop in r.decls && !/^(from|to|\d)/.test(r.sel) && reach(r, el)).map((r) => r.sel);
+	assert.deepEqual(coarse(page, "--status-h"), []);
+	for (const el of [bar, bell]) for (const prop of ["height", "min-height"]) assert.deepEqual(coarse(el, prop), [], prop);
 });
 
 test("touch: the Transfers tab's Cancel keeps its target size", () => {

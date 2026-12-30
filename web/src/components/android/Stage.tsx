@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The stage (bench.css .b-stage): the phone (#left, Phone.tsx), under it the key pill (Back, Home, Apps, a divider,
-// PowerKey.tsx; its room kept before Start) and the legal line, and the notices over its bottom right (Notices.tsx). Back, Home and Apps leave the focus as it was.
+// PowerKey.tsx; its room kept before Start) and the legal line, and the notices (Notices.tsx:
+// over its bottom right on a wide page; in the phone layout first, in the flow). Back, Home and Apps leave the focus as it was.
 import type { MouseEvent } from "react";
 import { useAndroidUi } from "../../android-ui.ts";
 import { BackIcon, GridIcon, HomeIcon } from "../icons.tsx";
@@ -17,6 +18,7 @@ export function Stage() {
 	const landing = useAndroidUi((s) => s.phase === "landing");
 	return (
 		<div id="android-stage" className="b-stage">
+			<Notices />
 			<Phone />
 			<nav className="b-nav" aria-label="Android's keys" data-landing={landing || undefined} inert={landing}>
 				<button id="row-back" type="button" className="b-nav-key" title="Back (Esc on the focused screen, or a right click on it, is Back too)" aria-keyshortcuts="Escape"
@@ -27,7 +29,6 @@ export function Stage() {
 				<PowerKey />
 			</nav>
 			<LegalFoot />
-			<Notices />
 		</div>
 	);
 }

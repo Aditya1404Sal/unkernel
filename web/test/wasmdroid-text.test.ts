@@ -1050,8 +1050,8 @@ test("SITE.legal is legal.html beside the page", () => {
 test("legal: the legal line is on the stage in both phases", () => {
 	const stage = readFileSync(new URL("../src/components/android/Stage.tsx", import.meta.url), "utf8");
 	assert.equal(stage.match(/<LegalFoot/g)?.length, 1);
-	// At the stage's foot, after the phone and its keys, with no phase or condition around it (the notices lie over it).
-	assert.match(stage, /<\/nav>\n\t+<LegalFoot \/>\n\t+<Notices \/>\n\t+<\/div>/);
+	// At the stage's foot, after the phone and its keys, with no phase or condition around it.
+	assert.match(stage, /<\/nav>\n\t+<LegalFoot \/>\n\t+<\/div>/);
 	assert.ok(stage.indexOf("<Phone />") < stage.indexOf("<LegalFoot />"));
 	const page = readFileSync(new URL("../src/components/android/Page.tsx", import.meta.url), "utf8");
 	assert.match(page, /\n\t+<Stage \/>\n/, "the stage on the page in both phases");
