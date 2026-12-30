@@ -2825,7 +2825,9 @@ panel's rows, tiles and settings with their components.
   flow between the stage and the tab bar, at most half the window high and
   less on a short window, so the phone keeps 120 px whenever the window
   holds that and the sheet's floor of 160 px (`--sheet-max`, `clamp()` of
-  `sheetMax()`'s numbers: the room is the window less the bars, the safe
+  `sheetMax()`'s numbers: the room is the window less the AI strip's 56 px
+  band while it shows (`--band-h`), the notices' height over the phone
+  (`--notes-h`), the bars, the safe
   areas, the stage's padding and the key pill; the sheet's body scrolls);
   while a sheet shows the legal line under the phone is not drawn
   (`data-sheet`, `sheetShows()`; the line console, fixed over the keyboard,

@@ -5,7 +5,7 @@
 // bar's, or in the phone layout the top chip's count).
 // #fresh's words and its link are what a check reads ("This restore's screen failed its check (<why>): boot LineageOS
 // fresh"), so Close is an icon. #saved's links are the Save's files again, should the browser hold a download back.
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { androidUi, relayUseOf, uiNoticeClose, uiRelayChosen, uiToast, useAndroidUi, type NoticeId } from "../../android-ui.ts";
 import { heldOf, lowMemoryNow, noticesOf, type Tone } from "../../notices.ts";
@@ -75,8 +75,20 @@ export function Notices() {
 	const phonesWarn = useAndroidUi((s) => s.phonesWarn);
 	// Every open one behind the bell: the stack hides (heldOf: never in the phone layout, which has no bell).
 	const behind = useAndroidUi((s) => heldOf(s).length > 0 && heldOf(s).length === noticesOf(s).length);
+	const stack = useAndroidUi((s) => s.layout === "stack");
+	const box = useRef<HTMLDivElement>(null);
+	// In the phone layout the stack stands over the phone: its height leaves a sheet's room (bench.css --sheet-max).
+	useLayoutEffect(() => {
+		const el = box.current, page = el?.closest<HTMLElement>("#android");
+		if (!el || !page || !stack) return;
+		const measure = () => page.style.setProperty("--notes-h", `${el.offsetHeight}px`);
+		measure();
+		const ro = new ResizeObserver(measure);
+		ro.observe(el);
+		return () => { ro.disconnect(); page.style.removeProperty("--notes-h"); };
+	}, [stack]);
 	return (
-		<div className="b-notices" hidden={behind}>
+		<div className="b-notices" ref={box} hidden={behind}>
 			<Notice id="relay-down" tone="warn" open={open("relay-down")} alert>
 				{open("relay-down") && use.kind === "own" && <>
 					<p>{relayDownText(use.host, use.loopback)}</p>

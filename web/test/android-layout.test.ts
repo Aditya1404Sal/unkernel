@@ -871,7 +871,7 @@ test("sheets: on a short window an open sheet leaves the phone its floor, and th
 	}
 	// bench.css caps the sheet with the same numbers (the safe areas too).
 	const stack = benchRule('#android[data-layout="stack"]');
-	assert.equal(stack["--sheet-max"], `clamp(${L.SHEET_MIN_H}px, calc(100dvh - var(--st) - var(--sb) - var(--top-h) - var(--bar-h) - var(--stage-pad) - var(--nav-h) - ${L.PHONE_MIN_H}px), 50dvh)`);
+	assert.equal(stack["--sheet-max"], `clamp(${L.SHEET_MIN_H}px, calc(100dvh - var(--st) - var(--sb) - var(--top-h) - var(--bar-h) - var(--stage-pad) - var(--nav-h) - ${L.PHONE_MIN_H}px - var(--band-h) - var(--notes-h)), 50dvh)`);
 	assert.deepEqual([stack["--top-h"], stack["--bar-h"], stack["--stage-pad"], stack["--nav-h"]], [`${TOP_H}px`, `${BAR_H}px`, `${STACK_PAD}px`, `${NAV_H}px`]);
 	// The legal line under the phone is not drawn while a sheet shows in the phone layout (More's foot has it): a panel's,
 	// a bottom tab's or the accept card; the line console is fixed over the keyboard, so it stays; with no sheet it stays.
@@ -887,6 +887,25 @@ test("sheets: on a short window an open sheet leaves the phone its floor, and th
 	assert.deepEqual([shows({ panel: "debug" }), shows({ bottom: "logcat", bottomOpen: true }), shows({}, true)], [false, false, false], "a wide page has no sheet");
 	assert.match(tsxSrc("Page.tsx"), /const sheet = useAndroidUi\(\(s\) => sheetShows\(s, acceptSheet\(s\)\)\);/);
 	assert.match(tsxSrc("Page.tsx"), /\sdata-sheet=\{sheet \|\| undefined\}/);
+});
+
+test("sheets: with the AI's strip (its 56 px band) or notices over the phone, an open sheet leaves the phone its floor", async () => {
+	const L = await import("../src/android-layout.ts");
+	assert.equal(L.BAND_H, 56);
+	// An AI linked: its band leaves the room the phone and a sheet share. The phone keeps 120 px where the window holds
+	// both floors (1280 x 500, 360 x 640); at 844 x 390 it does not, and the sheet keeps its 160 px.
+	const band: Array<[w: number, h: number, sheet: number, phone: number]> = [[844, 390, 160, 22], [1280, 500, 172, 120], [360, 640, 312, 120], [390, 844, 422, 214]];
+	for (const [w, h, sheet, phoneH] of band) assert.deepEqual([L.sheetMax(h, L.BAND_H), L.sheetPhone({ w, h }, S, L.BAND_H).h], [sheet, phoneH], `${w}x${h}`);
+	// Before: the band was not counted, so the phone got 64 px at 1280 x 500 and 112 at 360 x 640.
+	assert.deepEqual([L.sheetRoom(500) - L.BAND_H - L.sheetMax(500), L.sheetRoom(640) - L.BAND_H - L.sheetMax(640)], [64, 112]);
+	// Two notices' 150 px the same way.
+	assert.deepEqual([L.sheetMax(640, 150), L.sheetPhone({ w: 360, h: 640 }, S, 150).h], [218, 120]);
+	// bench.css: the band's height while #left keeps it, the notices' as Notices.tsx measures them, both 0 px else.
+	const stack = benchRule('#android[data-layout="stack"]');
+	assert.deepEqual([stack["--band-h"], stack["--notes-h"]], ["0px", "0px"]);
+	assert.equal(benchRule('#android[data-layout="stack"]:has(#left[data-band]:not(:fullscreen))')["--band-h"], `${L.BAND_H}px`);
+	assert.equal(benchRule("#android #left[data-band]:not(:fullscreen)")["padding-top"], `${L.BAND_H}px`);
+	assert.match(tsxSrc("Notices.tsx"), /setProperty\("--notes-h", /);
 });
 
 test("sheets: Logcat and Crashes from Debug, the terminal from More, the steps from AI, Transfers from Files", async (t) => {

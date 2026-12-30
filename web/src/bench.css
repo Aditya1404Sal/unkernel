@@ -50,11 +50,13 @@
 	--rail-w: 64px; --panel-w: 280px; --top-h: 44px; --status-h: 24px; --tabs-h: 32px; --nav-h: 44px; --legal-h: 28px; --stage-pad: 24px;
 }
 /* The phone layout's sizes (chooseBench's STACK_PAD and BAR_H): the tab bar for the rail; a sheet at most half the
-   window, less on a short one so the phone keeps 120 px, never under 160 px (android-layout.ts sheetMax). */
+   window, less on a short one so the phone keeps 120 px, never under 160 px (android-layout.ts sheetMax), with what stands
+   over the phone counted: the AI strip's band while #left keeps it, the notices (Notices.tsx sets --notes-h). */
 #android[data-layout="stack"] {
-	--top-h: 44px; --nav-h: 44px; --stage-pad: 8px; --bar-h: 56px;
-	--sheet-max: clamp(160px, calc(100dvh - var(--st) - var(--sb) - var(--top-h) - var(--bar-h) - var(--stage-pad) - var(--nav-h) - 120px), 50dvh);
+	--top-h: 44px; --nav-h: 44px; --stage-pad: 8px; --bar-h: 56px; --band-h: 0px; --notes-h: 0px;
+	--sheet-max: clamp(160px, calc(100dvh - var(--st) - var(--sb) - var(--top-h) - var(--bar-h) - var(--stage-pad) - var(--nav-h) - 120px - var(--band-h) - var(--notes-h)), 50dvh);
 }
+#android[data-layout="stack"]:has(#left[data-band]:not(:fullscreen)) { --band-h: 56px; }
 
 /* The frame. Wide: the top bar over the rail, the side panel (280 px while one shows: it pushes the stage, or lies over
    its left edge, data-side), the stage over the bottom panel's tab row (a third of the room between the bars once the

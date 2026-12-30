@@ -67,14 +67,15 @@ export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottom
  * An open sheet in the phone layout (bench.css --sheet-max): at most half the window, less where the phone would get
  * under PHONE_MIN_H, never under SHEET_MIN_H (on a window too short for both the phone gets the rest). The room for
  * the phone and the sheet is the window less the top bar, the tab bar, the stage's padding and the key pill (bench.css
- * takes the safe areas off too).
+ * takes the safe areas off too), and less `above`: what stands over the phone while it shows (the AI strip's band,
+ * BAND_H; the notices, as Notices.tsx measures them).
  */
-export const SHEET_MIN_H = 160, PHONE_MIN_H = 120;
+export const SHEET_MIN_H = 160, PHONE_MIN_H = 120, BAND_H = 56;
 export const sheetRoom = (h: number): number => h - TOP_H - BAR_H - STACK_PAD - NAV_H;
-export const sheetMax = (h: number): number => Math.max(SHEET_MIN_H, Math.min(sheetRoom(h) - PHONE_MIN_H, h / 2));
-/** The phone a full sheet leaves in window `win` (`screen`: nativeSize's), at the screen's ratio. */
-export function sheetPhone(win: Size, screen: Size): Size {
-	const h = phoneHeight({ w: win.w - 2 * STACK_PAD, h: Math.max(0, sheetRoom(win.h) - sheetMax(win.h)) }, screen);
+export const sheetMax = (h: number, above = 0): number => Math.max(SHEET_MIN_H, Math.min(sheetRoom(h) - above - PHONE_MIN_H, h / 2));
+/** The phone a full sheet leaves in window `win` (`screen`: nativeSize's), at the screen's ratio, `above` over it. */
+export function sheetPhone(win: Size, screen: Size, above = 0): Size {
+	const h = phoneHeight({ w: win.w - 2 * STACK_PAD, h: Math.max(0, sheetRoom(win.h) - above - sheetMax(win.h, above)) }, screen);
 	return { w: (h * screen.w) / screen.h, h };
 }
 
