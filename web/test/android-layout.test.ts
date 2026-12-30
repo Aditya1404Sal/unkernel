@@ -1280,6 +1280,19 @@ test("sheets: a sheet that goes during a drag keeps no offset when it shows agai
 	assert.deepEqual([sheet.style.translate, other.style.translate], ["", "0 5px"], "only a sheet that no longer shows");
 	h.onPointerUp!(ev(300));
 	assert.equal(closed, 0);
+	// A crossing mid-drag: on a wide page the side panel still shows (the same element), but it is no sheet there; the
+	// page clears the offset, the next move drops the drag, and the release closes nothing.
+	sheet.shown = true;
+	h.onPointerDown!(ev(100));
+	h.onPointerMove!(ev(190));
+	ui.androidUi.set({ layout: "wide" });
+	settleSheets({ querySelectorAll: () => [sheet] });
+	assert.equal(sheet.style.translate, "", "cleared on a wide page");
+	h.onPointerMove!(ev(260));
+	assert.equal(sheet.style.translate, "", "the wide side panel does not follow");
+	h.onPointerUp!(ev(300));
+	assert.equal(closed, 0, "Phones stays open on the wide page");
+	ui.androidUi.set({ layout: "stack" });
 	assert.match(tsxSrc("Page.tsx"), /\n\tuseLayoutEffect\(\(\) => settleSheets\(page\.current!\), \[layout, panel, bottomOpen, accept\]\);\n/);
 	assert.ok(!tsxSrc("Sheet.tsx").includes("dataset.drag"), "no mark nothing reads");
 	assert.equal(sheet.dataset && Object.keys(sheet.dataset).length, 0);

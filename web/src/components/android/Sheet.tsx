@@ -14,8 +14,8 @@ export const dragCloses = (dy: number, height: number): boolean => dy > 0 && dy 
 /** How far a sheet with no close follows a drag down: a quarter of the way, then it goes back. */
 const RESIST = 4;
 
-/** A sheet that no longer shows: a crossing, the accept card or another sheet took its place. */
-const gone = (el: HTMLElement) => el.getClientRects().length === 0;
+/** A sheet that no longer is one: a crossing (a wide page has no sheets), the accept card or another sheet took its place. */
+const gone = (el: HTMLElement) => androidUi.get().layout !== "stack" || el.getClientRects().length === 0;
 /** A press that starts on a control is the control's, not a drag. */
 const onControl = (t: EventTarget | null) => typeof (t as Element | null)?.closest === "function" && !!(t as Element).closest("button, a, input, select, textarea, label, summary");
 
@@ -55,7 +55,7 @@ export function useSheetDrag(close?: () => void) {
 	};
 }
 
-/** The offset a drag left on a sheet that went before the drag's end: cleared, so it shows again in place (Page.tsx). */
+/** The offset a drag left on a sheet that went before the drag's end: cleared, so it shows in place (Page.tsx). */
 export function settleSheets(root: ParentNode): void {
 	for (const el of root.querySelectorAll<HTMLElement>(".b-sheet")) if (el.style.translate && gone(el)) el.style.translate = "";
 }
