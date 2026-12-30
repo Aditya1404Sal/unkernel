@@ -108,6 +108,7 @@ struct kw_physical_device {
 	uint64_t max_buffer; /* WebGPU's maxBufferSize */
 	uint32_t ext_token; /* the hello's external.token: the host resolves external buffers (0: it does not) */
 	uint32_t subgroup_size; /* the hello's subgroupSize (1 without it) */
+	int submit_readback; /* the hello's submitReadback: a submit may carry readback (graphics/kwvk/PROTOCOL.md, Amendments, "Readback at submit") */
 };
 struct kw_instance {
 	VK_LOADER_DATA loader;
@@ -122,6 +123,7 @@ struct kw_device {
 	struct kw_queue *queue;
 	pthread_mutex_t mu; /* buffer and memory lists */
 	pthread_mutex_t rb_mu; /* one readback at a time */
+	int rb_pending; /* fences whose submit reply carries a readback not merged yet (at most one) */
 	/* replies of submits whose fences were signaled at submit, oldest
 	 * first (graphics/kwvk/PROTOCOL.md, Amendments, "Fences at submit") */
 #define KW_INFLIGHT 8
@@ -167,11 +169,18 @@ struct kw_ranges {
 void kw_ranges_add(struct kw_ranges *r, VkDeviceSize lo, VkDeviceSize hi);
 struct kw_buffer {
 	uint32_t id;
+	int refs; /* 1 for the VkBuffer handle + descriptor slots, buffer views, command buffers, in-flight readbacks */
+	int dead; /* 1 once vkDestroyBuffer has unlinked it (under d->mu) */
 	VkDeviceSize size;
 	VkBufferUsageFlags usage;
 	struct kw_memory *mem;
 	VkDeviceSize offset;
 	struct kw_ranges dirty; /* what submitted work may have written: read back at the next wait (or map) */
+	uint64_t dirty_seq; /* the last submit (kw_device.seq) that marked it */
+	uint64_t read_seq; /* the newest submit (kw_device.seq) a readBuffer or readback of it covered */
+	uint64_t sent_seq; /* kw_device.seq when bytes of it last went to the host */
+	int local; /* bound to device-only memory (no shadow): set at the bind, read without d->mu */
+	uint32_t sends; /* counts the writeBuffer spans, for a readBuffer to tell that its bytes are older */
 	int fresh; /* bound while its memory had no last-sent copy */
 	int linear; /* a linear-tiling image's texels (kw_image.lin): flushed at every submit */
 	struct kw_buffer *next, *prev;
@@ -225,8 +234,16 @@ struct kw_dset {
 struct kw_dpool {
 	struct kw_dset *sets;
 };
+/* a range a submit reads back (graphics/kwvk/PROTOCOL.md, Amendments, "Readback at submit") */
+struct kw_rb {
+	struct kw_buffer *buf;
+	uint32_t id; /* buf's, to tell it from a later buffer at the same address */
+	VkDeviceSize lo, n;
+};
 struct kw_fence {
 	int signaled;
+	struct kw_rb *rb; /* what its pending submit's reply carries (nrb ranges, in order) */
+	uint32_t nrb;
 	uint32_t r; /* pending submit reply */
 	uint32_t polls; /* vkGetFenceStatus calls that found r pending */
 	int held; /* its submit is held in the ICD (a wait before a signal): not sent yet */

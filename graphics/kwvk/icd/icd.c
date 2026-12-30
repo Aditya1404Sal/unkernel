@@ -329,6 +329,7 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
 	}
 	/* the host turns swapchain images into a page compositor's pictures (wsi.c, external buffers) */
 	pd->ext_token = (uint32_t)js_num(js_get(js_get(rep->json, "external"), "token"), 0);
+	pd->submit_readback = js_num(js_get(rep->json, "submitReadback"), 0) == 1;
 	uint32_t t2 = lim(L, "maxTextureDimension2D", 8192);
 	pd->max2d = t2;
 	l->maxImageDimension1D = lim(L, "maxTextureDimension1D", 8192);
@@ -489,6 +490,7 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
 	f->shaderSampledImageArrayDynamicIndexing = 1;
 	f->shaderUniformBufferArrayDynamicIndexing = 1;
 	f->shaderStorageBufferArrayDynamicIndexing = 1;
+	f->shaderStorageImageArrayDynamicIndexing = 1;
 	/* the host narrows vertex buffers and WGSL's accesses are in bounds */
 	f->robustBufferAccess = 1;
 	/* a pipeline variant per format of the bound view (Conn.storageVariant) */
@@ -1118,17 +1120,21 @@ static void send_diff_range(struct kw_device *d, struct kw_buffer *b, uint64_t l
 			i += step;
 		}
 		size_t end = last + 4;
+		/* copied first, and sent from the copy: a word another thread
+		 * changes meanwhile then differs from it, and is sent next time */
+		memcpy(t + start, s + start, end - start);
 		/* frames stay well under the host's 256 MiB cap */
 		for (size_t o = start; o < end; o += 16u << 20) {
 			size_t len = end - o < (16u << 20) ? end - o : (16u << 20);
 			struct jb j = {0};
 			jb_printf(&j, "{\"op\":\"writeBuffer\",\"buffer\":%u,\"offset\":%zu}", b->id, o);
-			link_send(d->link, &j, s + o, len, 0);
+			link_send(d->link, &j, t + o, len, 0);
 			jb_free(&j);
 			kw_stats.write_bytes += len;
 			kw_stats.writes++;
 		}
-		memcpy(t + start, s + start, end - start);
+		b->sent_seq = d->seq;
+		b->sends++;
 		i = end;
 	}
 }
@@ -1161,11 +1167,7 @@ static void flush_list(struct kw_device *d, const struct kw_written *l, size_t n
 {
 	for (size_t i = 0; i < n; i++) {
 		struct kw_buffer *b = l[i].buf;
-		/* the buffer may have been destroyed since recording: check it is listed */
-		struct kw_buffer *x = d->buffers;
-		while (x && x != b)
-			x = x->next;
-		if (!x || !b->mem || !b->mem->touched)
+		if (b->dead || !b->mem || !b->mem->touched)
 			continue;
 		for (int q = 0; q < l[i].r.n; q++)
 			send_diff_range(d, b, l[i].r.lo[q], l[i].r.hi[q]);
@@ -1217,7 +1219,10 @@ void kw_ranges_add(struct kw_ranges *r, VkDeviceSize lo, VkDeviceSize hi)
  * last flush (the shadow differs from the last-sent copy) keeps the CPU's
  * value, as the GPU cannot have written it too (that would be a data race
  * the app may not have); the next flush sends it. Unmapped memory (no
- * last-sent copy) has no CPU writes.
+ * last-sent copy) has no CPU writes. Only words the GPU changed (the bytes
+ * differ from the last-sent copy) are stored to: another thread may be
+ * writing any other word right now, and a store of its old value would
+ * revert that.
  */
 static void merge_read(uint8_t *shadow, uint8_t *sent, const uint8_t *bin, size_t n)
 {
@@ -1226,34 +1231,64 @@ static void merge_read(uint8_t *shadow, uint8_t *sent, const uint8_t *bin, size_
 		return;
 	}
 	size_t i = 0;
-	/* blocks the CPU left alone (the usual case) at memcmp/memcpy speed */
-	for (; i + 4 <= n;) {
+	while (i + 4 <= n) {
+		/* blocks the GPU left alone, at memcmp speed */
 		size_t blk = n - i >= 4096 ? 4096 : (n - i) & ~(size_t)3;
-		if (blk >= 64 && !memcmp(shadow + i, sent + i, blk)) {
-			memcpy(shadow + i, bin + i, blk);
-			memcpy(sent + i, bin + i, blk);
+		if (!memcmp(sent + i, bin + i, blk)) {
 			i += blk;
 			continue;
 		}
-		size_t e = i + (blk < 64 ? blk : 64);
-		for (; i < e; i += 4) {
-			if (!memcmp(shadow + i, sent + i, 4))
-				memcpy(shadow + i, bin + i, 4);
-			memcpy(sent + i, bin + i, 4);
+		for (size_t e = i + blk; i < e;) {
+			if (e - i >= 64) {
+				/* 16 words, all changed by the GPU and none by the CPU: at memcpy speed */
+				uint32_t a[16], b[16], same = 0;
+				memcpy(a, sent + i, 64);
+				memcpy(b, bin + i, 64);
+				for (int k = 0; k < 16; k++)
+					same |= a[k] == b[k];
+				if (!same && !memcmp(shadow + i, a, 64)) {
+					memcpy(shadow + i, b, 64);
+					memcpy(sent + i, b, 64);
+					i += 64;
+					continue;
+				}
+			}
+			for (size_t w = i + (e - i < 64 ? e - i : 64); i < w; i += 4) {
+				if (!memcmp(sent + i, bin + i, 4))
+					continue;
+				if (!memcmp(shadow + i, sent + i, 4))
+					memcpy(shadow + i, bin + i, 4);
+				memcpy(sent + i, bin + i, 4);
+			}
 		}
 	}
 	for (; i < n; i++) {
+		if (sent[i] == bin[i])
+			continue;
 		if (shadow[i] == sent[i])
 			shadow[i] = bin[i];
 		sent[i] = bin[i];
 	}
 }
 
+static struct kw_buffer *buf_ref(struct kw_buffer *b)
+{
+	if (b)
+		__atomic_add_fetch(&b->refs, 1, __ATOMIC_ACQ_REL);
+	return b;
+}
+
+static void buf_unref(struct kw_buffer *b)
+{
+	if (b && __atomic_sub_fetch(&b->refs, 1, __ATOMIC_ACQ_REL) == 0)
+		free(b);
+}
+
 void kw_readback(struct kw_device *d, struct kw_memory *only)
 {
 	enum { MAXR = 64 };
 	struct kw_buffer *bs[MAXR];
-	uint32_t rs[MAXR];
+	uint32_t rs[MAXR], sends[MAXR];
 	uint64_t offs[MAXR];
 	int64_t t0 = kw_now();
 	/* one readback at a time: a thread that finds nothing marked must not
@@ -1273,6 +1308,7 @@ void kw_readback(struct kw_device *d, struct kw_memory *only)
 			}
 			struct kw_ranges r = b->dirty;
 			b->dirty.n = 0;
+			b->read_seq = d->seq;
 			if (b->offset >= b->mem->size)
 				continue;
 			/* only the ranges submitted work may have written (graphics/kwvk/PROTOCOL.md) */
@@ -1288,8 +1324,9 @@ void kw_readback(struct kw_device *d, struct kw_memory *only)
 				struct jb j = {0};
 				jb_printf(&j, "{\"op\":\"readBuffer\",\"buffer\":%u,\"offset\":%llu,\"size\":%llu}", b->id, (unsigned long long)lo,
 					  (unsigned long long)(hi - lo));
-				bs[n] = b;
+				bs[n] = buf_ref(b);
 				offs[n] = lo;
+				sends[n] = b->sends;
 				rs[n++] = link_send(d->link, &j, NULL, 0, 1);
 				jb_free(&j);
 			}
@@ -1297,7 +1334,8 @@ void kw_readback(struct kw_device *d, struct kw_memory *only)
 		pthread_mutex_unlock(&d->mu);
 		if (!n && !more)
 			break;
-		for (int i = 0; i < n; i++) {
+		int i = 0;
+		for (; i < n; i++) {
 			struct kw_reply *rep = link_wait(d->link, rs[i]);
 			/* the shadow would keep stale bytes: the device is lost instead */
 			if (kw_reply_lost(d->link, rep, "reading back a buffer the GPU wrote")) {
@@ -1308,18 +1346,24 @@ void kw_readback(struct kw_device *d, struct kw_memory *only)
 			kw_stats.read_bytes += rep->binlen;
 			pthread_mutex_lock(&d->mu);
 			struct kw_buffer *b = bs[i];
-			/* the buffer may have been destroyed meanwhile: check it is listed */
-			struct kw_buffer *x = d->buffers;
-			while (x && x != b)
-				x = x->next;
-			if (x && b->mem && rep->bin && b->offset + offs[i] < round4(b->mem->size)) {
+			if (!b->dead && b->mem && rep->bin && b->offset + offs[i] < round4(b->mem->size)) {
 				uint64_t at = b->offset + offs[i], room = round4(b->mem->size) - at;
 				size_t n2 = rep->binlen < room ? rep->binlen : room;
-				merge_read(b->mem->shadow + at, b->mem->sent ? b->mem->sent + at : NULL, rep->bin, n2);
+				if (b->sends == sends[i]) {
+					merge_read(b->mem->shadow + at, b->mem->sent ? b->mem->sent + at : NULL, rep->bin, n2);
+				} else {
+					/* another thread's flush sent bytes of it after the
+					 * request: these are older, and would revert them */
+					kw_ranges_add(&b->dirty, offs[i], offs[i] + rep->binlen);
+					more = 1;
+				}
 			}
 			pthread_mutex_unlock(&d->mu);
+			buf_unref(b);
 			reply_free(rep);
 		}
+		for (; i < n; i++)
+			buf_unref(bs[i]);
 		if (!more || d->link->dead)
 			break;
 	}
@@ -1340,6 +1384,7 @@ static API VkResult CALL kw_vkCreateBuffer(VkDevice dh, const VkBufferCreateInfo
 	}
 	struct kw_buffer *b = calloc(1, sizeof *b);
 	b->id = link_id(d->link);
+	b->refs = 1;
 	b->size = ci->size;
 	b->usage = ci->usage;
 	struct jb j = {0};
@@ -1369,9 +1414,11 @@ static API void CALL kw_vkDestroyBuffer(VkDevice dh, VkBuffer bh, const VkAlloca
 		d->buffers = b->next;
 	if (b->next)
 		b->next->prev = b->prev;
+	b->mem = NULL;
+	__atomic_store_n(&b->dead, 1, __ATOMIC_RELEASE);
 	pthread_mutex_unlock(&d->mu);
 	destroy_id(d, b->id);
-	free(b);
+	buf_unref(b);
 }
 
 static API void CALL kw_vkGetBufferMemoryRequirements(VkDevice d, VkBuffer bh, VkMemoryRequirements *r)
@@ -1392,6 +1439,7 @@ static API VkResult CALL kw_vkBindBufferMemory(VkDevice dh, VkBuffer bh, VkDevic
 	b->mem = m;
 	b->offset = off;
 	b->fresh = !m->sent;
+	b->local = !m->shadow;
 	if (m->sent && off < m->size) {
 		/* the host buffer starts zeroed: make the diff send what is there */
 		uint64_t size = round4(b->size), room = round4(m->size) - off;
@@ -1490,6 +1538,7 @@ static VkResult create_linear(struct kw_device *d, const VkImageCreateInfo *ci, 
 	if (!b || !im)
 		abort();
 	b->id = bid;
+	b->refs = 1;
 	b->size = (VkDeviceSize)size;
 	b->usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 	b->linear = 1;
@@ -1659,7 +1708,7 @@ static API VkResult CALL kw_vkCreateBufferView(VkDevice dh, const VkBufferViewCr
 	}
 	struct kw_bview *o = calloc(1, sizeof *o);
 	o->id = link_id(d->link);
-	o->buf = b;
+	o->buf = buf_ref(b);
 	o->offset = ci->offset;
 	o->range = ci->range;
 	struct jb j = {0};
@@ -1671,7 +1720,16 @@ static API VkResult CALL kw_vkCreateBufferView(VkDevice dh, const VkBufferViewCr
 	*out = (VkBufferView)(uintptr_t)o;
 	return VK_SUCCESS;
 }
-DESTROY_FN(BufferView, VkBufferView)
+static API void CALL kw_vkDestroyBufferView(VkDevice d, VkBufferView h, const VkAllocationCallbacks *a)
+{
+	(void)a;
+	struct kw_bview *o = HANDLE(struct kw_bview, h);
+	if (!o)
+		return;
+	destroy_id(DEV(d), o->id);
+	buf_unref(o->buf);
+	free(o);
+}
 
 static API VkResult CALL kw_vkCreateSampler(VkDevice dh, const VkSamplerCreateInfo *ci, const VkAllocationCallbacks *a, VkSampler *out)
 {
@@ -2338,6 +2396,8 @@ static void free_sets(struct kw_device *d, struct kw_dpool *p, struct kw_dset *o
 			n = 0;
 		}
 		dsl_unref(s->layout);
+		for (size_t i = 0; i < s->nslots; i++)
+			buf_unref(s->slots[i].buf);
 		free(s->slots);
 		free(s);
 		s = next;
@@ -2448,8 +2508,10 @@ static int dpos_dyn(const struct kw_dsl *l, const struct dpos *p)
 
 static void set_slot(struct kw_dset *s, const struct kw_dslot *v)
 {
+	buf_ref(v->buf);
 	for (size_t i = 0; i < s->nslots; i++)
 		if (s->slots[i].binding == v->binding && s->slots[i].elem == v->elem) {
+			buf_unref(s->slots[i].buf);
 			s->slots[i] = *v;
 			return;
 		}
@@ -2585,10 +2647,10 @@ static void cv_wait_ns(pthread_cond_t *cv, pthread_mutex_t *mu, int64_t ns);
 /* waits for f's pending submit (if any) and marks it signaled */
 static void fence_complete(struct kw_device *d, struct kw_fence *f)
 {
-	while (f->r && !f->signaled && !fence_wait_slice(d, f, 20000000))
+	while (__atomic_load_n(&f->r, __ATOMIC_ACQUIRE) && !__atomic_load_n(&f->signaled, __ATOMIC_ACQUIRE) && !fence_wait_slice(d, f, 20000000))
 		;
-	f->r = 0;
-	f->signaled = 1;
+	__atomic_store_n(&f->signaled, 1, __ATOMIC_RELEASE);
+	__atomic_store_n(&f->r, 0, __ATOMIC_RELEASE);
 }
 
 static API void CALL kw_vkDestroyFence(VkDevice dh, VkFence fh, const VkAllocationCallbacks *a)
@@ -2621,7 +2683,8 @@ static API VkResult CALL kw_vkGetFenceStatus(VkDevice dh, VkFence fh)
 	struct kw_fence *f = HANDLE(struct kw_fence, fh);
 	if (d->link->dead)
 		return VK_ERROR_DEVICE_LOST;
-	if (f->signaled) {
+	uint32_t r = __atomic_load_n(&f->r, __ATOMIC_ACQUIRE); /* before signaled (fence_wait_slice) */
+	if (__atomic_load_n(&f->signaled, __ATOMIC_ACQUIRE)) {
 		/* signaled at submit: GPU writes to mapped memory come back now */
 		inflight_reap(d, KW_INFLIGHT);
 		kw_readback(d, NULL);
@@ -2632,7 +2695,6 @@ static API VkResult CALL kw_vkGetFenceStatus(VkDevice dh, VkFence fh)
 	 * an inline-mode host runs only when the guest's kernel idles or yields
 	 * (every 20 ms): from the second poll of the same submit on, wait up to
 	 * 1 ms for the reply in the kernel instead (it ends at the reply). */
-	uint32_t r = f->r;
 	if (r && ((link_poll(d->link, r) && fence_wait_slice(d, f, 0)) ||
 		  (__atomic_add_fetch(&f->polls, 1, __ATOMIC_RELAXED) > 1 && fence_wait_slice(d, f, 1000000)))) {
 		kw_readback(d, NULL);
@@ -2646,6 +2708,59 @@ static int64_t mono_ns(void)
 	struct timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+/*
+ * Merges the bytes a fence's submit read back (graphics/kwvk/PROTOCOL.md, Amendments,
+ * "Readback at submit") into the shadows, as kw_readback merges a
+ * readBuffer's, and under the same rb_mu, so a readBuffer sent before
+ * (older bytes) is merged first. Skipped: a buffer read back since by a
+ * newer request (read_seq; it has those newer bytes), and one the ICD sent
+ * bytes of since the submit (the reply's copy would revert them where the
+ * shadow equals the last-sent copy), which stays marked for the next
+ * wait's readBuffer. A buffer merged and marked by no later
+ * submit is no longer dirty.
+ */
+static void submit_readback_merge(struct kw_device *d, uint64_t seq, const struct kw_rb *rb, uint32_t nrb, struct kw_reply *rep)
+{
+	size_t total = 0;
+	for (uint32_t i = 0; i < nrb; i++)
+		total += rb[i].n;
+	if (!rep->bin || rep->binlen != total) {
+		kw_err("vkQueueSubmit: the reply carries %zu bytes of readback, %zu asked: read back by readBuffer instead", rep->bin ? rep->binlen : 0, total);
+		return;
+	}
+	pthread_mutex_lock(&d->rb_mu);
+	pthread_mutex_lock(&d->mu);
+	size_t at = 0;
+	for (int pass = 0; pass < 2; pass++) {
+		at = 0;
+		for (uint32_t i = 0; i < nrb; at += rb[i++].n) {
+			const struct kw_rb *e = &rb[i];
+			struct kw_buffer *b = d->buffers;
+			while (b && !(b == e->buf && b->id == e->id))
+				b = b->next;
+			if (!b || !b->mem || !b->mem->shadow || b->read_seq >= seq || b->sent_seq >= seq)
+				continue;
+			if (pass == 0) { /* every range first: a buffer may have several */
+				/* as kw_readback: not past the buffer's own size (the range
+				 * is 4-aligned), nor its memory's */
+				uint64_t pos = b->offset + e->lo, end = round4(b->mem->size), n = e->lo < b->size ? b->size - e->lo : 0;
+				if (n > e->n)
+					n = e->n;
+				if (pos < end)
+					merge_read(b->mem->shadow + pos, b->mem->sent ? b->mem->sent + pos : NULL, rep->bin + at,
+						   n < end - pos ? n : end - pos);
+			} else {
+				b->read_seq = seq;
+				if (b->dirty_seq <= seq)
+					b->dirty.n = 0;
+			}
+		}
+	}
+	kw_stats.read_bytes += total;
+	pthread_mutex_unlock(&d->mu);
+	pthread_mutex_unlock(&d->rb_mu);
 }
 
 /* waits up to slice_ns for f's submit reply; 1 when f is signaled. Several
@@ -2664,12 +2779,26 @@ static int fence_wait_slice(struct kw_device *d, struct kw_fence *f, int64_t sli
 		 * the link): the device is lost, the fence counts as signaled so no
 		 * waiter hangs, and every wait reports VK_ERROR_DEVICE_LOST */
 		uint64_t seq = f->seq;
-		if (rep && !kw_reply_lost(d->link, rep, "vkQueueSubmit"))
+		/* the thread that takes the list merges and frees it (another may
+		 * find the link dead meanwhile) */
+		uint32_t nrb = f->nrb;
+		struct kw_rb *rb = __atomic_exchange_n(&f->rb, NULL, __ATOMIC_ACQ_REL);
+		if (rep && !kw_reply_lost(d->link, rep, "vkQueueSubmit")) {
+			if (rb)
+				submit_readback_merge(d, seq, rb, nrb, rep);
 			tl_reached(d, seq); /* timeline values of its submit and earlier ones */
+		}
+		if (rb) {
+			free(rb);
+			__atomic_sub_fetch(&d->rb_pending, 1, __ATOMIC_RELEASE);
+		}
 		reply_free(rep);
+		/* signaled before the reply id is cleared, so a thread that reads
+		 * the id and then signaled always sees one of them (seeing neither,
+		 * kw_vkWaitForFences would take the fence for one never submitted) */
+		__atomic_store_n(&f->signaled, 1, __ATOMIC_RELEASE);
 		uint32_t exp = r;
 		__atomic_compare_exchange_n(&f->r, &exp, 0, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-		__atomic_store_n(&f->signaled, 1, __ATOMIC_RELEASE);
 		return 1;
 	}
 	return __atomic_load_n(&f->signaled, __ATOMIC_ACQUIRE);
@@ -2686,11 +2815,17 @@ static API VkResult CALL kw_vkWaitForFences(VkDevice dh, uint32_t n, const VkFen
 		uint32_t ready = 0, pending = 0, held = 0;
 		for (uint32_t i = 0; i < n; i++) {
 			struct kw_fence *f = HANDLE(struct kw_fence, fs[i]);
-			if (f->signaled || (f->r && link_poll(d->link, f->r) && fence_wait_slice(d, f, 0)))
+			/* held, then the reply id, then signaled: the reverse of the
+			 * order their writers change them in (submit_send, held_pump,
+			 * held_drop_locked, fence_wait_slice, fence_complete), so a fence
+			 * is never seen as none of the three in between */
+			int was_held = __atomic_load_n(&f->held, __ATOMIC_ACQUIRE);
+			uint32_t r = __atomic_load_n(&f->r, __ATOMIC_ACQUIRE);
+			if (__atomic_load_n(&f->signaled, __ATOMIC_ACQUIRE) || (r && link_poll(d->link, r) && fence_wait_slice(d, f, 0)))
 				ready++;
-			else if (f->r)
+			else if (r)
 				pending++;
-			else if (__atomic_load_n(&f->held, __ATOMIC_ACQUIRE))
+			else if (was_held)
 				held++;
 		}
 		if (all ? ready == n : ready > 0) {
@@ -2730,7 +2865,8 @@ static API VkResult CALL kw_vkWaitForFences(VkDevice dh, uint32_t n, const VkFen
 		int64_t slice = left < 20000000 ? left : 20000000;
 		for (uint32_t i = 0; i < n; i++) {
 			struct kw_fence *f = HANDLE(struct kw_fence, fs[i]);
-			if (!f->signaled && f->r) {
+			uint32_t r = __atomic_load_n(&f->r, __ATOMIC_ACQUIRE);
+			if (r && !__atomic_load_n(&f->signaled, __ATOMIC_ACQUIRE)) {
 				waited |= fence_wait_slice(d, f, slice);
 				break;
 			}
@@ -3133,11 +3269,20 @@ static API VkResult CALL kw_vkCreateCommandPool(VkDevice d, const VkCommandPoolC
 	return VK_SUCCESS;
 }
 
+static void cb_clear_lists(struct kw_cmdbuf *cb)
+{
+	for (size_t i = 0; i < cb->nwritten; i++)
+		buf_unref(cb->written[i].buf);
+	cb->nwritten = 0;
+	for (size_t i = 0; i < cb->nreads; i++)
+		buf_unref(cb->reads[i].buf);
+	cb->nreads = 0;
+}
+
 static void cb_reset(struct kw_cmdbuf *cb)
 {
 	jb_reset(&cb->cmds);
-	cb->nwritten = 0;
-	cb->nreads = 0;
+	cb_clear_lists(cb);
 	cb->nevops = 0;
 	memset(cb->pipe, 0, sizeof cb->pipe);
 	memset(cb->sets, 0, sizeof cb->sets);
@@ -3168,6 +3313,7 @@ static void cb_free(struct kw_cmdbuf *cb)
 	if (cb->next)
 		cb->next->prev = cb->prev;
 	jb_free(&cb->cmds);
+	cb_clear_lists(cb);
 	free(cb->written);
 	free(cb->reads);
 	free(cb->evops);
@@ -3240,6 +3386,12 @@ static API VkResult CALL kw_vkResetCommandBuffer(VkCommandBuffer c, VkCommandBuf
 	return VK_SUCCESS;
 }
 
+/* Device-only memory has no guest copy and a destroyed buffer no memory:
+ * nothing to flush or read back. Recording holds no lock, and another thread
+ * may free the memory of a buffer a set names but no shader uses: b->mem is
+ * not followed here. */
+static int buf_tracked(struct kw_buffer *b) { return b && !b->local && !__atomic_load_n(&b->dead, __ATOMIC_ACQUIRE); }
+
 /*
  * The GPU may write [lo, hi) of b (hi past the end: to its end). A range may
  * only be narrower than the buffer where the command says exactly what it
@@ -3248,8 +3400,7 @@ static API VkResult CALL kw_vkResetCommandBuffer(VkCommandBuffer c, VkCommandBuf
 #define KW_WHOLE UINT64_MAX
 static void cb_list_add(struct kw_written **list, size_t *n, size_t *cap, struct kw_buffer *b, uint64_t lo, uint64_t hi)
 {
-	/* device-only memory has no guest copy: nothing to flush or read back */
-	if (!b || (b->mem && !b->mem->shadow))
+	if (!buf_tracked(b))
 		return;
 	uint64_t end = (b->size + 3) & ~3ull; /* host buffers are rounded up to 4 */
 	if (hi > end)
@@ -3269,7 +3420,7 @@ static void cb_list_add(struct kw_written **list, size_t *n, size_t *cap, struct
 			abort();
 	}
 	struct kw_written *w = &(*list)[(*n)++];
-	w->buf = b;
+	w->buf = buf_ref(b);
 	w->r.n = 0;
 	kw_ranges_add(&w->r, lo, hi);
 }
@@ -3371,7 +3522,7 @@ static void mark_written(VkCommandBuffer c, int bp)
 			continue;
 		for (size_t k = 0; k < ds->nslots; k++) {
 			const struct kw_dslot *v = &ds->slots[k];
-			if (!v->buf || (v->buf->mem && !v->buf->mem->shadow))
+			if (!buf_tracked(v->buf))
 				continue;
 			uint64_t lo, hi;
 			slot_range(v, cb->dyn[bp][s], cb->ndyn[bp][s], &lo, &hi);
@@ -3934,7 +4085,7 @@ static void held_drop_locked(struct kw_device *d)
 		struct kw_held *h = d->held;
 		d->held = h->next;
 		if (h->fence) {
-			h->fence->signaled = 1;
+			__atomic_store_n(&h->fence->signaled, 1, __ATOMIC_RELEASE);
 			__atomic_store_n(&h->fence->held, 0, __ATOMIC_RELEASE);
 		}
 		free(h);
@@ -3965,6 +4116,55 @@ static void tl_reached(struct kw_device *d, uint64_t seq)
 	pthread_mutex_lock(&sem_mu);
 	tl_reach_locked(d, seq);
 	pthread_mutex_unlock(&sem_mu);
+}
+
+/*
+ * What the submit with fence f reads back (graphics/kwvk/PROTOCOL.md, Amendments,
+ * "Readback at submit"): every range a wait would read back now, i.e. the
+ * marked ranges of buffers whose memory is mapped, appended to the submit
+ * j as "readback" and kept in f for its reply. They stay marked until the
+ * reply is merged, so one such submit at a time (a later one would carry
+ * them again), and none over 64 ranges or 16 MiB: the wait's readBuffer
+ * requests read them then, as without. Under d->mu.
+ */
+static void submit_readback_list(struct kw_device *d, struct kw_fence *f, struct jb *j)
+{
+	enum { MAXR = 64 };
+	const uint64_t MAXBYTES = 16u << 20;
+	struct kw_rb rb[MAXR];
+	uint32_t n = 0;
+	uint64_t total = 0;
+	if (__atomic_load_n(&d->rb_pending, __ATOMIC_ACQUIRE))
+		return;
+	for (struct kw_buffer *b = d->buffers; b; b = b->next) {
+		if (!b->dirty.n || !b->mem || !b->mem->shadow || !b->mem->mapped || b->offset >= b->mem->size)
+			continue;
+		/* as kw_readback: 4-aligned, within the buffer and its memory */
+		uint64_t size = (b->size + 3) & ~3ull, room = round4(b->mem->size) - b->offset;
+		if (size > room)
+			size = room;
+		for (int k = 0; k < b->dirty.n; k++) {
+			uint64_t lo = b->dirty.lo[k] & ~3ull, hi = b->dirty.hi[k] < size ? (b->dirty.hi[k] + 3) & ~3ull : size;
+			if (hi > size)
+				hi = size;
+			if (lo >= hi)
+				continue;
+			total += hi - lo;
+			if (n == MAXR || total > MAXBYTES)
+				return;
+			rb[n++] = (struct kw_rb){b, b->id, lo, hi - lo};
+		}
+	}
+	if (!n || !(f->rb = malloc(n * sizeof *rb)))
+		return;
+	memcpy(f->rb, rb, n * sizeof *rb);
+	f->nrb = n;
+	__atomic_add_fetch(&d->rb_pending, 1, __ATOMIC_RELAXED);
+	JS(j, ",\"readback\":[");
+	for (uint32_t i = 0; i < n; i++)
+		jb_printf(j, "%s{\"buffer\":%u,\"offset\":%llu,\"size\":%llu}", i ? "," : "", rb[i].id, (unsigned long long)rb[i].lo,
+			  (unsigned long long)rb[i].n);
+	JS(j, "]");
 }
 
 /*
@@ -4014,6 +4214,7 @@ static void submit_send(struct kw_device *d, struct kw_cmdbuf *const *cbs, uint3
 	t0 = kw_now();
 	struct jb j = {0};
 	JS(&j, "{\"op\":\"vkQueueSubmit\",\"cmds\":[");
+	uint64_t seq = ++d->seq;
 	int any = 0;
 	int writes_mapped = 0; /* the GPU may write host-visible memory (the lists hold no device-only buffer) */
 	for (uint32_t k = 0; k < ncb; k++) {
@@ -4024,31 +4225,38 @@ static void submit_send(struct kw_device *d, struct kw_cmdbuf *const *cbs, uint3
 			jb_put(&j, cb->cmds.p, cb->cmds.n);
 			any = 1;
 		}
-		for (size_t w = 0; w < cb->nwritten; w++)
+		for (size_t w = 0; w < cb->nwritten; w++) {
+			struct kw_buffer *b = cb->written[w].buf;
+			if (b->dead)
+				continue;
 			for (int q = 0; q < cb->written[w].r.n; q++)
-				kw_ranges_add(&cb->written[w].buf->dirty, cb->written[w].r.lo[q], cb->written[w].r.hi[q]);
-		writes_mapped |= cb->nwritten > 0;
+				kw_ranges_add(&b->dirty, cb->written[w].r.lo[q], cb->written[w].r.hi[q]);
+			b->dirty_seq = seq;
+			writes_mapped = 1;
+		}
 	}
-	JS(&j, "]}");
-	uint64_t seq = ++d->seq;
+	JS(&j, "]");
 	/* the rule fences have (graphics/kwvk/PROTOCOL.md, Amendments, "Fences at
 	 * submit"): what may write memory the app can read is done at its reply */
 	int slow = d->fence_sync || writes_mapped;
 	uint32_t fast = 0;
-	if (f)
+	if (f) {
 		f->seq = seq;
+		if (slow && d->pd->submit_readback)
+			submit_readback_list(d, f, &j);
+	}
+	JS(&j, "}");
 	if (f && slow) {
-		f->signaled = 0;
+		__atomic_store_n(&f->signaled, 0, __ATOMIC_RELAXED);
 		f->polls = 0;
-		f->r = link_send(d->link, &j, NULL, 0, 1);
+		__atomic_store_n(&f->r, link_send(d->link, &j, NULL, 0, 1), __ATOMIC_RELEASE);
 	} else if (f) {
 		/* nothing the app can read changes: the fence signals now (mapped
 		 * memory that earlier work wrote is read back after the wait by
 		 * requests the host answers in order, after this work, once its
 		 * validation is known) */
 		fast = link_send(d->link, &j, NULL, 0, 1);
-		f->r = 0;
-		f->signaled = 1;
+		__atomic_store_n(&f->signaled, 1, __ATOMIC_RELEASE); /* f->r is 0 here (fence_complete, hold_batches) */
 	} else {
 		link_send(d->link, &j, NULL, 0, 0);
 	}
