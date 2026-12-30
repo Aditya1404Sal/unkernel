@@ -3458,7 +3458,10 @@ panel's rows, tiles and settings with their components.
   snapshot, and the page keeps its own theme. The workbench's tokens
   (`bench.css`, per theme) keep every text colour at 4.5:1 or more on every
   background of both themes (`--dim` and light's `--ok-text` a step darker
-  than the design's for it); `--faint` colours no words
+  than the design's for it); `--faint` colours no words. White words sit on
+  a fill made for them (`--err-fill` under the crash counts, `--ai-fill`
+  under "AI driving"), and a tinted line's tint is mixed into the paper
+  (Settings' amber line, Phones' "This tab" chip), so they keep 4.5:1 too
   (`web/test/bench-style.test.ts`).
 - **No pills**: every control on the page is unkernel's `.btn` / `.btn-sm`
   (a rounded rectangle, 8 px or 6 px corners, a quiet tint, a hairline edge;

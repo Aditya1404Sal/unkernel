@@ -571,7 +571,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .dbg-trace .dbg-ex { color: var(--color-err); }
 .dbg-trace .dbg-anr { color: var(--color-warn); }
 .dbg-none { font-size: 12px; color: var(--color-faint); }
-.dbg-ext { font: 500 11px var(--font-mono); color: var(--color-faint); }
+.dbg-ext { font: 500 11px var(--font-mono); color: var(--dim); }
 
 /* Logcat: the live line and its app, the filter, Pause and Clear; the lines (time, level letter in its colour, tag, message). */
 .dbg-logbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

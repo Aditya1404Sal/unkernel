@@ -419,7 +419,7 @@ test("status: AI driving on blue while the AI acts, AI paused · your turn in gr
 	const bar = src("StatusBar.tsx");
 	assert.ok(bar.indexOf('id="status-box"') < bar.indexOf('className="b-status-ai"') && bar.indexOf('className="b-status-ai"') < bar.indexOf("b-status-facts"));
 	const blue = rule("#android .b-status-ai", BENCH_RULES);
-	assert.deepEqual([blue.background, blue.color], ["var(--ai)", "#fff"]);
+	assert.deepEqual([blue.background, blue.color], ["var(--ai-fill)", "#fff"], "the AI's blue made for white words");
 	const grey = rule('#android .b-status-ai[data-tone="turn"]', BENCH_RULES);
 	assert.deepEqual([grey.background, grey.color], ["var(--muted)", "var(--paper)"]);
 });

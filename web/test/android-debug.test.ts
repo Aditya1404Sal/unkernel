@@ -338,9 +338,9 @@ test("crashes: the tab's count is red and matches the rail's", async (t) => {
 	await quiet(h);
 	await settle();
 	assert.deepEqual(await counts(), ["1", "1"]);
-	// Both counts are the crash red.
+	// Both counts are the crash red, its fill for white words.
 	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
-	for (const sel of ["#android .b-rail-count", "#android .b-tab-n"]) assert.match(bench, new RegExp(`\n${sel.replace(/[.#]/g, "\\$&")} \\{[^}]*\\bbackground: var\\(--err\\);`), sel);
+	for (const sel of ["#android .b-rail-count", "#android .b-tab-n"]) assert.match(bench, new RegExp(`\n${sel.replace(/[.#]/g, "\\$&")} \\{[^}]*\\bbackground: var\\(--err-fill\\);`), sel);
 });
 
 test("crashes: while the tab shows, the open crash stays the one being read; each showing opens the newest", async (t) => {

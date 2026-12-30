@@ -39,6 +39,7 @@ const LIGHT: Record<string, string> = {
 	"--ink": "#171717", "--muted": "#525252", "--dim": "#6b6b6b", "--faint": "#a3a3a3",
 	"--sub": "#fafafa", "--sub-2": "#f4f4f5", "--bezel": "#111111",
 	"--ok": "#22c55e", "--ok-text": "#15803d", "--ai": "#2563eb", "--err": "#ef4444", "--warn": "#f59e0b", "--warn-text": "#b45309",
+	"--ai-fill": "#2563eb", "--err-fill": "#dc2626",
 };
 const DARK: Record<string, string> = {
 	...LIGHT,
@@ -81,6 +82,34 @@ test("contrast: every text token is at least 4.5:1 on every background, in both 
 	// disabled command's name, never for words to read.
 	const texts = [...SHEETS].flatMap(([, css]) => rules(css)).filter((r) => r.decls.color === "var(--faint)").map((r) => r.sel);
 	for (const sel of texts) assert.match(sel, /b-pen|b-tree-chev|aria-disabled|\.ai-words i|\.b-led$/, `${sel}: --faint as a text's colour`);
+});
+
+/** `a` mixed into `b` by the share `p` (CSS color-mix in srgb blends each channel straight), as #rrggbb. */
+const mix = (a: string, b: string, p: number): string =>
+	"#" + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * p + parseInt(b.slice(i, i + 2), 16) * (1 - p)).toString(16).padStart(2, "0")).join("");
+
+test("contrast: white words on a signal's fill, and words on a tinted line, keep 4.5:1 in both themes", () => {
+	// The counts and "AI driving" sit on a fill made for white words, not on the signal's own colour.
+	for (const sel of ["#android .b-rail-count", "#android .b-tab-n"]) {
+		assert.equal(decls(sel).background, "var(--err-fill)", sel);
+		assert.equal(decls(sel).color, "#fff", sel);
+	}
+	assert.equal(decls("#android .b-status-ai").background, "var(--ai-fill)");
+	// Settings' amber line and Phones' "This tab" chip: their words on their tint mixed into the paper.
+	const warn = decls("#android #android-settings .b-warn-line"), chip = decls('#android .b-panel .ph-chip[data-run="this"]');
+	assert.equal(warn.background, "color-mix(in srgb, var(--warn) 6%, var(--paper))");
+	assert.equal(warn.color, "var(--warn-text)");
+	assert.equal(chip.background, "color-mix(in srgb, var(--ok) 8%, var(--paper))");
+	assert.equal(chip.color, "var(--ok-text)");
+	for (const [name, t] of [["light", LIGHT], ["dark", DARK]] as const) {
+		for (const fill of ["--err-fill", "--ai-fill"]) assert.ok(contrast("#ffffff", t[fill]!) >= 4.5, `${name}: white on ${fill} ${t[fill]}`);
+		for (const [fg, tint, p] of [["--warn-text", "--warn", 0.06], ["--ok-text", "--ok", 0.08]] as const) {
+			const bg = mix(t[tint]!, t["--paper"]!, p), r = contrast(t[fg]!, bg);
+			assert.ok(r >= 4.5, `${name}: ${fg} on ${tint} ${p * 100}% in the paper (${bg}): ${r.toFixed(2)}`);
+		}
+	}
+	// A crash's Download names its file kind in the dim words' colour: the site's faint is under 4.5:1 on dark's buttons.
+	assert.match(text("src/android.css"), /\n\.dbg-ext \{[^}]*color: var\(--dim\);/);
 });
 
 test("look: the dark hatch has two colours; the power menu's items are the text's size in the ink; the command list's focus is not its hover", () => {
@@ -140,16 +169,18 @@ test("buttons: normal, primary and Start shadows and radii are the design's; the
 
 // The one rule each signal token may paint in; a later part that shows a signal adds its rule here.
 const SIGNALS: Record<string, string[]> = {
-	"--ok": ["#android .b-led.ok", "#android .b-fill > i"],
-	"--ok-text": ['#android .b-steps li[data-by="person"]', '#android .b-xfer[data-state="done"] .b-xfer-line'],
+	"--ok": ["#android .b-led.ok", "#android .b-fill > i", '#android .b-panel .ph-chip[data-run="this"]'],
+	"--ok-text": ['#android .b-steps li[data-by="person"]', '#android .b-xfer[data-state="done"] .b-xfer-line', '#android .b-panel .ph-chip[data-run="this"]'],
 	"--ai": [
-		"#android .b-led.ai", "#android .b-rail-dot", "#android .b-steps li[data-new]", ".net-node[data-ai] > i", "#android .b-status-ai", ".ai-opened", ".ai-tap",
+		"#android .b-led.ai", "#android .b-rail-dot", "#android .b-steps li[data-new]", ".net-node[data-ai] > i", ".ai-opened", ".ai-tap",
 		'#android[data-layout="wide"] #left[data-ring]:not(:fullscreen) .android-frame',
 		':is(#android[data-layout="stack"] #left[data-ring], #android #left[data-ring]:fullscreen) .android-screen::after',
 	],
-	"--err": ["#android .b-led.err", "#android .b-rail-count", "#android .b-tab-n", '#android .b-xfer[data-state="failed"] .b-xfer-line', '#android .b-xfer[data-state="failed"] .b-fill > i', '#android .b-notice[data-tone="error"] > .b-notice-icon'],
+	"--ai-fill": ["#android .b-status-ai"],
+	"--err": ["#android .b-led.err", '#android .b-xfer[data-state="failed"] .b-xfer-line', '#android .b-xfer[data-state="failed"] .b-fill > i', '#android .b-notice[data-tone="error"] > .b-notice-icon'],
 	"--warn": ["#android .b-led.warn", '#android .b-rail-dot[data-tone="warn"]', "#android #android-settings .b-warn-line", '#android .b-notice[data-tone="warn"] > .b-notice-icon'],
 	"--warn-text": ["#android #android-settings .b-warn-line", '#android .b-xfer[data-state="done"][data-cut] .b-xfer-line'],
+	"--err-fill": ["#android .b-rail-count", "#android .b-tab-n"],
 };
 
 /** The sheets in the order the page loads them (android-main.tsx), comments out; a rule's place is [sheet, index]. */
@@ -242,7 +273,7 @@ test("signals: one colour per meaning", () => {
 			assert.ok(sheets.some(([, list]) => list.some((r) => r.sel === sel && Object.values(r.decls).some((v) => v.includes(`var(${token})`)))), `${sel} shows ${token}`);
 	}
 	// The signals' colours are written only in the token rules: no rule paints with them by value.
-	const signal = ["--ok", "--ok-text", "--ai", "--err", "--warn", "--warn-text"].flatMap((k) => [LIGHT[k], DARK[k]]) as string[];
+	const signal = ["--ok", "--ok-text", "--ai", "--err", "--warn", "--warn-text", "--ai-fill", "--err-fill"].flatMap((k) => [LIGHT[k], DARK[k]]) as string[];
 	for (const r of all.filter((r) => r.sel !== LIGHT_SCOPE && r.sel !== DARK_SCOPE))
 		for (const v of Object.values(r.decls)) assert.ok(!signal.some((hex) => v.toLowerCase().includes(hex)), `${r.sel}: ${v}`);
 	// The LED: 7 px with a 3 px soft ring of its own colour; without a meaning it is off (faint).

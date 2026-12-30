@@ -25,6 +25,9 @@
 	--err: #ef4444;
 	--warn: #f59e0b;
 	--warn-text: #b45309;
+	/* Fills under white words: the counts and "AI driving" keep 4.5:1 where the signal's own colour does not. */
+	--ai-fill: #2563eb;
+	--err-fill: #dc2626;
 }
 :root[data-theme="dark"] #android {
 	--paper: #0a0a0a;
@@ -131,7 +134,7 @@
 #android .b-rail-rule { margin-top: auto; }
 #android .b-rail-count {
 	position: absolute; top: 2px; right: 8px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px;
-	background: var(--err); color: #fff; font: 600 9.5px/15px var(--font-mono); text-align: center;
+	background: var(--err-fill); color: #fff; font: 600 9.5px/15px var(--font-mono); text-align: center;
 }
 #android .b-rail-dot { position: absolute; top: 6px; right: 15px; width: 7px; height: 7px; border-radius: 50%; background: var(--ai); box-shadow: 0 0 0 2px var(--rail); }
 #android .b-rail-dot[data-tone="warn"] { background: var(--warn); }
@@ -271,6 +274,7 @@
 #android .b-fold-n { margin-left: auto; font: 400 11px/1 var(--font-mono); color: var(--dim); }
 #android .b-drawer-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 #android .b-panel .ph-row { background: var(--paper); }
+#android .b-panel .ph-chip[data-run="this"] { border-color: color-mix(in srgb, var(--ok) 40%, transparent); background: color-mix(in srgb, var(--ok) 8%, var(--paper)); color: var(--ok-text); }
 #android .b-panel .ph-chip[data-run="other"] { border-color: var(--line); background: var(--sub-2); color: var(--muted); }
 
 /* Files (FilesPanel.tsx): Add files and Refresh in the head; the folders as a tree, each row its fold and its line at
@@ -466,7 +470,7 @@
 #android .b-tab[data-on] { color: var(--ink); }
 #android .b-tab[data-on]::after { content: ""; position: absolute; left: 9px; right: 9px; bottom: 0; height: 1.5px; background: var(--ink); }
 #android .b-tab:disabled { opacity: .4; cursor: default; }
-#android .b-tab-n { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--err); color: #fff; font: 600 9.5px/15px var(--font-mono); text-align: center; }
+#android .b-tab-n { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 999px; background: var(--err-fill); color: #fff; font: 600 9.5px/15px var(--font-mono); text-align: center; }
 /* A count that is no error (the running transfers): grey, not the Crashes' red. */
 #android .b-tab-n[data-tone="plain"] { background: var(--sub-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
 #android .b-pane {
@@ -530,7 +534,7 @@
 #android .b-status-box { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 10px; background: #18181b; color: #fff; font: inherit; cursor: pointer; }
 :root[data-theme="dark"] #android .b-status-box { background: #ededed; color: #0a0a0a; }
 /* The AI's part, against the box: "AI driving" on the AI's blue while it acts, "AI paused · your turn" in grey. */
-#android .b-status-ai { display: inline-flex; align-items: center; height: 100%; margin-left: -10px; padding: 0 10px; background: var(--ai); color: #fff; }
+#android .b-status-ai { display: inline-flex; align-items: center; height: 100%; margin-left: -10px; padding: 0 10px; background: var(--ai-fill); color: #fff; }
 #android .b-status-ai[data-tone="turn"] { background: var(--muted); color: var(--paper); }
 #android .b-status-facts { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #android .b-status-item { display: inline-flex; align-items: center; gap: 5px; height: 100%; padding: 0 6px; font: inherit; color: inherit; cursor: pointer; }
@@ -714,7 +718,7 @@
 #android #android-settings .cc-card-row > :is(.android-res, .android-textbtn, .b-set-trash) { margin-left: auto; }
 /* Delete download: a trash icon at its row's end (its name for screen readers and the pointer's tip). */
 #android #android-settings .b-set-trash { width: 26px; padding: 0; justify-content: center; color: var(--muted); }
-#android #android-settings .b-warn-line { margin: 4px 0; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn-text); font-size: 11.5px; line-height: 1.45; }
+#android #android-settings .b-warn-line { margin: 4px 0; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--warn) 6%, var(--paper)); color: var(--warn-text); font-size: 11.5px; line-height: 1.45; }
 #android #android-settings .b-delete-all { margin-top: 8px; }
 #android #android-settings .b-set-list { display: flex; flex-direction: column; }
 #android #android-settings .b-set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; padding: 0 2px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
