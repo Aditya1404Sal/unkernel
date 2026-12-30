@@ -190,7 +190,7 @@ import {
 	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan, uiPower,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
-import { pageAction, pageKeyDown, pageKeyOf } from "./commands.ts";
+import { dialogKeyDown, pageAction, pageKeyDown, pageKeyOf } from "./commands.ts";
 import { filesFlow } from "./files-flow.ts";
 import { reducedMotion } from "./hooks.ts";
 import {
@@ -3973,7 +3973,9 @@ const display = screenLock((k) => inputVm && execWithin(inputVm, SCREEN_KEY_MS, 
 
 // The page's keys from the load on (commands.ts pageKey): Enter presses Start on the landing, and ⌘S, ⌘K and ⌘/ (Ctrl
 // too) are the page's from anywhere but a dialog, also on the phone's screen: onKey below leaves them out of Android's.
+// In a dialog they do nothing (dialogKeyDown, before the dialog's own listener).
 document.addEventListener("keydown", pageKeyDown);
+document.addEventListener("keydown", dialogKeyDown, true);
 
 // Touch: Pointer Events on the screen go to `touch` (TouchScreen, android-input.ts). A press of the mouse's main
 // button, a finger or a pen captures its pointer, so a drag that leaves the screen goes on and its release lifts the

@@ -336,6 +336,57 @@ test("keys: ⌘ on the screen waits for the next key that goes to Android: ⌘C 
 	assert.deepEqual(take(), [[KEY_LEFTMETA, true], [KEY_LEFTMETA, false], [KEY_LEFTCTRL, true]]);
 });
 
+/** The keys Android holds down after `sent` (each key's last event). */
+const heldIn = (sent: ReadonlyArray<[number, boolean]>) => [...new Map(sent).entries()].filter(([, down]) => down).map(([code]) => code);
+
+test("keys: a page key on the screen lets go of every key Android has down, and a held-back ⌘ stays back", () => {
+	// Shift first or ⌘ first (⌘⇧S), and Ctrl+S on any computer: Android is left holding nothing and gets no ⌘.
+	const orders: Array<[string, Array<[number, boolean, boolean?]>]> = [
+		["Shift, ⌘, S", [[KEY_LEFTSHIFT, true], [KEY_LEFTMETA, true], [KEY_S, true, true], [KEY_S, false, true], [KEY_LEFTSHIFT, false], [KEY_LEFTMETA, false]]],
+		["⌘, Shift, S", [[KEY_LEFTMETA, true], [KEY_LEFTSHIFT, true], [KEY_S, true, true], [KEY_S, false, true], [KEY_LEFTSHIFT, false], [KEY_LEFTMETA, false]]],
+		["Ctrl, S", [[KEY_LEFTCTRL, true], [KEY_S, true, true], [KEY_S, false, true], [KEY_LEFTCTRL, false]]],
+	];
+	for (const [name, keys] of orders) {
+		const { on, sent } = screenKeys();
+		let atPage: number[] | null = null;
+		for (const [code, down, page] of keys) {
+			on(code, down, page);
+			if (page && down) atPage = heldIn(sent);
+		}
+		assert.deepEqual(atPage, [], `${name}: nothing held in Android once the page took S`);
+		assert.deepEqual(heldIn(sent), [], `${name}: nothing held at the end`);
+		assert.ok(!sent.some(([c]) => c === KEY_LEFTMETA), `${name}: no ⌘`);
+	}
+	// ⌘C is still a chord, and ⌘⇧C too (⌘ goes down with C, not with Shift).
+	const chord = screenKeys();
+	for (const [code, down] of [[KEY_LEFTMETA, true], [KEY_C, true], [KEY_C, false], [KEY_LEFTMETA, false]] as const) chord.on(code, down);
+	assert.deepEqual(chord.take(), [[KEY_LEFTMETA, true], [KEY_C, true], [KEY_C, false], [KEY_LEFTMETA, false]]);
+	for (const [code, down] of [[KEY_LEFTMETA, true], [KEY_LEFTSHIFT, true], [KEY_C, true], [KEY_C, false], [KEY_LEFTSHIFT, false], [KEY_LEFTMETA, false]] as const) chord.on(code, down);
+	assert.deepEqual(chord.take(), [[KEY_LEFTSHIFT, true], [KEY_LEFTMETA, true], [KEY_C, true], [KEY_C, false], [KEY_LEFTSHIFT, false], [KEY_LEFTMETA, false]]);
+	// ⌘ and Shift pressed and let go with no key between: no lone ⌘ tap (All apps), as Shift came in the hold.
+	for (const [code, down] of [[KEY_LEFTMETA, true], [KEY_LEFTSHIFT, true], [KEY_LEFTMETA, false], [KEY_LEFTSHIFT, false]] as const) chord.on(code, down);
+	assert.deepEqual(chord.take(), [[KEY_LEFTSHIFT, true], [KEY_LEFTSHIFT, false]]);
+	for (const [code, down] of [[KEY_LEFTMETA, true], [KEY_LEFTSHIFT, true], [KEY_LEFTSHIFT, false], [KEY_LEFTMETA, false]] as const) chord.on(code, down);
+	assert.deepEqual(chord.take(), [[KEY_LEFTSHIFT, true], [KEY_LEFTSHIFT, false]]);
+	// A key held before the page key (S, then ⌘, then S's repeat): it goes up in Android at the page key.
+	const held = screenKeys();
+	held.on(KEY_S, true);
+	held.on(KEY_LEFTMETA, true);
+	held.on(KEY_S, true, true);
+	assert.deepEqual(held.take(), [[KEY_S, true], [KEY_S, false]]);
+	held.on(KEY_S, false, true);
+	held.on(KEY_LEFTMETA, false);
+	assert.deepEqual(held.take(), [], "its own release then goes nowhere, and ⌘ is no tap");
+	// ⌘ that went down with C, then ⌘S in the same hold: ⌘ goes up and is held back again, so C after it is ⌘C.
+	const again = screenKeys();
+	for (const [code, down, page] of [[KEY_LEFTMETA, true], [KEY_C, true], [KEY_C, false], [KEY_S, true, true], [KEY_S, false, true]] as const) again.on(code, down, page);
+	assert.deepEqual(again.take(), [[KEY_LEFTMETA, true], [KEY_C, true], [KEY_C, false], [KEY_LEFTMETA, false]]);
+	again.on(KEY_C, true);
+	again.on(KEY_C, false);
+	again.on(KEY_LEFTMETA, false);
+	assert.deepEqual(again.take(), [[KEY_LEFTMETA, true], [KEY_C, true], [KEY_C, false], [KEY_LEFTMETA, false]]);
+});
+
 test("keys: a blur while ⌘ is held back sends nothing for it; a ⌘ that went with a key goes up", () => {
 	const { keys, on, take } = screenKeys();
 	on(KEY_LEFTMETA, true);
@@ -366,6 +417,13 @@ test("keys: while a Save runs, a held-back ⌘'s release sends nothing and a key
 	keys.release(KEY_LEFTMETA);
 	keys.release(KEY_S);
 	assert.deepEqual(take(), [[KEY_S, false]], "no ⌘ tap is a press during a Save");
+	// S let go before ⌘: S goes up alone, and a held-back ⌘ goes no press with it.
+	on(KEY_S, true);
+	on(KEY_LEFTMETA, true);
+	take();
+	keys.release(KEY_S);
+	keys.release(KEY_LEFTMETA);
+	assert.deepEqual(take(), [[KEY_S, false]], "no ⌘ down during a Save");
 	const main = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
 	assert.match(main, /if \(touch\.saving\) \{\n\t\t\tif \(!down && code !== KEY_CAPSLOCK\) held\.release\(code\);\n\t\t\treturn;\n\t\t\}/);
 });

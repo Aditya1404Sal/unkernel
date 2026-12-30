@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The page's keys and its list of actions. pageKey: ⌘S/Ctrl+S, ⌘K/Ctrl+K and ⌘//Ctrl+/ are the page's wherever the
-// focus is but a dialog, on the phone's screen too (android.ts sends them to Android no more); Enter presses Start
-// only before Android runs, with the focus on the body, the stage or the Phones panel. commandsOf: the page's own
-// actions, each with whether it takes a press now and, if not, why (the page's words for that state where it has
-// them); matchCommands finds them by Settings' search rule; runCommand runs one through the function its own control
-// calls, never a click on that control. android.ts gives the actions it keeps (pageAction: Start's, Save my phone's,
-// Install APK's); the rest are the store's openers, and those more than one control runs are here (a bottom tab,
-// Files, Add files, Full screen).
+// focus is but a dialog (there they do nothing: dialogKeyDown), on the phone's screen too (android.ts sends them to
+// Android no more); Enter presses Start only before Android runs, with the focus on the body, the stage or the Phones
+// panel. commandsOf: the page's own actions, each with whether it takes a press now and, if not, why (the page's words
+// for that state where it has them); matchCommands finds them by Settings' search rule; runCommand runs one through
+// the function its own control calls, never a click on that control. android.ts gives the actions it keeps
+// (pageAction: Start's, Save my phone's, Install APK's); the rest are the store's openers, and those more than one
+// control runs are here (a bottom tab, Files, Add files, Full screen).
 import { flushSync } from "react-dom";
 import type { ThemePref } from "./android-theme.ts";
 import {
@@ -87,6 +87,14 @@ export function pageKeyDown(e: KeyEventLike & { repeat: boolean; preventDefault(
 	if (!k) return;
 	e.preventDefault();
 	if (!e.repeat) PAGE_KEYS[k]();
+}
+/**
+ * The document's keydown in its capture phase (android.ts), before a dialog's own listener stops it: in a dialog, the
+ * AI's cards or the power key's menu the page's three shortcuts do nothing, and the browser's (Save Page As) neither.
+ * The dialog's own keys go on, the two lists' shortcuts too (listKey).
+ */
+export function dialogKeyDown(e: KeyEventLike & { preventDefault(): void }): void {
+	if (!e.isComposing && keyFocus(e.target) === "dialog" && shortcutOf({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey })) e.preventDefault();
 }
 /**
  * A key in one of the two lists (`own`: the list's own shortcut), which keep their keys from the document as every

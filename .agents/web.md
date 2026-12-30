@@ -2956,7 +2956,10 @@ panel's rows, tiles and settings with their components.
   `CommandList.tsx`, `Shortcuts.tsx`; `web/test/commands.test.ts`): ⌘S, ⌘K
   and ⌘/ (and Ctrl+S, Ctrl+K and Ctrl+/, on every computer) are the page's
   wherever the focus is but a dialog (`Dialog.tsx` keeps a dialog's keys;
-  the power key's menu counts as one), also while the phone's screen has
+  the power key's menu and the AI's cards count as one: there the three
+  do nothing, and the browser's own action for them, such as Save Page As,
+  neither: `dialogKeyDown`, in the document's capture phase, before the
+  dialog's own listener), also while the phone's screen has
   the focus: `src/android.ts`'s forward to Android (`onKey`) leaves them
   out (`pageKeyOf`, `ScreenKeys.kept`: their press, and their release
   unless Android has that key down, as for S typed just before ⌘), so an
@@ -3426,10 +3429,15 @@ panel's rows, tiles and settings with their components.
   off, while Android toggles on each press, so the page sends one press
   and release of Caps Lock when the two states differ at a key event.
   A Meta press (⌘, the Windows key) waits in `ScreenKeys` for the next key
-  that goes to Android and goes down just before it, so ⌘C stays a chord;
-  released with none, it is one tap, or nothing after a page key (⌘S, ⌘K,
-  ⌘/: Android takes a lone Meta tap for All apps); the screen's blur lets
-  a waiting Meta go unsent. No pointer lock. The page is
+  but Ctrl, Shift and Alt that goes to Android and goes down just before
+  it, so ⌘C and ⌘⇧C stay chords; released with none, it is one tap, or
+  nothing after a page key (⌘S, ⌘K, ⌘/: Android takes a lone Meta tap for
+  All apps) or a Ctrl, Shift or Alt in its hold; the screen's blur lets a
+  waiting Meta go unsent. A page key's press lets go of every key Android
+  has down (Shift, Ctrl, Alt, a Meta that went with a key, which waits
+  again), so ⌘⇧S or Ctrl+S never starts a Save with a key held in
+  Android; while a Save runs only releases go, never a Meta's press. No
+  pointer lock. The page is
   touchable once the touchscreen is open. A Save ends a wheel swipe and
   refuses while a finger is down (the snapshot would keep it, and its
   release would reach the restored Android as a tap); while it runs, no

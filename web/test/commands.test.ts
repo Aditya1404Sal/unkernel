@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-	commandsOf, keyFocus, listKey, matchCommands, modKey, pageAction, pageKey, pageKeyDown, runCommand, shortcutRows, type Command,
+	commandsOf, dialogKeyDown, keyFocus, listKey, matchCommands, modKey, pageAction, pageKey, pageKeyDown, runCommand, shortcutRows, type Command,
 } from "../src/commands.ts";
 import {
 	AGENT_NONE, TERM_NONE, androidUi, answerSaveName, openSaveName, typeSaveName, uiTheme, type AndroidUi, type BenchUi,
@@ -226,6 +226,33 @@ test("keys: ⌘K opens the command list and ⌘/ the shortcuts list, from the ph
 	assert.deepEqual(inList("commands", "s", "commands"), [true, true, null], "⌘S closes the list");
 	assert.deepEqual([n.save, now().bench.panel], [1, "phones"], "and saves");
 	assert.equal(listKey(keydown(null, "Enter"), "commands", closeList), false, "other keys are the list's");
+});
+
+test("keys: in a dialog, the AI's cards and the power menu, ⌘S, ⌘K and ⌘/ do nothing, the browser's own action neither; the dialog keeps Esc, Enter and Tab", (t) => {
+	t.after(reset);
+	androidUi.set(RUNNING);
+	const n = actions();
+	// The AI's accept card takes the focus as it comes (AgentBadge.tsx: an alertdialog), a press can leave it on its button.
+	const card = (...parts: string[]) => page("div#android-stage.b-stage", "main#left", "div.ai-top", "section.ai-bar.ai-card[role=alertdialog]", ...parts);
+	const MENU_ITEM = page("div#android-stage.b-stage", "nav.b-nav", "div.b-power", "div#power-menu.b-menu[role=menu]", "button#power-lock.b-menu-item[role=menuitem]");
+	const shortcuts = [["s", { meta: true }], ["s", { ctrl: true }], ["k", { meta: true }], ["K", { ctrl: true }], ["/", { meta: true }], ["/", { ctrl: true }]] as const;
+	const theirs = [["Escape", {}], ["Enter", {}], ["Tab", {}], ["c", { meta: true }], ["a", { ctrl: true }]] as const;
+	/** The document's two keydown listeners as android.ts adds them: the capture phase's, then (unless a dialog stopped it) pageKeyDown. */
+	const both = (e: ReturnType<typeof keydown>) => (dialogKeyDown(e), pageKeyDown(e), e.prevented);
+	for (const [name, at] of [["a Dialog", IN_DIALOG], ["the accept card", card()], ["its Accept", card("div.ai-btns", "button.b-btn.primary.ai-choice")], ["the power menu", MENU_ITEM]] as const) {
+		assert.equal(keyFocus(at), "dialog", name);
+		for (const [key, m] of shortcuts) assert.equal(both(keydown(at, key, m)), true, `${name}: ${key} ${JSON.stringify(m)}`);
+		for (const [key, m] of theirs) assert.equal(both(keydown(at, key, m)), false, `${name}: ${key} stays its own`);
+	}
+	assert.deepEqual([n.save, now().bench.palette, now().bench.panel], [0, null, null], "nothing ran");
+	// Elsewhere the capture phase's listener takes nothing: pageKeyDown's are the page's.
+	for (const at of [FB, FIELD, BODY]) {
+		const e = keydown(at, "s", { meta: true });
+		dialogKeyDown(e);
+		assert.equal(e.prevented, false);
+	}
+	// android.ts: in the capture phase, before a dialog's own listener stops the key (Dialog.tsx) and after none.
+	assert.match(readFileSync(new URL("../src/android.ts", import.meta.url), "utf8"), /\ndocument\.addEventListener\("keydown", dialogKeyDown, true\);\n/);
 });
 
 test("commands: a disabled action is listed and says why it cannot run", (t) => {
