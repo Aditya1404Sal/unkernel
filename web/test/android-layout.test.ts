@@ -484,10 +484,15 @@ test("logcat: the Logcat pane is a column with the bottom panel's height, so its
 
 test("debug: Device's rows fit the side panel, and the old Debug sheet's rules are gone", () => {
 	const row = '.dbg-pane[data-pane="device"] .cc-card-row';
-	// A select gives up width to its label; a part too wide for the row (Network's five speeds) goes under it, at the right.
-	assert.equal(decls(`${row} select.field`)["max-width"], "62%");
+	// A part too wide to sit beside its label (a long select, Network's five speeds) goes under it, at the right, whole:
+	// a select is never cut to its label's room, and the zone's field takes its line.
+	assert.equal(decls(`${row} select.field`)["max-width"], "100%");
+	assert.deepEqual([decls(`${row} input.field`).flex, decls(`${row} input.field`)["min-width"]], ["1 1 auto", "0"]);
 	assert.equal(decls(row)["flex-wrap"], "wrap");
 	assert.equal(decls(`${row} > :not(:first-child)`)["margin-left"], "auto");
+	// Device's and adb's rows are the panel's own (no card), as the mockup draws them: Screen's select fits beside its label.
+	const card = benchRule("#android .dbg-pane .cc-card");
+	assert.deepEqual([card.padding, card.border, card.background], ["0", "0", "none"]);
 	// The five speeds fit the card's width on their own line, touch included (this rule outranks the coarse one).
 	assert.equal(decls('.dbg-pane[data-pane="device"] .android-seg-item')["padding-inline"], "6px");
 	// The sheet's root, head and tabs have no element left.

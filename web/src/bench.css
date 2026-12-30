@@ -323,6 +323,8 @@
 #android .dbg-body { display: flex; flex-direction: column; gap: 18px; }
 #android .dbg-part .dbg-pane { min-height: 0; }
 #android .dbg-pick { width: 100%; min-width: 0; font: 400 12px/1.3 var(--font-mono); }
+/* Device's and adb's rows are the panel's own (no card, as the mockup), so Screen's select fits beside its label. */
+#android .dbg-pane .cc-card { padding: 0; border: 0; background: none; }
 
 /* Crashes (CrashesPane.tsx): the list at the left (each crash's name over its app and time, the open one raised with an
    ink bar; the other apps' under one fold), the open crash's text at the right under its line, Copy and Download full log. */

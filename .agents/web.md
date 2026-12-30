@@ -3211,8 +3211,10 @@ panel's rows, tiles and settings with their components.
     files here · They go to Download · or choose files") is at the foot.
   - Debug (`DebugPanel.tsx`): the app picker (the app under test first,
     then the launcher apps; the app Logcat and Crashes show, `pickApp`),
-    Device and adb, each under its label; at its foot Download status (the
-    status file) and Details `#android-details`. The relay guide's link in
+    Device and adb, each under its label, their rows the panel's own (no
+    card; a field too wide to sit beside its name goes under it, whole); at
+    its foot Download status (the status file) and Details
+    `#android-details`. The relay guide's link in
     adb opens Internet at the guide (`openGuideFrom()`, guide-focus.ts),
     whose back link comes back to Debug with the focus on that link
     (`relayBack`).

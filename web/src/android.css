@@ -639,11 +639,12 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .dbg-adb-a, .dbg-adb-b { display: flex; flex-direction: column; gap: 10px; }
 
 /* Device: the Phone card's rows (.cc-card), with a line under Screen (its size, or the fields of Custom…) and under
-   Location (a city, or latitude and longitude). In the panel's width a select shrinks; a wider part goes under its label. */
+   Location (a city, or latitude and longitude). A part too wide to sit beside its label goes under it, whole. */
 .dbg-dev-a, .dbg-dev-b { display: flex; flex-direction: column; gap: 8px; }
 .dbg-pane[data-pane="device"] .cc-card-row { flex-wrap: wrap; }
 .dbg-pane[data-pane="device"] .cc-card-row > :not(:first-child) { margin-left: auto; }
-.dbg-pane[data-pane="device"] .cc-card-row select.field { max-width: 62%; font-size: 12.5px; }
+.dbg-pane[data-pane="device"] .cc-card-row select.field { max-width: 100%; font-size: 12.5px; }
+.dbg-pane[data-pane="device"] .cc-card-row input.field { flex: 1 1 auto; min-width: 0; }
 .dbg-pane[data-pane="device"] .cc-card-row .android-res { justify-content: flex-end; }
 .dbg-pane[data-pane="device"] .android-seg-item { padding-inline: 6px; }
 .dbg-sub { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 8px; padding: 0 0 8px; font: 11.5px/1.4 var(--font-mono); color: var(--color-faint); }
