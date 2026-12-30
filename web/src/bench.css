@@ -576,7 +576,7 @@
 /* Touch: the notices' controls and the status bar's. The status bar is a touch target's height (android-layout.ts counts
    --status-h), its controls fill it, so none reaches over the bottom tabs, the rail or a pane's foot. */
 @media (pointer: coarse) {
-	#android[data-layout="wide"] { --status-h: var(--hit); }
+	#android[data-layout="wide"] { --status-h: var(--hit); --tabs-h: var(--hit); }
 	#android #status-bell { justify-content: center; min-width: var(--hit); }
 	#android .b-notice :is(.b-btn.small, .btn) { height: var(--hit); }
 	#android .b-notice :is(.android-note-files, .android-report) a:not(.btn) { display: inline-flex; align-items: center; min-height: var(--hit); }
@@ -622,6 +622,7 @@
 	#android .ai-link .b-btn.small { height: var(--hit); }
 	#android .ai-fold > summary { min-height: var(--hit); }
 	#android #net-panel :is(.b-btn, .btn, .relay-os button, .field) { height: var(--hit); }
+	#android #net-panel .b-btn.small { min-width: var(--hit); justify-content: center; }
 	#android #net-panel :is(.net-back, .relay-more summary) { min-height: var(--hit); }
 }
 /* Touch: the Transfers tab's Cancel (BottomPanel.tsx). */
@@ -650,6 +651,9 @@
 	#android .b-drawer > .b-fold { min-height: var(--hit); }
 	#android .dbg-pane[data-pane="device"] .android-seg-item { min-width: var(--hit); justify-content: center; }
 	#android .android-res .android-seg-item { height: calc(var(--hit) - 6px); }
+	/* A segmented item's press area takes its track's rim, so it is the track's height. */
+	#android :is(.b-seg > *, .android-res .android-seg-item) { position: relative; }
+	#android :is(.b-seg > *, .android-res .android-seg-item)::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
 	#android .b-menu > .b-menu-item { height: var(--hit); }
 	#android .b-nav .b-nav-key { position: relative; }
 	#android .b-nav .b-nav-key::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
@@ -701,6 +705,9 @@
 	/* The count's area reaches 10 px past its sides: the gaps round it, so it meets neither the save nor "?". */
 	#android[data-layout="stack"] .b-chip, #android[data-layout="stack"] .b-top-end { gap: 10px; }
 	#android .b-top-end > :is(.cc-apk-q, #row-apk) { height: var(--hit); min-width: var(--hit); }
+	/* The top bar's links keep their 26 px (the news sign stands on it); a press area of the touch height is centred on each. */
+	#android .b-top .android-link-tile::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
+	#android .term-head .cc-link { min-width: var(--hit); justify-content: center; }
 	#android .b-bottom .b-sheet-head { height: calc(var(--hit) + 4px); }
 	#android .b-bottom :is(.b-sheet-close, .b-sheet-tab) { height: var(--hit); }
 	#android .b-bottom .b-pane :is(.b-btn.small, .field) { height: var(--hit); }

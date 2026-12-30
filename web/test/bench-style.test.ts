@@ -490,6 +490,37 @@ test("touch: every side panel's head, Close, small buttons and fields, and Files
 	for (const part of ["label", "button[aria-checked=true]"]) for (const prop of ["height", "min-width"]) touchSized(inPanel("android-settings", "div.cc-settings", "div.cc-card", "div.cc-card-row", "div.b-seg", part), prop);
 });
 
+test("touch: a wide page's bottom tabs and top bar links, a segmented control's rim, Use and the terminal's Close", () => {
+	// The tabs' row is --tabs-h, which android-layout.ts counts (Page.tsx reads it): a touch target's height.
+	const t = winner(fakeAt("html", "div#android[data-layout=wide]"), "--tabs-h");
+	assert.ok(t?.coarse && t.decls["--tabs-h"] === "var(--hit)", `${t?.sel} { --tabs-h: ${t?.decls["--tabs-h"]} } wins`);
+	assert.equal(decls("#android .b-tabs").height, "calc(var(--tabs-h) - 1px)");
+	// About, Source and What's new in the wide top bar: each keeps its 26 px (the news sign stands on it), with an area of
+	// the touch height centred on it (android.css makes the tile its area's box).
+	const link = fakeAt("html", "div#android[data-layout=wide]", "header.b-top", "div.android-brand-box", "span.android-landing-links", "button#android-about.android-link-tile");
+	const linkArea = placed.filter((r) => r.coarse && reach(r, link, "before"));
+	assert.equal(linkArea.length, 1);
+	assert.deepEqual([linkArea[0]!.decls.content, linkArea[0]!.decls.position, linkArea[0]!.decls.inset], ['""', "absolute", "calc((100% - var(--hit)) / 2) 0"]);
+	assert.equal(winner(link, "position")?.decls.position, "relative");
+	assert.equal(winner(link, "height")?.decls.height, "26px");
+	// A segmented control's item takes the track's rim too, so its press area is the track's height, not the item's.
+	const items = [
+		inPanel("android-settings", "div.cc-settings", "div.cc-card", "div.cc-card-row", "div.b-seg", "button[aria-checked=true]"),
+		inPanel("android-settings", "div.cc-settings", "div.cc-card", "div.cc-card-row", "span.b-seg", "label"),
+		inPanel("phones-panel", "section.b-sec", "div.b-res", "div.b-seg", "button#res-480"),
+		inPanel("debug-panel", "div.dbg-body", "section.b-sec.dbg-part", "div.dbg-pane[data-pane=device]", "div.cc-card-row", "div.android-res", "div.android-seg", "button.android-seg-item"),
+	];
+	for (const item of items) {
+		const area = placed.filter((r) => r.coarse && reach(r, item, "before"));
+		assert.equal(area.length, 1, `${item.tagName}: one area`);
+		assert.deepEqual([area[0]!.decls.content, area[0]!.decls.position, area[0]!.decls.inset], ['""', "absolute", "calc((100% - var(--hit)) / 2) 0"]);
+		assert.ok(placed.some((r) => r.coarse && reach(r, item) && r.decls.position === "relative"), `${item.tagName}: the area is its own`);
+	}
+	// Your server's Use and the terminal's Close are as wide as high.
+	touchSized(inPanel("net-panel", "div.cc-choice", "div#relay-server-more.cc-choice-more", "button#relay-use.b-btn.small"), "min-width");
+	touchSized(fakeAt("html", "div#android[data-layout=wide]", "section#android-bottom.b-bottom", "div#pane-terminal.b-pane", "section#term-panel", "div.term-head", "button.cc-link"), "min-width");
+});
+
 test("touch: the power menu's items, and the key pill's keys whose press area reaches past them; the pill keeps its height", () => {
 	const pill = (...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "div#android-stage.b-stage", "nav.b-nav", ...parts);
 	touchSized(pill("div.b-power", "div#power-menu.b-menu", "button#row-off.b-menu-item"), "height");

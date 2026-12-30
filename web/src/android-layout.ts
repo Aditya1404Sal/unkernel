@@ -49,14 +49,14 @@ export type Bench = { layout: "wide" | "stack"; side: "push" | "overlay"; phone:
  * over the stage's left edge: the panel never takes from the phone, and a tab that opens never moves the stage aside.
  * The phone layout draws the phone its stage holds with no sheet open (an open sheet takes from the stage's height).
  */
-export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottomOpen: boolean; statusH?: number }): Bench {
+export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottomOpen: boolean; statusH?: number; tabsH?: number }): Bench {
 	const of = (h: number): Size => ({ w: (h * screen.w) / screen.h, h });
 	if (win.w < WIDE_MIN_W || win.h < WIDE_MIN_H) {
 		const room = { w: win.w - 2 * STACK_PAD, h: win.h - TOP_H - STACK_PAD - NAV_H - STACK_LEGAL_H - BAR_H };
 		return { layout: "stack", side: "overlay", phone: of(phoneHeight(room, screen)) };
 	}
 	const between = win.h - TOP_H - (o.statusH ?? STATUS_H);
-	const room = (open: boolean) => (open ? (between * 2) / 3 : between - TABS_H) - 2 * STAGE_PAD - NAV_H - LEGAL_H;
+	const room = (open: boolean) => (open ? (between * 2) / 3 : between - (o.tabsH ?? TABS_H)) - 2 * STAGE_PAD - NAV_H - LEGAL_H;
 	const tall = of(Math.max(0, Math.min(screen.h, room(false))));
 	const side = win.w - RAIL_W - PANEL_W > tall.w + 2 * STAGE_PAD ? "push" : "overlay";
 	const stageW = win.w - RAIL_W - (o.panel && side === "push" ? PANEL_W : 0);

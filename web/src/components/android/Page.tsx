@@ -61,9 +61,11 @@ export function Page() {
 	useLayoutEffect(() => {
 		const el = page.current!;
 		const { width, height } = RES[res];
-		// The status bar's height as drawn (bench.css --status-h: taller on a coarse pointer); the phone layout has none.
+		// The status bar's and the bottom tabs' heights as drawn (bench.css --status-h, --tabs-h: taller on a coarse
+		// pointer); the phone layout has neither.
+		const bar = (v: string) => parseFloat(getComputedStyle(el).getPropertyValue(v)) || undefined;
 		const measure = () => setLayout({ w: el.offsetWidth, h: el.offsetHeight }, nativeSize({ w: width, h: height }, devicePixelRatio),
-			parseFloat(getComputedStyle(el).getPropertyValue("--status-h")) || undefined);
+			bar("--status-h"), bar("--tabs-h"));
 		measure();
 		const ro = new ResizeObserver(measure);
 		ro.observe(el, { box: "border-box" });

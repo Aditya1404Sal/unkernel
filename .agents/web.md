@@ -3135,15 +3135,18 @@ panel's rows, tiles and settings with their components.
   buttons, fields, links and segmented parts are touch-sized (`--hit`,
   40 px; an icon button as wide), and so are the power menu's items; the
   key pill's keys keep their size and the pill its height (chooseBench's
-  `NAV_H`): a key's press area is 40 px high, past its own edges. The
-  status bar is 40 px high (`--status-h` is `var(--hit)` there; Page.tsx
-  reads it and chooseBench takes it in place of `STATUS_H`'s 24 px, so the
-  phone gives up that room), its controls (`#status-box`, `#status-relay`,
-  `#status-save`, `#status-bell`, `#status-keys`) fill its height and no
-  press area reaches past it, so none lies over a bottom tab, the rail's
-  Settings or a pane's foot. The screen size switch's items
-  (`.android-res`, Device's and Settings' Screen) are 34 px high, the switch
-  40 px with its track's padding and border.
+  `NAV_H`): a key's press area is 40 px high, past its own edges, and so
+  is the top bar's links' (About, Source, What's new keep their 26 px). The
+  status bar and the bottom tabs' row are 40 px high (`--status-h` and
+  `--tabs-h` are `var(--hit)` there; Page.tsx reads both and chooseBench
+  takes them in place of `STATUS_H`'s 24 px and `TABS_H`'s 32 px, so the
+  phone gives up that room), the status bar's controls (`#status-box`,
+  `#status-relay`, `#status-save`, `#status-bell`, `#status-keys`) fill its
+  height and no press area reaches past it, so none lies over a bottom tab,
+  the rail's Settings or a pane's foot. A segmented control's items are
+  its track's height less the rim (the screen size switch's,
+  `.android-res`, 34 px in a 40 px switch); each item's press area takes
+  the rim, so it is the track's 40 px.
   - Phones (`PhonesPanel.tsx`): before Start a share's `#receive-card`,
     then Recent (the saved phone's row `#welcome`: its name, its facts,
     `recentFacts()`, Continue `#continue-saved` and Delete save
