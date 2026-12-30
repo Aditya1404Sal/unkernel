@@ -6,7 +6,7 @@
 // uptimeText) and the stage's corner dot (stageDot), from the store's fields (android-ui.ts), and its internet from the
 // Wisp client's lines (netOfLog).
 import type { AndroidUi } from "./android-ui.ts";
-import { COPY_PRIVATE, MB, SAVED_TITLE, fileRefused } from "./wasmdroid-text.ts";
+import { COPY_PRIVATE, MB, SAVED_TITLE, fileRefused, transfersFact } from "./wasmdroid-text.ts";
 
 /** What the status line `snapshot` says once a restore gave way to a fresh boot (android.ts fallBack). */
 const FRESH_INSTEAD = "; booting LineageOS fresh instead";
@@ -23,15 +23,16 @@ export function uptimeText(ms: number): string {
 
 /**
  * The running panel's state line at `now` (performance.now()): its facts, each only when known: the CPU count, the
- * screen size it runs at, internet on or off, and the uptime while it runs (touchable, `runningSince`, and not ended).
- * The state itself is the corner dot's (stageDot).
+ * screen size it runs at, internet on or off, the uptime while it runs (touchable, `runningSince`, and not ended), and
+ * the count of `transfers` running, if any. The state itself is the corner dot's (stageDot).
  */
-export function stateLine(ui: Pick<AndroidUi, "cpus" | "ran" | "ended" | "net" | "runningSince">, now: number): string[] {
+export function stateLine(ui: Pick<AndroidUi, "cpus" | "ran" | "ended" | "net" | "runningSince">, now: number, transfers = 0): string[] {
 	const facts: string[] = [];
 	if (ui.cpus) facts.push(`${ui.cpus} CPUs`);
 	if (ui.ran) facts.push(ui.ran);
 	if (ui.net) facts.push(`internet ${ui.net}`);
 	if (!ui.ended && ui.runningSince !== null) facts.push(uptimeText(now - ui.runningSince));
+	if (transfers > 0) facts.push(transfersFact(transfers));
 	return facts;
 }
 

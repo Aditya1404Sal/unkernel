@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The status bar (bench.css .b-status), in mono: the phone's light and state, the AI's part (agent-badge.ts statusAi:
-// "AI driving" on blue, "AI paused · your turn" in grey), its facts, the relay, the save's age (#status-save: Save my
-// phone, as ⌘S, commands.ts), the bell (the notices' count; holds the open ones behind it) and "⌘K every action" (#status-keys:
-// the command list; Ctrl+K off Apple devices).
+// "AI driving" on blue, "AI paused · your turn" in grey), its facts (the running transfers' count last), the relay, the
+// save's age (#status-save: Save my phone, as ⌘S, commands.ts), the bell (the notices' count; holds the open ones behind
+// it) and "⌘K every action" (#status-keys: the command list; Ctrl+K off Apple devices).
 import { statusAi } from "../../agent-badge.ts";
 import { relayUseOf, uiPalette, uiPanel, useAndroidUi } from "../../android-ui.ts";
+import { transfersRunning } from "../../android-transfers.ts";
 import { stageDot, stateLine } from "../../android-view.ts";
 import { modKey, runCommand } from "../../commands.ts";
 import { noticesOf, stackShows, uiBell } from "../../notices.ts";
@@ -30,6 +31,7 @@ export function StatusBar() {
 	const cpus = useAndroidUi((s) => s.cpus);
 	const ran = useAndroidUi((s) => s.ran);
 	const net = useAndroidUi((s) => s.net);
+	const running = useAndroidUi((s) => transfersRunning(s.transfers));
 	const use = useAndroidUi(relayUseOf);
 	const canSave = useAndroidUi((s) => s.canSave);
 	const saving = useAndroidUi((s) => s.saving);
@@ -40,7 +42,7 @@ export function StatusBar() {
 	// The uptime and the save's age move on.
 	useEachSecond(phone);
 	const dot = stageDot({ ended, runningSince, circle, downloadTotal, pieces });
-	const facts = phone ? stateLine({ cpus, ran, ended, net, runningSince }, performance.now()) : [];
+	const facts = phone ? stateLine({ cpus, ran, ended, net, runningSince }, performance.now(), running) : [];
 	return (
 		<footer className="b-status b-mono" aria-label="Status">
 			<button id="status-box" type="button" className="b-status-box" data-help={phone ? dot.text : undefined} onClick={() => uiPanel("phones")}>

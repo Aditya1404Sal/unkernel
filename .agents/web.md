@@ -3019,7 +3019,8 @@ panel's rows, tiles and settings with their components.
     asks the person (the hand-over card) or the phone is the person's), the
     facts
     (`stateLine()`: the CPU count, the screen size, "internet on" or
-    "internet off" when the page knows it, the uptime, counted each second;
+    "internet off" when the page knows it, the uptime, counted each second,
+    and "1 transfer" or "N transfers" while transfers run;
     the store's `net` and `runningSince`, which `src/android.ts` sets: `net`
     off without a Wisp server, on once the Wisp answers and whenever the
     guest's Wisp client connects, off when it cannot reach a server, unknown

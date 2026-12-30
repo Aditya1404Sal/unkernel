@@ -28,8 +28,11 @@ export const MORE_LABEL = "More", SOURCE_LABEL = "Source";
 export const TABBAR_NAMES = { phones: RAIL_NAMES.phones, files: RAIL_NAMES.files, debug: RAIL_NAMES.debug, ai: RAIL_NAMES.ai, more: MORE_LABEL } as const;
 export const BOTTOM_TABS = { logcat: "Logcat", crashes: "Crashes", terminal: "Terminal", steps: "AI steps", transfers: "Transfers" } as const;
 export const TRANSFERS_NONE = "No transfers yet. Files you add or get, and apps you install, show here.";
-/** The Transfers tab's name with its count of the running ones; a row's direction; a transfer of several files' name. */
+/** The Transfers tab's name with its count of the running ones; the status bar's count; a row's direction; a transfer of
+ * several files' name. */
 export const transfersTabLabel = (running: number) => (running === 0 ? "Transfers" : `Transfers, ${running} running`);
+/** The status bar's fact while transfers run: "1 transfer", "3 transfers". */
+export const transfersFact = (running: number) => `${running} transfer${running === 1 ? "" : "s"}`;
 export const TRANSFER_DIR = { in: "Into the phone", out: "To your computer" } as const;
 export const transferName = (names: readonly string[]) => (names.length === 1 ? names[0]! : `${names.length} files`);
 /** The stage's start block: the version line over the outline, and Start's words while it waits and once it is ready. */
