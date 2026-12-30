@@ -723,6 +723,9 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 }
 .about-jump button:hover { border-color: var(--color-line-strong); color: var(--color-fg); }
 @media (pointer: coarse) { .about-jump button { min-height: var(--hit); } }
+/* Touch: Licences and Legal sit in sentences and can wrap, so padding makes each of their lines a press area at least
+   var(--hit) high (a line's text box is at least 1em) and leaves the text in place. */
+@media (pointer: coarse) { #android #about .sheet-body a.about-legal { padding-block: calc((var(--hit) - 1em) / 2); } }
 .about-card { break-inside: avoid; margin-bottom: 14px; padding: 12px 14px; border: 1px solid var(--color-line); border-radius: 11px; background: var(--color-surface); scroll-margin-top: 8px; }
 .about-card h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--color-fg); }
 .about-card h3 svg { flex: none; color: var(--color-ok); }
