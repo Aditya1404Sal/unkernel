@@ -3040,7 +3040,8 @@ panel's rows, tiles and settings with their components.
     opens the command list).
   The notices (`Notices.tsx`) are cards in the stage: in the wide layout
   stacked at its bottom right, over it and above the key pill and the
-  legal line; in the phone layout in the flow above the phone (at most half
+  legal line (before Start, with no key pill drawn, at the stage's foot, so
+  never over Start); in the phone layout in the flow above the phone (at most half
   the stage, so a card shows whole over an open sheet too: the phone takes
   the rest of `#left`'s box; their height, `--notes-h`, is kept out of a
   sheet's room). In the document they come after the phone, so Tab

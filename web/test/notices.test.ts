@@ -227,6 +227,10 @@ test("notices: the wide layout's stack is at the stage's bottom right, over the 
 		"max-height: calc(100% - 12px - var(--nav-h) - var(--legal-h) - var(--stage-pad));"]) assert.ok(wide.includes(d), d);
 	// While a file drag shows the drop targets, a notice lets the drag through to the target under it.
 	assert.ok(rule("#android .b-stage:has(> .b-drops) .b-notice").includes("pointer-events: none;"));
+	// Before Start the key pill is not drawn, so the stack keeps to the stage's foot and never rises over Start.
+	assert.equal(read("bench.css").match(/#android \.b-nav\[data-landing\] \{ visibility: hidden; \}/)?.length, 1);
+	const landing = rule('#android[data-layout="wide"][data-phase="landing"] .b-notices');
+	for (const d of ["bottom: 12px;", "max-height: calc(100% - 24px);"]) assert.ok(landing.includes(d), d);
 });
 
 test("notices: the stacked layout's stack is in the flow before the phone and Start, never over the stage", () => {

@@ -544,6 +544,8 @@
 	position: absolute; z-index: 30; right: 12px; bottom: calc(var(--nav-h) + var(--legal-h) + var(--stage-pad)); display: flex; flex-direction: column; gap: 8px;
 	width: min(380px, calc(100% - 24px)); max-height: calc(100% - 12px - var(--nav-h) - var(--legal-h) - var(--stage-pad)); overflow-y: auto; overscroll-behavior: contain; pointer-events: none;
 }
+/* Before Start the key pill is not drawn: the stack keeps to the stage's foot, clear of Start. */
+#android[data-layout="wide"][data-phase="landing"] .b-notices { bottom: 12px; max-height: calc(100% - 24px); }
 /* While a file drag shows the drop targets, a drag over a notice reaches the target under it. */
 #android .b-stage:has(> .b-drops) .b-notice { pointer-events: none; }
 #android .b-notice {
