@@ -28,12 +28,15 @@
 // Failure [...] of cmd package install). One install at a time: a file that comes while one runs
 // is refused, with a message (`apk refused`), and so is one that comes while the page says it may not
 // start one (`busy`: a Save runs). A drop anywhere else on the page is swallowed, so the browser
-// never navigates away from the running Android to show the file. The page is told when an install
+// never navigates away from the running Android to show the file. With `files` set the whole page takes a drop: a file
+// drag tells the page the stage's targets for it and the one under the pointer (`drag`, android-drop.ts dragTargets),
+// and a drop goes where its target says (routeDrop): Install the app to the install path, Add to Download or the Files
+// panel's drop area into the phone; outside a target, today's default (below). The page is told when an install
 // starts and ends, and the share of its bytes sent (`setBusy`, for its Install APK button); each
 // install is a Transfers row of its bytes sent and its end (`transfer`). It wires that button's
 // click to the file input. installing() names the file of the install that runs, which the page's
 // change of CPUs waits for. One saved phone's file (.wasmdroid, wasmdroid-file.ts) dropped
-// or picked alone is no APK: it goes to the page's load (`saveFile`). A drop's other files go into the phone, android-drop.ts.
+// or picked alone is no APK: it goes to the page's load (`saveFile`). A drop's other files go into the phone (`files`).
 // An install that would leave the data disk's changed blocks over what a save holds (`dataBlocks`, DATA_RAW_MAX) goes
 // ahead; the status line `apk room` says so before the install starts (after the free-space check), with both sizes
 // (`ApkRun.saveRoom`), and is removed when the file is refused or the install fails before it ended.
@@ -43,7 +46,7 @@ import type { ExecResult, Subprocess } from "../../js/core/tty.ts";
 import { bundlePlan, damaged, gameNoRoom, kindOf, Refusal, REFUSE_UNKNOWN, type BundlePlan, type FileKind, type GameFile } from "./android-bundle.ts";
 import { DATA_RAW_MAX, dataRawBytes } from "./android-manifest.ts";
 import type { TransferHandle, TransferStart, TransferState } from "./android-transfers.ts";
-import { dragWatch, dropItems, splitDrop } from "./android-drop.ts";
+import { dragTargets, dragWatch, dropItems, routeDrop, splitDrop, type DropAt, type DropTarget, type DropUi } from "./android-drop.ts";
 import { saveRoomLost } from "./wasmdroid-text.ts";
 import { isSaveFile } from "./wasmdroid-file.ts";
 import { NOT_ZIP, ZipDamaged, zipDirectory, zipEntryStream, type ZipEntry } from "./zip-read.ts";
@@ -105,12 +108,15 @@ interface Options {
 	dataBlocks?: (vm: KernelHandle) => number | undefined;
 	/** Android installed `pkg` (it made or replaced it): the Debug panel's app under test. */
 	installed?: (pkg: string) => void;
-	/** Where a file drag is over the page (null: none); the files portal's invitation. */
-	drag?: (over: "portal" | "page" | null) => void;
-	/** Whether a drop's target is the files portal. */
-	onPortal?: (target: EventTarget | null) => boolean;
-	/** The files a drop sends into the phone instead of an install (the folders counted, and refused). Set: drops anywhere on the page route. */
-	files?: (files: File[], folders: number, onPortal: boolean) => void;
+	/** A file drag over the page: the stage's targets for it and the one under the pointer (null: it left or ended). */
+	drag?: (over: DropUi | null) => void;
+	/** What a drag or a drop is over: a stage target, the Files panel's drop area ("files"), or neither. */
+	targetAt?: (target: EventTarget | null) => DropAt;
+	/**
+	 * The files a drop sends into the phone instead of an install (the folders counted, and refused); `onTarget`: dropped
+	 * on a target or the Files panel's drop area. Set: drops anywhere on the page route.
+	 */
+	files?: (files: File[], folders: number, onTarget: boolean) => void;
 	/** The person's APK, dropped or picked, goes to an install now: an AI that drives pauses first. */
 	onTake?: () => void;
 }
@@ -700,40 +706,48 @@ export function apkInstall(o: Options) {
 	}
 
 	// Files only; a drop outside the zone does nothing (and does not open the file in the tab). With `files` set, the
-	// whole page takes a drop (the portal may sit outside the zone) and routes it by file kind.
+	// whole page takes a drop and routes it by its target, else by file kind.
 	const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
 	const inZone = (e: DragEvent) => e.target instanceof Node && o.zone.contains(e.target);
-	const portal = (e: DragEvent) => !!o.onPortal?.(e.target);
-	const where = (e: DragEvent) => (portal(e) ? "portal" : "page");
-	const watch = o.drag && dragWatch(o.drag);
+	const at = (e: DragEvent) => o.targetAt?.(e.target) ?? null;
+	/** The stage target under the pointer, lit while the drag is there; the Files panel's drop area lights none. */
+	const lit = (e: DragEvent): DropTarget | "page" => {
+		const a = at(e);
+		return a === "files" || a === null ? "page" : a;
+	};
+	/** The targets the drag shows, from its items as it entered (they stay one drag's). */
+	let targets = dragTargets({});
+	const watch = o.drag && dragWatch((over) => o.drag!(over && { targets, at: over === "page" ? null : over }));
 	document.addEventListener("dragenter", (e) => {
-		if (hasFiles(e)) watch?.enter(where(e));
+		if (!hasFiles(e)) return;
+		targets = dragTargets(e.dataTransfer!);
+		watch?.enter(lit(e));
 	});
 	document.addEventListener("dragover", (e) => {
 		if (!hasFiles(e)) return;
 		e.preventDefault();
 		const accepts = o.files ? true : inZone(e);
 		e.dataTransfer!.dropEffect = accepts ? "copy" : "none";
-		o.zone.classList.toggle("drop", inZone(e));
-		watch?.over(where(e));
+		watch?.over(lit(e));
 	});
-	document.addEventListener("dragleave", (e) => {
-		watch?.leave();
-		if (!e.relatedTarget || !(e.relatedTarget instanceof Node) || !o.zone.contains(e.relatedTarget)) o.zone.classList.remove("drop");
-	});
+	document.addEventListener("dragleave", () => watch?.leave());
 	document.addEventListener("drop", (e) => {
 		if (!hasFiles(e)) return;
 		e.preventDefault();
-		o.zone.classList.remove("drop");
+		const where = at(e), target = where === "files" ? "download" : where;
 		watch?.dropped();
 		if (!o.files) {
 			if (inZone(e)) take(e.dataTransfer?.files, "drop");
 			return;
 		}
-		const onPortal = portal(e);
-		const { app, other, folders } = splitDrop(dropItems(e.dataTransfer!), onPortal);
+		const items = dropItems(e.dataTransfer!);
+		const files = items.filter((x) => !x.dir).map((x) => x.file), folders = items.length - files.length;
+		// Add to Download: every file goes in. Install the app: the drop's files go to the install path, as a pick's do.
+		// Outside a target, today's default: the app files to the install path (a saved phone's file to its load), the rest in.
+		const route = routeDrop(target, files);
+		const { app, other } = route === "download" ? { app: [], other: files } : target === "install" ? { app: files, other: [] } : splitDrop(items);
 		if (app.length) take(app, "drop");
-		if (other.length || folders) o.files(other, folders, onPortal);
+		if (other.length || folders) o.files(other, folders, target !== null);
 	});
 	o.input.addEventListener("change", () => {
 		take(o.input.files, "button");

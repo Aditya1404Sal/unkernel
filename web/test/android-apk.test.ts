@@ -5,8 +5,10 @@
 // (androidReason), the installs the page refuses before any guest command (apkInstall: one at a time, and none
 // while the page is busy), and what the page's Install APK button is told while one runs (setBusy), against a fake
 // machine and fake page elements, and the hook a drop's or a pick's APK calls first (onTake); and the toasts the page
-// shows for the status lines a run writes (android-view.ts toastFor reads their texts); and a bundle's install session
-// (installSession, apkInstall) against a fake Android that answers as Android 17 measured.
+// shows for the status lines a run writes (android-view.ts toastFor reads their texts); where a drop goes, on the stage's
+// targets (Install the app, Add to Download), on the Files panel's drop area or outside them, and what a drag tells the
+// page (its targets and the one under the pointer); and a bundle's install session (installSession, apkInstall) against a
+// fake Android that answers as Android 17 measured.
 //
 //   node --test web/test/android-apk.test.ts
 import test from "node:test";
@@ -16,8 +18,11 @@ import type { KernelHandle } from "../../js/core/instance.ts";
 import type { ExecResult } from "../../js/core/tty.ts";
 import { androidReason, apkInstall, codePaths, freeBytes, installSession, OBB_ROOT, OBB_STAGE, OBB_USER, plainReason, saveRoomAfter, writeGameData, type ApkRun } from "../src/android-apk.ts";
 import { bundlePlan, damaged, gameNoRoom, REFUSE_AAB, REFUSE_UNKNOWN } from "../src/android-bundle.ts";
+import { dragTargets, dropTargetsOf, type DropUi } from "../src/android-drop.ts";
+import { androidUi, uiDrop } from "../src/android-ui.ts";
+import { filesFlow } from "../src/files-flow.ts";
 import { toastFor } from "../src/android-view.ts";
-import { saveRoomLost } from "../src/wasmdroid-text.ts";
+import { FOLDER_REFUSED, LOAD_NOT_NOW, saveRoomLost } from "../src/wasmdroid-text.ts";
 import { NOT_ZIP, zipDirectory } from "../src/zip-read.ts";
 import { makeZip, zipFile, type FixtureEntry } from "./zip-fixture.ts";
 
@@ -333,17 +338,24 @@ test("onTake: a drop's or a pick's one APK is the person's input before any gues
 	}
 });
 
-/** apkInstall with the files portal's options, a recording document, and `drop(items, onPortal)` for a drop. */
-function portalPage() {
+/** Where a drop or a drag lands in targetPage: a stage target, Files' drop area, or elsewhere on the page. */
+type On = "install" | "download" | "files" | "other";
+/**
+ * apkInstall with the drop targets' options and a recording document: `drop(items, on)` drops there, `ev(types, on)` is a
+ * drag event there with file items of those types (the browser shows no names before the drop). `files` replaces the
+ * recording of what goes into the phone.
+ */
+function targetPage(o: { files?: (files: File[], folders: number, onTarget: boolean) => void } = {}) {
 	const listeners: Record<string, (e: unknown) => void> = {};
 	const g = globalThis as { document?: unknown; Node?: unknown };
 	const was = { document: g.document, Node: g.Node };
 	g.document = { addEventListener: (t: string, f: (e: unknown) => void) => { listeners[t] = f; } };
 	class FakeNode {}
 	g.Node ??= FakeNode;
-	const portalEl = {}, otherEl = {};
-	const sent: Array<{ files: string[]; folders: number; onPortal: boolean }> = [];
-	const drags: Array<string | null> = [];
+	const el: Record<On, object> = { install: {}, download: {}, files: {}, other: {} };
+	const sent: Array<{ files: string[]; folders: number; onTarget: boolean }> = [];
+	const drags: Array<DropUi | null> = [];
+	const loads: string[] = [];
 	const statuses: Array<[string, string]> = [];
 	let change: (() => void) | undefined;
 	const input = { files: null as unknown, value: "", addEventListener: (t: string, f: () => void) => { if (t === "change") change = f; } };
@@ -351,92 +363,190 @@ function portalPage() {
 	const a = android();
 	const apk = apkInstall({
 		zone: zone as unknown as HTMLElement, setBusy: () => {}, input: input as unknown as HTMLInputElement, status: (k, v) => void (v !== null && statuses.push([k, v])), log: () => {},
-		drag: (o) => void drags.push(o), onPortal: (t) => t === portalEl,
-		files: (files, folders, onPortal) => void sent.push({ files: files.map((f) => f.name), folders, onPortal }),
+		saveFile: (f) => void loads.push(f.name), drag: (d) => void drags.push(d),
+		targetAt: (t) => (t === el.install ? "install" : t === el.download ? "download" : t === el.files ? "files" : null),
+		files: o.files ?? ((files, folders, onTarget) => void sent.push({ files: files.map((f) => f.name), folders, onTarget })),
 	});
 	apk.ready(a.vm);
 	const entry = (dir: boolean) => ({ isDirectory: dir });
-	const drop = (specs: Array<string | { dir: string }>, onPortal = false) => listeners.drop!({
+	const drop = (specs: Array<string | { dir: string }>, on: On = "other") => listeners.drop!({
 		dataTransfer: {
 			types: ["Files"], files: [],
 			items: specs.map((s) => typeof s === "string"
 				? { kind: "file", getAsFile: () => apkFile(s), webkitGetAsEntry: () => entry(false) }
 				: { kind: "file", getAsFile: () => apkFile(s.dir), webkitGetAsEntry: () => entry(true) }),
 		},
-		target: onPortal ? portalEl : otherEl, preventDefault: () => {},
+		target: el[on], preventDefault: () => {},
+	});
+	const ev = (types: string[], on: On) => ({
+		dataTransfer: { types: ["Files"], dropEffect: "", files: [], items: types.map((type) => ({ kind: "file", type, getAsFile: () => null })) },
+		target: el[on], relatedTarget: null, preventDefault: () => {},
 	});
 	const pick = (f: File) => {
 		input.files = [f];
 		change!();
 	};
-	return { apk, a, portalEl, sent, drags, statuses, drop, pick, listeners, restore: () => { g.document = was.document; g.Node = was.Node; } };
+	return { apk, a, sent, drags, loads, statuses, drop, ev, pick, listeners, restore: () => { g.document = was.document; g.Node = was.Node; } };
 }
+const BOTH = ["install", "download"], DOWNLOAD_ONLY = ["download"];
 
-test("apkInstall with files: a photo on the phone goes in, with no install run and no REFUSE_UNKNOWN", async () => {
-	const p = portalPage();
+test("apkInstall with files: a photo outside a target goes in, with no install run and no REFUSE_UNKNOWN", async () => {
+	const p = targetPage();
 	try {
 		p.drop(["photo.jpg"]);
 		await new Promise((r) => setTimeout(r, 10));
-		assert.deepEqual(p.sent, [{ files: ["photo.jpg"], folders: 0, onPortal: false }]);
+		assert.deepEqual(p.sent, [{ files: ["photo.jpg"], folders: 0, onTarget: false }]);
 		assert.equal(p.apk.runs.length, 0);
 		assert.deepEqual(p.a.calls, []);
 		assert.deepEqual(p.statuses, []);
 	} finally { p.restore(); }
 });
 
-test("apkInstall with files: an APK and a photo: the APK installs and the photo goes in", async () => {
-	const p = portalPage();
+test("apkInstall with files: an APK and a photo outside a target: the APK installs and the photo goes in", async () => {
+	const p = targetPage();
 	try {
 		p.drop(["Etar.apk", "photo.jpg"]);
 		await waitFor(() => p.apk.runs.length === 1, "the install run");
 		assert.equal(p.apk.runs[0]!.file, "Etar.apk");
-		assert.deepEqual(p.sent, [{ files: ["photo.jpg"], folders: 0, onPortal: false }]);
+		assert.deepEqual(p.sent, [{ files: ["photo.jpg"], folders: 0, onTarget: false }]);
 	} finally { p.restore(); }
 });
 
-test("apkInstall with files: two APKs and a photo: today's 'one APK at a time' refusal, and the photo goes in", async () => {
-	const p = portalPage();
+test("apkInstall with files: two APKs and a photo outside a target: today's 'one APK at a time' refusal, and the photo goes in", async () => {
+	const p = targetPage();
 	try {
 		p.drop(["a.apk", "b.apk", "photo.jpg"]);
 		await new Promise((r) => setTimeout(r, 10));
 		assert.match(p.statuses.find(([k]) => k === "apk refused")![1], /^2 files: drop or pick one APK at a time/);
 		assert.equal(p.apk.runs.length, 0);
-		assert.deepEqual(p.sent, [{ files: ["photo.jpg"], folders: 0, onPortal: false }]);
+		assert.deepEqual(p.sent, [{ files: ["photo.jpg"], folders: 0, onTarget: false }]);
 	} finally { p.restore(); }
 });
 
-test("apkInstall with files: an APK dropped on the portal goes in, not to an install; a folder with a photo: the photo goes in, folders 1", async () => {
-	const p = portalPage();
+test('drop: an .apk on "Add to Download" goes to Download, on "Install the app" installs, outside a target installs', async () => {
+	const p = targetPage();
 	try {
-		p.drop(["Etar.apk"], true);
-		p.drop([{ dir: "Holiday" }, "photo.jpg"]);
-		p.drop([{ dir: "Holiday" }]);
+		p.drop(["Etar.apk"], "download");
 		await new Promise((r) => setTimeout(r, 10));
-		assert.equal(p.apk.runs.length, 0, "no install ran");
-		assert.deepEqual(p.sent, [
-			{ files: ["Etar.apk"], folders: 0, onPortal: true },
-			{ files: ["photo.jpg"], folders: 1, onPortal: false },
-			{ files: [], folders: 1, onPortal: false },
-		]);
+		assert.deepEqual(p.sent, [{ files: ["Etar.apk"], folders: 0, onTarget: true }], "into the phone's Download folder");
+		assert.equal(p.apk.runs.length, 0, "no install");
+		p.drop(["Etar.apk"], "install");
+		await ended(p);
+		p.drop(["Notes.apk"]);
+		await ended(p, 2);
+		assert.deepEqual(p.apk.runs.map((r) => [r.file, r.via]), [["Etar.apk", "drop"], ["Notes.apk", "drop"]], "both went to the install path");
+		assert.equal(p.apk.runs[0]!.result, "opened");
+		assert.equal(p.sent.length, 1, "neither went to Download");
+		// A photo on Install the app is refused there with today's words, as Install APK refuses a picked one.
+		p.drop(["photo.jpg"], "install");
+		await ended(p, 3);
+		assert.equal(p.apk.runs[2]!.message, `photo.jpg: refused, ${REFUSE_UNKNOWN} See "Will my app work?"`);
+		assert.equal(p.sent.length, 1);
+	} finally { p.restore(); }
+});
+
+test("drop: a .wasmdroid file loads the phone before Start and is refused while one runs", async () => {
+	const p = targetPage();
+	const was = androidUi.get();
+	try {
+		// Before Start the stage shows no target, so the drop is outside one: the page's load.
+		androidUi.set({ runningSince: null, ended: false, saving: false, drop: null });
+		uiDrop({ targets: dragTargets({ items: [{ kind: "file", type: "" }] }), at: null });
+		assert.equal(androidUi.get().drop, null);
+		p.drop(["Phone.wasmdroid"]);
+		// While a phone runs, its drag shows both targets (its name is hidden until the drop): Install the app loads it too.
+		androidUi.set({ runningSince: 1 });
+		uiDrop({ targets: dragTargets({ items: [{ kind: "file", type: "" }] }), at: null });
+		assert.deepEqual(androidUi.get().drop, { targets: BOTH, at: null });
+		p.drop(["Phone.wasmdroid"], "install");
+		p.drop(["Phone.wasmdroid"]);
+		await new Promise((r) => setTimeout(r, 10));
+		assert.deepEqual(p.loads, ["Phone.wasmdroid", "Phone.wasmdroid", "Phone.wasmdroid"]);
+		assert.equal(p.apk.runs.length, 0, "no install run for a saved phone's file");
+		assert.deepEqual(p.a.calls, [], "nothing reached Android");
+		// Add to Download keeps it as a file in the phone.
+		p.drop(["Phone.wasmdroid"], "download");
+		assert.deepEqual(p.sent, [{ files: ["Phone.wasmdroid"], folders: 0, onTarget: true }]);
+		// The page's load is android.ts's loadSaveFile, which refuses with today's words once a phone runs.
+		const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+		assert.match(src, /\n\tsaveFile: \(f\) => void loadSaveFile\(f\),\n/);
+		const at = src.indexOf("async function loadSaveFile("), load = src.slice(at, src.indexOf("\n}\n", at));
+		assert.match(load, /\n\tif \(androidUi\.get\(\)\.phase !== "landing"\) return say\(`refused: \$\{LOAD_NOT_NOW\}`\);\n/);
+		assert.equal(LOAD_NOT_NOW, "a saved phone loads from a file before Start: reload the page, then load it");
+	} finally {
+		androidUi.set({ runningSince: was.runningSince, ended: was.ended, saving: was.saving, drop: null });
+		p.restore();
+	}
+});
+
+test("drop: a folder is refused with today's words", async () => {
+	const lines: Array<[string, string | null]> = [];
+	const flow = filesFlow({ status: (k, v) => void lines.push([k, v]), log: () => {}, toast: () => {}, busy: () => undefined, dataBlocks: () => undefined, download: () => {}, reduced: () => true });
+	const p = targetPage({ files: (fs, folders, onTarget) => flow.take(fs, folders, onTarget ? "target" : "drop") });
+	try {
+		for (const on of ["install", "download", "files", "other"] as const) p.drop([{ dir: "Holiday" }], on);
+		await new Promise((r) => setTimeout(r, 10));
+		assert.deepEqual(lines, Array.from({ length: 4 }, () => ["files", `refused: ${FOLDER_REFUSED}`]));
+		assert.equal(FOLDER_REFUSED, "Folders cannot go in yet. Send the files inside it.");
+		assert.deepEqual(flow.runs.map((r) => [r.result, r.via]), [["refused", "target"], ["refused", "target"], ["refused", "target"], ["refused", "drop"]]);
+		assert.equal(p.apk.runs.length, 0);
+		assert.deepEqual(p.a.calls, []);
+	} finally { p.restore(); }
+});
+
+test("drop: two apps show only Add to Download", () => {
+	const p = targetPage();
+	try {
+		// While dragged the names are hidden: two file items show Add to Download alone.
+		p.listeners.dragenter!(p.ev(["application/vnd.android.package-archive", ""], "other"));
+		p.listeners.dragover!(p.ev(["application/vnd.android.package-archive", ""], "download"));
+		assert.deepEqual(p.drags, [{ targets: DOWNLOAD_ONLY, at: null }, { targets: DOWNLOAD_ONLY, at: "download" }]);
+		p.drop(["a.apk", "b.apk"], "download");
+		assert.equal(p.drags.at(-1), null, "the drop ends the drag");
+		assert.deepEqual(p.sent, [{ files: ["a.apk", "b.apk"], folders: 0, onTarget: true }]);
+		// At the drop, the names say the same.
+		assert.deepEqual(dropTargetsOf(["a.apk", "b.apk"]), DOWNLOAD_ONLY);
+		// One app shows both.
+		p.listeners.dragenter!(p.ev(["application/vnd.android.package-archive"], "other"));
+		assert.deepEqual(p.drags.at(-1), { targets: BOTH, at: null });
+		assert.deepEqual(dropTargetsOf(["a.apk"]), BOTH);
+	} finally { p.restore(); }
+});
+
+test("drag: over Files' drop area no stage target lights, and a drop there goes to Download, app files too", async () => {
+	const p = targetPage();
+	try {
+		p.listeners.dragenter!(p.ev([""], "other"));
+		p.listeners.dragover!(p.ev([""], "files"));
+		p.listeners.dragover!(p.ev([""], "install"));
+		p.listeners.dragover!(p.ev([""], "files"));
+		assert.deepEqual(p.drags, [{ targets: BOTH, at: null }, { targets: BOTH, at: "install" }, { targets: BOTH, at: null }]);
+		p.drop(["Etar.apk", "photo.jpg"], "files");
+		await new Promise((r) => setTimeout(r, 10));
+		assert.deepEqual(p.sent, [{ files: ["Etar.apk", "photo.jpg"], folders: 0, onTarget: true }]);
+		assert.equal(p.apk.runs.length, 0);
+		// android.ts tells Files' drop area apart from the stage's targets (DropTargets.tsx's data-drop).
+		const src = readFileSync(new URL("../src/android.ts", import.meta.url), "utf8");
+		assert.match(src, /\n\ttargetAt: \(t\) => \{\n\t\tif \(!\(t instanceof Element\)\) return null;\n\t\tif \(t\.closest\("#files-drop"\)\) return "files";\n\t\tconst v = t\.closest\("\[data-drop\]"\)\?\.getAttribute\("data-drop"\);\n\t\treturn v === "install" \|\| v === "download" \? v : null;\n\t\},\n/);
+		assert.ok(!src.includes("#files-portal"), "the portal takes no drop");
 	} finally { p.restore(); }
 });
 
 test("apkInstall with files: the drag callbacks follow enter, over and drop; a drop closes at once", () => {
-	const p = portalPage();
+	const p = targetPage();
 	try {
-		const ev = (target: unknown) => ({ dataTransfer: { types: ["Files"], dropEffect: "" }, target, relatedTarget: null, preventDefault: () => {} });
-		p.listeners.dragenter!(ev({}));
-		p.listeners.dragover!(ev(p.portalEl));
-		p.listeners.dragleave!(ev({}));
-		assert.deepEqual(p.drags, ["page", "portal", null]);
-		p.listeners.dragenter!(ev({}));
+		p.listeners.dragenter!(p.ev([""], "other"));
+		p.listeners.dragover!(p.ev([""], "download"));
+		p.listeners.dragleave!(p.ev([""], "other"));
+		assert.deepEqual(p.drags, [{ targets: BOTH, at: null }, { targets: BOTH, at: "download" }, null]);
+		p.listeners.dragenter!(p.ev(["image/jpeg"], "other"));
 		p.drop(["photo.jpg"]);
-		assert.deepEqual(p.drags, ["page", "portal", null, "page", null]);
+		assert.deepEqual(p.drags.slice(3), [{ targets: DOWNLOAD_ONLY, at: null }, null]);
 	} finally { p.restore(); }
 });
 
 test("apkInstall: a photo picked with Install APK is still refused with REFUSE_UNKNOWN, with files set", async () => {
-	const p = portalPage();
+	const p = targetPage();
 	try {
 		p.pick(new File([new Uint8Array(4096)], "photo.jpg"));
 		await waitFor(() => p.apk.runs.length === 1 && p.apk.runs[0]!.result !== "running", "the refusal");

@@ -373,9 +373,9 @@ test("files: Add files opens the picker at once", async () => {
 	assert.match(panel, /<button type="button" className="b-files-choose"[^>]*onClick=\{chooseFiles\}>\{FILES_DROP\[2\]\}<\/button>/);
 	assert.match(component("SidePanel.tsx"), /<Panel id="files-panel" back="row-files" p="files" name=\{RAIL_NAMES\.files\} tools=\{<FilesTools \/>\}><FilesPanel \/><\/Panel>/);
 	assert.deepEqual(FILES_DROP, ["Drop files here", "They go to Download · or ", "choose files"]);
-	// No press opens the idle portal any more (a file drag still does).
+	// There is no idle portal: nothing opens one, a press or a drag.
 	for (const f of componentFiles) assert.ok(!component(f).includes("openPortal("), f);
-	assert.ok(!readFileSync(`${web}src/android.ts`, "utf8").includes('openPortal("tile"'));
+	assert.ok(!/openPortal|closePortal/.test(readFileSync(`${web}src/android.ts`, "utf8")));
 });
 
 test("files: the panel's controls follow filesOff as today", async () => {
@@ -403,10 +403,10 @@ test("files: the panel's controls follow filesOff as today", async () => {
 	assert.match(rail, /filesIsOff = useAndroidUi\(filesOff\)/);
 	// Opening Files reads the folders and the open folder, as Refresh does.
 	assert.match(rail, /if \(!open\) filesApi\(\)\?\.refresh\(\);/);
-	// A pick goes through filesPicked; Esc on the open portal gives the focus to the rail's Files.
+	// A pick goes through filesPicked; the portal opens no picker (it shows only while files move).
 	assert.match(panel, /<input id="filesinput" type="file" multiple hidden onChange=\{picked\} \/>/);
 	assert.match(panel, /filesPicked\(files\)/);
-	assert.match(portal, /closePortal\(\);\n\s*if \(focused\) document\.getElementById\("row-files"\)\?\.focus\(\);/);
+	assert.ok(!portal.includes("filesinput"));
 });
 
 test("files: a folder opens in place, one at a time: opening one reads its files, the open one closes", async () => {
@@ -502,8 +502,19 @@ test("the rail's Files, the picker, the Files panel, Add files and the drop area
 	assert.ok(!literalIds.includes("files-save-all"), "Get as .zip is each folder's");
 	assert.equal(hostWhy("Panel", "SidePanel.tsx"), null);
 	assert.match(component("SidePanel.tsx"), /<div className="b-panel-head">\n\t+<h2>\{name\}<\/h2>\n\t+\{tools\}\n\t+<button type="button" className=\{`b-btn small b-panel-close/);
-	// A drop on the area goes to Download, as one on the portal (an app too: the area says so).
-	assert.match(readFileSync(`${web}src/android.ts`, "utf8"), /onPortal: \(t\) => t instanceof Element && !!t\.closest\("#files-portal, #files-drop"\),/);
+	// A drop on the area goes to Download, as one on Add to Download (an app too: the area says so), and lights no stage target.
+	assert.match(readFileSync(`${web}src/android.ts`, "utf8"), /\n\t\tif \(t\.closest\("#files-drop"\)\) return "files";\n/);
+});
+
+test("drop targets: DropTargets on the stage names them by data-drop, with no id and no React handler; drops are the document's", () => {
+	const targets = component("DropTargets.tsx");
+	assert.ok(!/\bid=/.test(targets), "no id: android.ts finds a target with closest()");
+	assert.ok(!/\bon[A-Z]\w*=\{/.test(targets), "no React handler: android-apk.ts handles every drag and drop on the document");
+	assert.match(targets, /data-drop=\{t\}/);
+	assert.match(component("Stage.tsx"), /\n\t\t\t<DropTargets \/>\n/);
+	const src = readFileSync(`${web}src/android.ts`, "utf8");
+	assert.match(src, /t\.closest\("\[data-drop\]"\)\?\.getAttribute\("data-drop"\)/);
+	assert.ok(!src.includes("#files-portal"), "the portal takes no drop");
 });
 
 test("the rail's Debug, the side panel and the Debug panel are each rendered once; the side panel sits between the rail and the stage", () => {
@@ -1335,10 +1346,9 @@ test("focus: each Close and each sheet gives the focus back to the rail icon or 
 	assert.match(side, /if \(!escCloses\(e\)\) return;\n\t\te\.preventDefault\(\);\n\t\tclosePanel\(back\);/);
 	// No part of a panel focuses a control of the old frame.
 	for (const f of componentFiles) for (const id of ["phone-name", "choose-phone", "saved-phones", "android-column"]) assert.ok(!component(f).includes(`getElementById("${id}")`), `${f}: ${id}`);
-	// The terminal's Close (panel and sheet) gives it to its tab; the portal's Esc to the rail's Files.
+	// The terminal's Close (panel and sheet) gives it to its tab.
 	for (const f of ["TermPanel.tsx", "TermSheet.tsx"]) assert.match(component(f), /flushSync\(hideTerm\);\n\t+document\.getElementById\("row-term"\)\?\.focus\(\);/, f);
 	assert.match(component("BottomPanel.tsx"), /<Tab id="row-term" t="terminal" controls="pane-terminal"/);
-	assert.match(component("FilesPortal.tsx"), /if \(focused\) document\.getElementById\("row-files"\)\?\.focus\(\);/);
 	// The sheets: back to the control that opened them, else the rail's Settings.
 	const hook = readFileSync(`${web}src/components/android/sheet-focus.ts`, "utf8");
 	assert.match(hook, /export function useFocusBack\(open: boolean, fallback = "settings"\): void \{/);

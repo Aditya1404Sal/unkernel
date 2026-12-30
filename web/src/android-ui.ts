@@ -15,8 +15,9 @@
 // (stageContinues); their buttons (#continue-saved, #start-new, #delete-saved, #continue-old, #start-latest,
 // #delete-gone) are wired by android.ts too, and so are the downloads of a saved phone (#row-download, #saved-download,
 // #room-download, #download-first) and Load from file (#load-file, canLoad, loading, loadNote, loadRelease).
-// The files portal's state (portal, hud, files*) is files-flow.ts's to set during a transfer; the portal's idle open and
-// close are the page's (openPortal, closePortal), and its controls call files-flow.ts through filesApi().
+// The files portal's state (portal, hud, files*) is files-flow.ts's to set during a transfer (the portal shows only while
+// files move), and its controls call files-flow.ts through filesApi(). A file drag's targets over the stage (drop) are
+// android-apk.ts's to set, through uiDrop.
 // The root terminal's state (term) is its session's (android-term.ts termSession, through uiTerm); the components reach
 // the session through termApi, and setLayout tells it of a change of layout.
 // The visit's Android version and the versions the page serves (android, versions) are android.ts's to set (uiAndroid);
@@ -44,6 +45,7 @@ import type { DrawerGroup } from "./phones-drawer.ts";
 import type { PhoneKey } from "./saved-phones.ts";
 import type { NetApi } from "./android-net.ts";
 import type { DeviceApi } from "./android-device.ts";
+import type { DropUi } from "./android-drop.ts";
 import type { FolderCount, SharedFile } from "./android-files.ts";
 import { COLUMN_W, chooseBench, type Size } from "./android-layout.ts";
 import type { PrefetchOutcome } from "./android-prefetch-version.ts";
@@ -117,14 +119,12 @@ export type ShareUi = { stage: "saving" } | SendState | { stage: "sent"; bytes: 
 export type ReceiveUi = GetState | { stage: "ended"; text: string };
 
 /**
- * The files portal: closed; open and idle (by the Add files tile, or by a file drag over the page; `over`: the drag is
- * on the portal); files going in (the move's step, and the card of the i-th file of n: its name, size and the bytes
- * sent of it; `ring`: the progress ring shows) or a Save going out (its step and the name it is saved under). A
- * transfer runs exactly while the portal is `in` or `out` (files-flow.ts transferring()).
+ * The files portal, shown only while files move: closed; files going in (the move's step, and the card of the i-th file
+ * of n: its name, size and the bytes sent of it; `ring`: the progress ring shows) or a Save going out (its step and the
+ * name it is saved under). A transfer runs exactly while the portal is `in` or `out` (files-flow.ts transferring()).
  */
 export type PortalUi =
 	| { kind: "closed" }
-	| { kind: "open"; by: "tile" | "drag"; over: boolean }
 	| { kind: "in"; step: "suck" | "send" | "beam" | "close"; name: string; size: number; i: number; n: number; got: number; ring: boolean }
 	| { kind: "out"; step: "read" | "fly" | "close"; name: string };
 /** The message after a transfer: hudText's words, on the phone's screen or over the stage, its step, and an id for each new one. */
@@ -145,7 +145,7 @@ export type FoldersUi = { state: "reading" } | { state: "ok"; folders: readonly 
 /** What the files portal's controls call (files-flow.ts filesFlow; android.ts sets it with setFilesApi). */
 export interface FilesApi {
 	/** Files into the phone's Download folder (`folders`: folders dropped with them, refused). */
-	take(files: readonly File[], folders: number, via: "drop" | "portal" | "pick"): void;
+	take(files: readonly File[], folders: number, via: "drop" | "target" | "pick"): void;
 	/** Ends the files going in; the ones landed stay. */
 	cancel(): void;
 	/** Opens a folder in the tree and reads its files into filesList. */
@@ -393,6 +393,8 @@ export interface AndroidUi {
 	/** The files portal (PortalUi) and the message after a transfer (HudUi), else null. */
 	portal: PortalUi;
 	hud: HudUi | null;
+	/** A file drag over the page: the stage's targets and the one under the pointer (uiDrop), else null. */
+	drop: DropUi | null;
 	/** The tree's open folder (null: none) and its list (null: not read yet); filesShown says whether the panel is open. */
 	filesTab: FilesTab | null;
 	/** DCIM is open in the tree, showing Camera under it. */
@@ -464,7 +466,7 @@ export const androidUi = createStore<AndroidUi>({
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, downloads: {}, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
-	portal: { kind: "closed" }, hud: null, filesTab: "Download", filesDcimOpen: false, filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null, transfers: [],
+	portal: { kind: "closed" }, hud: null, drop: null, filesTab: "Download", filesDcimOpen: false, filesList: null, filesFolders: null, filesTile: null, filesSaving: null, filesZip: null, transfers: [],
 	android: DEFAULT_ANDROID, kind: "full", versions: [DEFAULT_ANDROID], freshNote: null, sizes: resChoices(DEFAULT_ANDROID, 4), otherSaves: [], androidAsk: null, switchProgress: null,
 	debug: { phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, numbered: false, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
 	phones: { groups: [], toast: null }, openAsk: null, newPick: false,
@@ -522,9 +524,8 @@ export const setPhase = (phase: AndroidUi["phase"]) => androidUi.set({ phase });
 let measured = false;
 /**
  * chooseBench's pick, set on a change. The load opens Phones on a wide page (nothing in the phone layout). A crossing
- * keeps the open panel (More turns into Settings on a wide page) and an open terminal, closes an idle portal as the page
- * stacks, then tells the terminal's session (layoutChanged), which ends a shell of the other layout's shape: the new
- * layout's view shows that end and New shell.
+ * keeps the open panel (More turns into Settings on a wide page) and an open terminal, then tells the terminal's session
+ * (layoutChanged), which ends a shell of the other layout's shape: the new layout's view shows that end and New shell.
  */
 export function setLayout(win: Size, screen: Size) {
 	const now = androidUi.get(), b = now.bench;
@@ -535,11 +536,7 @@ export function setLayout(win: Size, screen: Size) {
 	if (!crossed && b.side === side && !(load && layout === "wide")) return;
 	let panel = crossed && layout === "wide" && b.panel === "more" ? "settings" : b.panel;
 	if (load && layout === "wide") panel ??= "phones";
-	const idle = crossed && layout === "stack" && now.portal.kind === "open";
-	androidUi.set({
-		layout, column: layout === "wide" ? COLUMN_W : 0, bench: { ...b, panel, side },
-		...(idle ? { portal: CLOSED } : {}),
-	});
+	androidUi.set({ layout, column: layout === "wide" ? COLUMN_W : 0, bench: { ...b, panel, side } });
 	if (crossed) termApi()?.layoutChanged(layout);
 }
 export const setNet = (net: AndroidUi["net"]) => androidUi.set({ net });
@@ -892,7 +889,6 @@ export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welc
 export const uiOldSave = (oldSave: AndroidUi["oldSave"]) => androidUi.set({ oldSave });
 export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "loadNote" | "loadRelease">>) => androidUi.set(load);
 
-const CLOSED: PortalUi = { kind: "closed" };
 export const uiPortal = (portal: PortalUi) => androidUi.set({ portal });
 export const uiHud = (hud: HudUi | null) => androidUi.set({ hud });
 /** The Files fields; `filesOpen` opens the Files panel (uiPanel: one at a time) or closes it. */
@@ -900,22 +896,14 @@ export function uiFiles({ filesOpen, ...f }: Partial<Pick<AndroidUi, "filesTab" 
 	androidUi.set((s) => ({ ...f, ...(filesOpen === undefined ? {} : filesOpen ? panelPatch(s, "files") : panelClosed(s, "files")) }));
 }
 /**
- * Opens the idle portal: by the tile, or by a file drag (`over`: the drag is on the portal). One a drag opened becomes
- * the tile's when the tile opens it too. A transfer's portal is left as it is.
+ * A file drag over the page (android-apk.ts's drag; null: it left or ended): the stage shows its targets while a phone
+ * runs, its session goes on and no save runs (a drop would be refused then; outside a target it gets today's default).
  */
-export function openPortal(by: "tile" | "drag", over = false) {
-	const p = androidUi.get().portal;
-	if (p.kind === "closed") return uiPortal({ kind: "open", by, over });
-	if (p.kind !== "open") return;
-	const next = by === "tile" ? "tile" : p.by;
-	if (next !== p.by || over !== p.over) uiPortal({ kind: "open", by: next, over });
-}
-/** Closes the idle portal; with "drag" (the drag left the page) only one a drag opened, else it is no longer under the drag. Never a transfer's. */
-export function closePortal(by?: "tile" | "drag") {
-	const p = androidUi.get().portal;
-	if (p.kind !== "open") return;
-	if (by !== "drag" || p.by === "drag") return uiPortal(CLOSED);
-	if (p.over) uiPortal({ ...p, over: false });
+export function uiDrop(drop: DropUi | null) {
+	const s = androidUi.get();
+	const next = drop && s.runningSince !== null && !s.ended && !s.saving ? drop : null;
+	const same = next === s.drop || (!!next && !!s.drop && next.at === s.drop.at && next.targets.join() === s.drop.targets.join());
+	if (!same) androidUi.set({ drop: next });
 }
 let files: FilesApi | null = null;
 export const setFilesApi = (api: FilesApi) => {
@@ -925,7 +913,7 @@ export const setFilesApi = (api: FilesApi) => {
 export const filesApi = () => files;
 /** Files' controls (the rail's Files, the tree, Get and Get as .zip, Add files, Refresh) are off: no phone runs, the session ended, or a save runs. */
 export const filesOff = (s: AndroidUi) => s.runningSince === null || s.ended || s.saving;
-/** Files chosen with the portal's picker go in; a stacked page's Files sheet closes (the wide page's panel stays). */
+/** Files chosen with Add files' picker go in; a stacked page's Files sheet closes (the wide page's panel stays). */
 export function filesPicked(chosen: readonly File[]) {
 	if (androidUi.get().layout === "stack") uiFiles({ filesOpen: false });
 	if (chosen.length) files?.take(chosen, 0, "pick");

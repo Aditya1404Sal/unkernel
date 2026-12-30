@@ -338,6 +338,27 @@
 #android .b-stage .android-legal p { margin: 0 0 2px; text-wrap: balance; }
 #android .b-stage .android-legal nav { justify-content: center; }
 #android[data-layout="stack"] .b-stage .android-legal { height: auto; padding-bottom: 8px; }
+/* The drop targets (DropTargets.tsx) over the stage while a file drag is over the page: one or two side by side, dashed
+   in a neutral line; the one under the pointer solid, filled as a primary control. They hold still. Over the phone and
+   its parts, under the side panel that lies over the stage and under the notices. */
+#android .b-drops {
+	position: absolute; z-index: 15; inset: 14px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; padding: 14px;
+	border-radius: 16px; background: color-mix(in srgb, var(--stage) 86%, transparent);
+}
+#android .b-drop {
+	display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 12px;
+	border: 2px dashed var(--faint); border-radius: 14px; background: color-mix(in srgb, var(--paper) 70%, transparent); color: var(--muted); text-align: center;
+}
+#android .b-drop b { font-size: 15px; font-weight: 600; color: var(--ink); }
+#android .b-drop[data-at] {
+	border-style: solid; border-color: #000; background: #18181b; color: #fff;
+	box-shadow: inset 0 1px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.35), 0 2px 5px rgba(23,33,58,.22);
+}
+#android .b-drop[data-at] b { color: inherit; }
+:root[data-theme="dark"] #android .b-drop[data-at] {
+	border-color: #fff; background: linear-gradient(#fafafa,#e5e5e5); color: #0a0a0a;
+	box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.6);
+}
 
 /* The start block, over the outline: the version line at its top, the headline and the lead for a first visit, Start
    with its states at its foot; a sentence where the phone cannot run. */

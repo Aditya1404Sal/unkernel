@@ -5,25 +5,30 @@
 // clock is Date.now here), and the page store's portal, HUD and Add files label recorded by a subscriber. They cover
 // the in flow (the room check, the save-limit line, the move's steps and times, cancel, failure, refusals, reduced
 // motion), the out flow (Get, Get as .zip, its Cancel), each transfer's row in the Transfers tab, the tree's reads
-// (refresh, list) and the HUD's tap.
+// (refresh, list), the HUD's tap and the HUD drawn (FilesHud.tsx, with React's server renderer); and that the portal
+// has no idle state: it shows only while files move.
 //
 //   node --test web/test/files-flow.test.ts
 import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { KernelHandle } from "../../js/core/instance.ts";
 import { saveRoomAfter } from "../src/android-apk.ts";
 import { Cancelled, FILES_MARGIN, LIST_MAX, TooBigToRead, type FolderCount, type SendOptions, type SharedFile, type SharedList } from "../src/android-files.ts";
 import { DATA_RAW_MAX } from "../src/android-manifest.ts";
 import { transferLine } from "../src/android-transfers.ts";
-import { androidUi, uiFiles, uiHud, uiPortal, type HudUi, type PortalUi, type Toast } from "../src/android-ui.ts";
+import * as ui from "../src/android-ui.ts";
+import { androidUi, uiDrop, uiFiles, uiHud, uiPortal, type HudUi, type PortalUi, type Toast } from "../src/android-ui.ts";
 import { MOVE, SAVE_MAX, filesFlow, shortReason, type FilesGuest, type FilesOptions } from "../src/files-flow.ts";
 import {
-	FILES_EMPTY, FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_TABS, FOLDER_REFUSED, filesFailed, filesIdle, filesNoRoom, filesNotListed, filesUnread,
+	FILES_EMPTY, FILES_INDEXING, FILES_KEEP, FILES_NOT_READY, FILES_RUN, FILES_SHORT, FILES_TABS, FOLDER_REFUSED, HUD_TAP, filesFailed, filesIdle, filesNoRoom, filesNotListed, filesUnread,
 	saveFailed, saveRoomLost, tooBigText, zipCut, type FilesTab,
 } from "../src/wasmdroid-text.ts";
 import { zipDirectory, zipEntryStream } from "../src/zip-read.ts";
 import { ZIP_MAX_ENTRIES } from "../src/zip-write.ts";
+import { loadTsx } from "./load-tsx.ts";
 
 const VM = {} as KernelHandle;
 const MiB = 1048576;
@@ -301,7 +306,7 @@ test("in: the HUD opens at most 1500 ms after the last byte, also when the last 
 test("in: too little room refuses every file before any byte: no sendFile, the HUD FAILED 'NOT ENOUGH ROOM IN THE PHONE', refused: filesNoRoom(room, total)", async (t) => {
 	const h = harness(t);
 	h.g.free = FILES_MARGIN + MiB;
-	h.f.take([file("a.bin", MiB), file("b.bin", MiB)], 0, "portal");
+	h.f.take([file("a.bin", MiB), file("b.bin", MiB)], 0, "target");
 	assert.equal(androidUi.get().portal.kind, "in", "the portal moves at once");
 	await flush();
 	assert.deepEqual(h.g.sends, []);
@@ -484,7 +489,7 @@ test("in: a second take while one runs, a take while busy() or before ready: ref
 	await flush();
 	assert.equal(h.g.sends.length, 1);
 	const frees = h.g.frees;
-	h.f.take([file("b.txt", 1)], 0, "portal");
+	h.f.take([file("b.txt", 1)], 0, "target");
 	assert.equal(h.status.files, `refused: ${FILES_RUN}`);
 	await flush();
 	assert.deepEqual([h.g.sends.length, h.g.frees], [1, frees], "no guest call for the second");
@@ -646,6 +651,73 @@ test("in: reduced motion: no suck and no beam steps; the HUD at the last byte pl
 	assert.equal(run.hudAt! - run.lastByte!, MOVE.fadeMs);
 	assert.deepEqual(pick(androidUi.get().hud), { title: "◇ TRANSFER COMPLETE ◇", line: "2 FILES → DOWNLOADS", tap: true, tone: "ok", where: "phone" });
 	assert.deepEqual(androidUi.get().portal, CLOSED, "the portal faded out in fadeMs");
+});
+
+test("portal: there is no idle state; it shows only while files move", async (t) => {
+	const h = harness(t);
+	const was = androidUi.get();
+	t.after(() => androidUi.set({ runningSince: was.runningSince, ended: was.ended, saving: was.saving, drop: null }));
+	// A file drag over the page shows the stage's targets, never the portal.
+	androidUi.set({ runningSince: 1, ended: false, saving: false });
+	uiDrop({ targets: ["install", "download"], at: "download" });
+	uiDrop(null);
+	assert.equal(h.portals.length, 0, "no portal for a drag");
+	// Files in: the portal from the take until its close, then closed.
+	h.f.take([file("notes.txt", 10)], 0, "target");
+	assert.equal(androidUi.get().portal.kind, "in");
+	await flush();
+	await sendAll(h.g.sends[0]!);
+	h.tick(MOVE.suckMs + MOVE.beamMs + MOVE.closeMs);
+	assert.deepEqual(androidUi.get().portal, CLOSED);
+	// A Save out: the same.
+	const photo: SharedFile = { path: "/storage/emulated/0/Pictures/photo.jpg", rel: "photo.jpg", size: 10, mtime: 1 };
+	h.g.blobs.set(photo.path, new Blob([new Uint8Array(10)]));
+	h.f.save(photo);
+	assert.equal(androidUi.get().portal.kind, "out");
+	await flush();
+	h.tick(MOVE.flyMs + MOVE.closeMs);
+	assert.deepEqual(androidUi.get().portal, CLOSED);
+	assert.deepEqual([...new Set(h.portals.map((p) => p.kind))], ["in", "closed", "out"]);
+	// The store and the portal know no other state: nothing opens or closes an idle one.
+	const mod = ui as Record<string, unknown>;
+	assert.deepEqual([mod.openPortal, mod.closePortal], [undefined, undefined]);
+	const store = readFileSync(new URL("../src/android-ui.ts", import.meta.url), "utf8");
+	const union = store.slice(store.indexOf("export type PortalUi ="), store.indexOf(";\n", store.indexOf("export type PortalUi =")));
+	assert.deepEqual([...union.matchAll(/\{ kind: "(\w+)"/g)].map((m) => m[1]), ["closed", "in", "out"]);
+	const portal = readFileSync(new URL("../src/components/android/FilesPortal.tsx", import.meta.url), "utf8");
+	assert.ok(!/"open"|PORTAL_IDLE|PORTAL_CHOOSE|filesinput|data-over/.test(portal));
+});
+
+test("hud: TAP TO OPEN after files went in; the stage message after a Save", async (t) => {
+	const h = harness(t);
+	const { FilesHud } = await loadTsx(new URL("../src/components/android/FilesHud.tsx", import.meta.url));
+	const draw = (where: HudUi["where"]) => renderToStaticMarkup(createElement(FilesHud as (p: { where: HudUi["where"] }) => null, { where }));
+	h.f.take([file("notes.txt", 10)], 0, "target");
+	await flush();
+	await sendAll(h.g.sends[0]!);
+	h.tick(MOVE.suckMs + MOVE.beamMs);
+	// On the phone's screen: a button whose tap opens Download, in the HUD's mono, upper-case words.
+	const phone = draw("phone");
+	assert.match(phone, /^<button id="files-hud" type="button" class="files-hud" data-tone="ok" data-step="open">/);
+	assert.ok(phone.includes(`◇ TRANSFER COMPLETE ◇<small>notes.txt → DOWNLOADS</small><span class="files-tap">${HUD_TAP}</span></button>`), phone);
+	assert.equal(HUD_TAP, "TAP TO OPEN");
+	assert.equal(draw("stage"), "");
+	h.tick(MOVE.hudOpenMs + MOVE.hudMs + MOVE.hudEndMs);
+	assert.equal(androidUi.get().hud, null);
+	// After a Save: over the stage, with no tap.
+	const photo: SharedFile = { path: "/storage/emulated/0/Pictures/photo.jpg", rel: "photo.jpg", size: 10, mtime: 1 };
+	h.g.blobs.set(photo.path, new Blob([new Uint8Array(10)]));
+	h.f.save(photo);
+	await flush();
+	h.tick(MOVE.flyMs);
+	const stage = draw("stage");
+	assert.match(stage, /^<div id="files-hud-stage" class="files-hud files-hud-stage" data-tone="ok" data-step="open" aria-hidden="true">/);
+	assert.ok(stage.includes("◇ TRANSFER COMPLETE ◇<small>photo.jpg → YOUR COMPUTER</small></div>"), stage);
+	assert.ok(!stage.includes(HUD_TAP));
+	assert.equal(draw("phone"), "");
+	// The look is today's: mono, bold, spaced.
+	const css = readFileSync(new URL("../src/android.css", import.meta.url), "utf8");
+	assert.match(css, /\n\.files-hud \{[^}]*font: 700 clamp\(13px, 3\.8cqw, 17px\)\/1\.6 var\(--font-mono\); letter-spacing: 2px;/);
 });
 
 test("out: a file over 1 GiB is not read: not saved: tooBigText; a Save reads, downloads under its name, flies out, the stage HUD 'photo.jpg → YOUR COMPUTER'", async (t) => {

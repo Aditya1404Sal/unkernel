@@ -133,12 +133,13 @@
 // .hidden and #cpus's options. The share's buttons (#row-share's cards: #share-*; the receiver's #receive-*) come and go
 // with their cards, so a click on the page is matched to them. The terminal's panel mounts its terminal in #term-host
 // (TermPanel.tsx renders it on a wide page) when its first shell opens.
-// Files (files-flow.ts, the portal beside the phone): Add files (a drop on the portal, a click to choose, a file of a
-// drop on the phone that is not an app) sends files into the phone's Download folder, and Files' Get files saves one
-// file, or a tab's as a .zip, to the computer. One transfer runs at a time, in either direction; it holds a Save and a
-// change of CPUs back (files.transferring()), and a running Save or an ended session refuses it (filesFlow's busy).
+// Files (files-flow.ts, the portal beside the phone while files move): Add files (a pick, a drop on Add to Download or on
+// the Files panel's drop area, a file of a drop outside the stage's targets that is not an app) sends files into the
+// phone's Download folder, and Files' Get and Get as .zip save one file, or a folder's as a .zip, to the computer. One
+// transfer runs at a time, in either direction; it holds a Save and a change of CPUs back (files.transferring()), and a
+// running Save or an ended session refuses it (filesFlow's busy).
 // A Save also waits while Android lists the files that went in (files.indexing()): a saved phone would keep them hidden.
-// A file drag opens the portal on a wide page while the phone runs. The status lines `files`, `files room` and
+// A file drag shows the stage's targets while the phone runs (uiDrop). The status lines `files`, `files room` and
 // `files index` are its.
 import { android, androidWhy } from "virtual:unkernel-android";
 import { glUrl } from "virtual:unkernel-kernel";
@@ -183,7 +184,7 @@ import { termSession } from "./android-term.ts";
 import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, uiLinkRow, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiKind, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
-	closePortal, openPortal, setFilesApi, startTransfer, uiDeletes, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
+	setFilesApi, startTransfer, uiDeletes, uiDrop, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
 	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan, uiPower,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
@@ -458,18 +459,19 @@ const apk = apkInstall({
 	saveFile: (f) => void loadSaveFile(f),
 	dataBlocks: filesDataBlocks,
 	installed: (pkg) => debug.installed(pkg),
-	// A drop on the files portal or Files' drop area, or any other file than an app, goes to the files flow (`files` below).
-	onPortal: (t) => t instanceof Element && !!t.closest("#files-portal, #files-drop"),
-	files: (fs, folders, onPortal) => files.take(fs, folders, onPortal ? "portal" : "drop"),
+	// A drop on a stage target (DropTargets.tsx) goes where it says; one on Files' drop area goes to Download and lights
+	// no target; any other file than an app goes to the files flow too (`files` below).
+	targetAt: (t) => {
+		if (!(t instanceof Element)) return null;
+		if (t.closest("#files-drop")) return "files";
+		const v = t.closest("[data-drop]")?.getAttribute("data-drop");
+		return v === "install" || v === "download" ? v : null;
+	},
+	files: (fs, folders, onTarget) => files.take(fs, folders, onTarget ? "target" : "drop"),
 	// The person's APK is their input: a driving AI pauses before it installs.
 	onTake: () => agent.personInput("file"),
-	// A file drag opens the portal while the phone runs on a wide page and no save runs (a drop would be refused then);
-	// it closes when the drag leaves or ends.
-	drag: (over) => {
-		if (!over) return closePortal("drag");
-		const ui = androidUi.get();
-		if (ui.layout === "wide" && ui.runningSince !== null && !ui.ended && !ui.saving) openPortal("drag", over === "portal");
-	},
+	// A file drag shows the stage's targets while the phone runs; they go when the drag leaves or ends.
+	drag: uiDrop,
 });
 page.apk = apk.runs;
 /**

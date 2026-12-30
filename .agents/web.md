@@ -2874,8 +2874,9 @@ panel's rows, tiles and settings with their components.
     keeps a screen Lock screen turned off), Restart Android
     `#power-restart` (`#restart`'s question) and Turn off `#row-off` (Off's
     stop, as in v12). Down and Up move, Enter chooses, Esc or Tab closes it
-    and the focus goes back to Power. An APK dragged over the page (`#android`'s
-    `drop` class) outlines the stage.
+    and the focus goes back to Power. A file dragged over the page while the
+    phone runs shows the drop targets over the stage (`DropTargets.tsx`; see
+    Files below).
   - The bottom panel (`BottomPanel.tsx`, `#android-bottom`): the tabs Logcat
     `#tab-logcat`, Crashes `#tab-crashes` (Debug's red count), Terminal `#row-term`,
     AI steps `#tab-steps` and Transfers `#tab-transfers`, one Tab stop:
@@ -2997,8 +2998,7 @@ panel's rows, tiles and settings with their components.
     tab `#new-tab-phone`. Open here's reload opens Phones once the phone runs
     (on a wide page; never a sheet in the phone layout), its toast then.
   - Files (`FilesPanel.tsx`): its head has Add files `#files-add` (it
-    opens the picker `#filesinput` at once; the portal's tap opens it
-    too) and Refresh before Close. The phone's shared folders are a tree:
+    opens the picker `#filesinput` at once) and Refresh before Close. The phone's shared folders are a tree:
     Download, DCIM with Camera under it, Pictures, Documents, Music and
     Movies, each with its count and size (`folderLine`: "3 files · 12.4
     MB", "1 file · 48 MB" with a whole ".0" left out, or "empty"). A
@@ -3276,7 +3276,7 @@ panel's rows, tiles and settings with their components.
   `#cpus`, a native select (its options, value, `disabled` and its
   `change` event), filled before the snapshot is decoded; `#save`,
   `#row-back`, `#row-apk`, `#apkfile`, `#fresh` and `#saved`; the files
-  portal's `#files-portal`, Files' `#files-add`, `#row-files` and
+  portal's `#files-portal` (while files move), Files' `#files-add`, `#row-files` and
   `#filesinput`;
   `#row-home`, shown in both layouts while the phone runs (the restore
   check clicks it). Save sits under Advanced in the Phones panel: in both
@@ -3608,16 +3608,29 @@ panel's rows, tiles and settings with their components.
   `application/octet-stream`, because a browser may grey out an
   extension it has no type for (pinned in `wasmdroid-text.test.ts`).
 - **Files** (`src/files-flow.ts`, the guest side `src/android-files.ts`):
-  the portal `#files-portal` beside the phone (`FilesPortal.tsx`) takes
-  files into the phone's Download folder, and the Files panel's Get and
-  Get as .zip save the phone's files to the computer. A drop on the phone sends its app files to the
-  APK install and the others to the flow (`splitDrop`, `android-drop.ts`;
-  a folder is refused, `FOLDER_REFUSED`); a drop on the portal or on Files' drop area
-  (`#files-drop`) sends all of them, and so does the picker
-  (`#filesinput`). A file drag opens the
-  portal while the phone runs on a wide page and no save runs
+  files go into the phone's Download folder (Add files' picker
+  `#filesinput`, a drop), and the Files panel's Get and
+  Get as .zip save the phone's files to the computer; the portal
+  `#files-portal` beside the phone (`FilesPortal.tsx`) shows only while
+  files move, in or out. A file drag shows the drop targets over the
+  stage (`DropTargets.tsx`, the store's `drop` through `uiDrop`) while the
+  phone runs, its session goes on and no save runs, in both layouts
   (`dragWatch`: dragenter and dragleave depth, a 1000 ms dragover timer
-  as a fallback). A file goes in as `File.stream()`, piped and counted,
+  as a fallback): "Install the app" and "Add to Download" for one app
+  file (`.apk`, `.apks`, `.xapk`, `.apkm`, `.aab` or a saved phone's
+  file), else "Add to Download" alone (`dropTargetsOf`; while dragged the
+  browser shows no names, only each item's type, so one file item whose
+  type an app may have, an APK's, none or `application/octet-stream`,
+  stands for an app: `dragTargets`). The target under the pointer is drawn
+  solid, as a primary button; the targets are neutral and hold still. A
+  drop goes where its target says (`routeDrop`, `android-drop.ts`):
+  Install the app takes the drop's files as Install APK takes a pick (a
+  saved phone's file loads), Add to Download sends all of them, app files
+  too, and so does a drop on Files' drop area (`#files-drop`), which
+  lights no stage target; outside a target the page keeps its default:
+  app files to the APK install, a saved phone's file alone to its load,
+  the others to the flow (`splitDrop`). A folder is refused
+  (`FOLDER_REFUSED`). A file goes in as `File.stream()`, piped and counted,
   never whole in page memory, through a temp name and a rename to a free
   `NAME (1).EXT` in Download, as the user `shell` (uid 2000), never root
   (kwtty finds it in a copy of `/etc/passwd` with its entry added, staged

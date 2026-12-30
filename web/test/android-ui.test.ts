@@ -5,8 +5,8 @@
 // listener (onTheme: only on a change), the status lines (uiStatus: one copy into the store a frame), the layout
 // (setLayout: wide or stacked, set only on a change; the load opens Phones on a wide page) and the running panel's state
 // (setNet, setRunningSince), what holds a reload (reloadWith: a save, a loaded file, a share that sends; the tab's own
-// start mark), the tab's phone (uiTab, uiPhoneNumber), what the circle's Delete removes (uiDeletes), the files
-// portal's rules (openPortal, closePortal: an idle portal only; setLayout closes one when the page turns stacked), the
+// start mark), the tab's phone (uiTab, uiPhoneNumber), what the circle's Delete removes (uiDeletes), a file
+// drag's targets over the stage (uiDrop: only while a phone runs; the portal is never opened by one), the
 // Files fields (uiFiles: opening Files closes More), the relay (uiRelay, uiRelayStored, uiRelayChosen,
 // relayPending, relayUseOf), About at an element (openAboutAt) and the busy tiles' progress and labels (uiApkBusy,
 // uiSaveProgress, apkLabel, saveLabel, barAria), Save and switch (switchFlow, cancelSwitch, switchNow, switchView), the Debug panel's
@@ -21,9 +21,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, closePortal, filesApi, filesOff, filesPicked, openPortal, openRelayGuide, relayGuideBack, relayBackShown,
+	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, filesApi, filesOff, filesPicked, openRelayGuide, relayGuideBack, relayBackShown,
 	relayPending, relayUseOf, setFilesApi, shareRuns,
-	uiFiles, uiPortal, uiReceive, uiRelay, uiRelayChosen, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
+	uiDrop, uiFiles, uiPortal, uiReceive, uiRelay, uiRelayChosen, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
 	uiPhonePress, uiPhonesWarn, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
 } from "../src/android-ui.ts";
 import { answerSaveName, checkSaveName, newSaveName, openSaveName, saveNameOk, typeSaveName, uiSaveName, uiTabName } from "../src/android-ui.ts";
@@ -415,65 +415,51 @@ test("filesPicked: the chosen files go in; the stacked page's Files sheet closes
 	}
 });
 
-test("openPortal and closePortal: the tile and a drag open it; a drag's leave closes only a drag's portal; Esc's close never ends a transfer", () => {
-	const portal = () => androidUi.get().portal;
-	uiPortal({ kind: "closed" });
-	openPortal("drag");
-	assert.deepEqual(portal(), { kind: "open", by: "drag", over: false });
-	openPortal("drag", true);
-	assert.deepEqual(portal(), { kind: "open", by: "drag", over: true }, "the drag is over the portal");
-	closePortal("drag");
-	assert.deepEqual(portal(), { kind: "closed" }, "the drag left the page");
-	openPortal("tile");
-	assert.deepEqual(portal(), { kind: "open", by: "tile", over: false });
-	openPortal("drag", true);
-	assert.deepEqual(portal(), { kind: "open", by: "tile", over: true }, "a drag over a portal the tile opened keeps it the tile's");
-	closePortal("drag");
-	assert.deepEqual(portal(), { kind: "open", by: "tile", over: false }, "the drag's leave does not close the tile's portal");
-	closePortal();
-	assert.deepEqual(portal(), { kind: "closed" }, "Esc closes an idle portal");
-	openPortal("drag");
-	openPortal("tile");
-	assert.deepEqual(portal(), { kind: "open", by: "tile", over: false }, "opened by a drag, then the tile: the tile's");
-	closePortal("tile");
-	assert.deepEqual(portal(), { kind: "closed" });
-	let calls = 0;
-	const off = androidUi.subscribe(() => calls++);
-	closePortal();
-	closePortal("drag");
-	assert.equal(calls, 0, "closing a closed portal notifies no one");
-	off();
-	const transfers: PortalUi[] = [
-		{ kind: "in", step: "send", name: "a.pdf", size: 10, i: 1, n: 2, got: 4, ring: true },
-		{ kind: "out", step: "read", name: "photo.jpg" },
-	];
-	for (const t of transfers) {
-		uiPortal(t);
-		openPortal("tile");
-		openPortal("drag", true);
-		closePortal();
-		closePortal("drag");
-		closePortal("tile");
-		assert.equal(portal(), t, `a transfer's portal (${t.kind}) is never opened or closed by these`);
+test("uiDrop: a file drag shows the stage's targets only while a phone runs, its session goes on and no save runs; the portal stays closed", () => {
+	const was = androidUi.get();
+	const both = { targets: ["install", "download"], at: null } as const;
+	try {
+		androidUi.set({ runningSince: null, ended: false, saving: false, portal: { kind: "closed" }, drop: null });
+		uiDrop(both);
+		assert.equal(androidUi.get().drop, null, "before Start: none, so a drop goes to today's default");
+		androidUi.set({ runningSince: 1 });
+		uiDrop(both);
+		assert.deepEqual(androidUi.get().drop, both);
+		uiDrop({ ...both, at: "install" });
+		assert.deepEqual(androidUi.get().drop, { ...both, at: "install" }, "the target under the pointer");
+		let calls = 0;
+		const off = androidUi.subscribe(() => calls++);
+		uiDrop({ targets: ["install", "download"], at: "install" });
+		assert.equal(calls, 0, "the same drag notifies no one");
+		off();
+		uiDrop(null);
+		assert.equal(androidUi.get().drop, null, "the drag left or ended");
+		for (const layout of ["wide", "stack"] as const) {
+			androidUi.set({ layout });
+			uiDrop(both);
+			assert.deepEqual(androidUi.get().drop, both, `${layout}: the stage is there in both layouts`);
+			uiDrop(null);
+		}
+		for (const s of [{ ended: true }, { saving: true }]) {
+			androidUi.set({ ended: false, saving: false, ...s });
+			uiDrop(both);
+			assert.equal(androidUi.get().drop, null, `${JSON.stringify(s)}: a drop would be refused`);
+		}
+		assert.deepEqual(androidUi.get().portal, { kind: "closed" }, "no drag opens the portal");
+	} finally {
+		androidUi.set({ runningSince: was.runningSince, ended: was.ended, saving: was.saving, layout: was.layout, drop: null });
 	}
-	uiPortal({ kind: "closed" });
 });
 
-test("setLayout: a page that turns stacked closes an idle portal and keeps a transfer's", () => {
+test("setLayout: a crossing leaves a transfer's portal as it is", () => {
 	const S = { w: 1080, h: 1920 };
 	setLayout({ w: 1440, h: 900 }, S);
-	openPortal("tile");
-	setLayout({ w: 1600, h: 900 }, S);
-	assert.equal(androidUi.get().portal.kind, "open", "still wide: no change");
-	setLayout({ w: 880, h: 800 }, S);
-	assert.deepEqual(androidUi.get().portal, { kind: "closed" }, "turned stacked: the idle portal closes");
-	openPortal("drag");
-	setLayout({ w: 1440, h: 900 }, S);
-	assert.equal(androidUi.get().portal.kind, "open", "turning wide keeps it");
 	const t: PortalUi = { kind: "in", step: "beam", name: "a.pdf", size: 10, i: 1, n: 1, got: 10, ring: false };
 	uiPortal(t);
 	setLayout({ w: 880, h: 800 }, S);
-	assert.equal(androidUi.get().portal, t, "a transfer's portal stays");
+	assert.equal(androidUi.get().portal, t, "turned stacked: a transfer's portal stays");
+	setLayout({ w: 1440, h: 900 }, S);
+	assert.equal(androidUi.get().portal, t, "turned wide: it stays");
 	uiPortal({ kind: "closed" });
 });
 

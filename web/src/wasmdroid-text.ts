@@ -805,9 +805,8 @@ export const ADD_FILES_TIP = "Puts files from your computer in the phone's Downl
 export const GET_FILES_TIP = "Lists the files in the phone's shared folders, and saves one, or a folder's files as one .zip, to your computer.";
 export const FILES_TABS = ["Download", "Camera", "Pictures", "Documents", "Music", "Movies"] as const;
 export type FilesTab = (typeof FILES_TABS)[number];
-export const PORTAL_IDLE = "DROP FILES HERE";
-/** The portal's second line: the second part is underlined. */
-export const PORTAL_CHOOSE = ["or ", "click to choose"] as const;
+/** The drop targets over the stage while a file is dragged over the page (DropTargets.tsx). */
+export const DROP_TARGETS = { install: "Install the app", download: "Add to Download" } as const;
 
 export const portalSending = (i: number, n: number, name: string, got: number, size: number): [string, string] => [`SENDING ${i} OF ${n}`, `${name} · ${pct(got, size)}%`];
 export const sendingTile = (got: number, total: number) => `Sending ${pct(got, total)}%`;

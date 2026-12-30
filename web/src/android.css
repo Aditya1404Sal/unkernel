@@ -26,7 +26,6 @@
 :root[data-theme="dark"] #left {
 	background: radial-gradient(130% 100% at 50% 0%, #0f3d27 0%, #05140d 70%); box-shadow: inset 0 0 0 1px #12301f;
 }
-#android.drop #left { outline: 2px dashed var(--color-accent); outline-offset: -6px; }
 #android #left:fullscreen { padding: 0; border-radius: 0; background: #000; box-shadow: none; }
 #android #left:fullscreen .android-frame { margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
 /* The badge's strip that comes or goes (the mode on or off; data-strip-moving, Phone.tsx) eases the stage's top. */
@@ -203,10 +202,10 @@ button.ai-say:hover .ai-text { text-decoration: underline; text-decoration-color
 /* The focus ring inside the screen, which clips what is outside. */
 #fb:focus-visible { outline-offset: -2px; }
 
-/* The files portal (FilesPortal.tsx) on the stage: #files-portal, a button 104 x 150 px at
+/* The files portal (FilesPortal.tsx) on the stage while files move: #files-portal, a button 104 x 150 px at
    --portal-size 104 (a number; its art scales with it), its middle at the left and top FilesPortal.tsx gives it
    (portalPlace, android-layout.ts: right of the phone, or at the screen's right edge), clipped by the stage. The ring turns (purple, cyan and pink, a sheen going round,
-   particles drawn in); its label under it. data-kind: open (idle; data-over: a drag on it), in or out; data-step:
+   particles drawn in); its label under it. data-kind: in or out; data-step:
    files-flow.ts's step. It opens from nothing (scale 0, 1.08, 1), flares as the beam leaves and closes to nothing. The
    move (.files-move, the stage's box; --fx0 the screen's middle, --fx1 and --fy the portal's): the file's card spins
    in from the stage's top right (suck), the beam and its bolt cross to the phone, the file lands with a ripple
@@ -236,7 +235,6 @@ button.ai-say:hover .ai-text { text-decoration: underline; text-decoration-color
 	content: ""; position: absolute; inset: 12px; border-radius: 50%;
 	background: radial-gradient(circle, #000 0%, #1e1b4b 55%, #4c1d95 100%); animation: files-pulse 2s ease-in-out infinite;
 }
-.files-portal[data-over] .files-ring { filter: brightness(1.3) saturate(1.2); box-shadow: 0 0 34px 12px rgba(124, 58, 237, .7), 0 0 80px 26px rgba(6, 182, 212, .45); }
 /* Particles drawn in toward the middle. */
 .files-suck {
 	position: absolute; inset: -30px -40px; border-radius: 50%; opacity: .9; animation: files-spin 2.2s linear infinite reverse;
@@ -247,18 +245,16 @@ button.ai-say:hover .ai-text { text-decoration: underline; text-decoration-color
 /* The progress ring round the portal: the file's bytes sent (pathLength 100). */
 .files-prog { position: absolute; left: -14px; top: -14px; width: 132px; height: 178px; overflow: visible; }
 .files-prog-fill { filter: drop-shadow(0 0 4px #67e8f9); }
-/* The label: DROP FILES HERE / or click to choose; SENDING i OF n / name · pct%. At most the room's width; a long name
-   ends in an ellipsis and its percentage stays. */
+/* The label: SENDING i OF n / name · pct%. At most the room's width; a long name ends in an ellipsis and its percentage
+   stays. */
 .files-lab {
 	position: absolute; top: calc(100% + 10px); left: 50%; translate: -50% 0; width: min(160px, var(--files-room, 160px)); text-align: center;
 	font: 700 10px/1.5 var(--font-mono); letter-spacing: 1.2px; color: #67e8f9; text-shadow: 0 0 8px rgba(103, 232, 249, .6);
 }
 .files-lab small { display: flex; justify-content: center; white-space: pre; color: #a5f3fc; font-weight: 500; letter-spacing: .5px; opacity: .85; }
 .files-lab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.files-lab u { text-decoration: none; border-bottom: 1px dashed #67e8f9; }
 :root[data-theme="light"] .files-lab { color: #0e7490; text-shadow: none; }
 :root[data-theme="light"] .files-lab small { color: #155e75; }
-:root[data-theme="light"] .files-lab u { border-bottom-color: #0e7490; }
 @keyframes files-spin { to { transform: rotate(360deg); } }
 @keyframes files-pulse { 50% { transform: scale(.88); } }
 @keyframes files-open { 0% { transform: scale(0); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }

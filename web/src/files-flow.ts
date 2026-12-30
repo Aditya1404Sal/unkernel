@@ -39,7 +39,7 @@ export const SAVE_MAX = 1024 ** 3;
 
 export interface FilesRun {
 	dir: "in" | "out";
-	via: "drop" | "portal" | "pick" | "save" | "zip";
+	via: "drop" | "target" | "pick" | "save" | "zip";
 	/** In: the files' own names; out: the listed paths under the tab's folder. */
 	files: string[];
 	/** In: the names they landed under in Download; out: the name downloaded. */
@@ -368,7 +368,7 @@ export function filesFlow(o: FilesOptions): FilesApi & {
 		}
 	}
 
-	function take(files: readonly File[], folders: number, via: "drop" | "portal" | "pick") {
+	function take(files: readonly File[], folders: number, via: "drop" | "target" | "pick") {
 		const r: FilesRun = { dir: "in", via, files: files.map((f) => f.name), landed: [], bytes: 0, result: "running", at: now() };
 		if (folders) {
 			o.status("files", `refused: ${FOLDER_REFUSED}`);

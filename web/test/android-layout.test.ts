@@ -272,6 +272,28 @@ test("android.css: under reduced motion the portal and the HUD fade, with no mov
 	assert.equal(decls(".files-card, .files-beam, .files-bolt, .files-land, .files-ripple, .files-fly", at).display, "none");
 });
 
+test("portal: reduced motion shows no motion", () => {
+	const at = css.indexOf("@media (prefers-reduced-motion: reduce) {\n", css.indexOf("@keyframes files-fade-out"));
+	assert.ok(at > 0, "the files portal's reduced-motion block");
+	const keyframes = (name: string) => {
+		const i = css.indexOf(`\n@keyframes ${name} {`);
+		assert.ok(i >= 0, name);
+		return css.slice(i + 1, css.indexOf("\n", i + 1));
+	};
+	// With motion it opens from nothing and closes to nothing, its own scale.
+	assert.match(keyframes("files-open"), /transform: scale\(0\)/);
+	assert.match(keyframes("files-close"), /transform: scale\(0\)/);
+	// Under reduced motion its appear and its close are id rules that outrank every step's: a change of opacity alone.
+	assert.equal(decls("#files-portal", at).animation, "files-fade var(--files-fade) both !important");
+	assert.equal(decls('#files-portal[data-step="close"]', at).animation, "files-fade-out var(--files-fade) both !important");
+	assert.equal(keyframes("files-fade"), "@keyframes files-fade { from { opacity: 0; } }");
+	assert.equal(keyframes("files-fade-out"), "@keyframes files-fade-out { to { opacity: 0; } }");
+	// Nothing turns, pulses or flies: the ring stops, the card, the beam and the flying file are not drawn (files-flow.ts
+	// skips the suck and the beam then, files-flow.test.ts).
+	assert.equal(decls(".files-ring::before, .files-ring::after, .files-suck, .files-tap", at).animation, "none");
+	assert.equal(decls(".files-card, .files-beam, .files-bolt, .files-land, .files-ripple, .files-fly", at).display, "none");
+});
+
 test("android.css: in the phone layout a Save's move plays over the Files sheet, and its portal lets taps through to the sheet", () => {
 	// The phone layout's sheets (a panel, a pane) lie under it.
 	const bench = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
@@ -659,6 +681,39 @@ test("full screen: the strip, cards, tap mark, portal and HUD are inside #left",
 	assert.ok(bar.length < badge.length && bar.includes("<AgentAsk ") && bar.includes("<AgentAccept "), "both cards in the strip's section");
 	// Full screen shows #left.
 	assert.match(readFileSync(new URL("../src/components/android/ThisPhone.tsx", import.meta.url), "utf8"), /document\.getElementById\("left"\)\?\.requestFullscreen\(\)/);
+});
+
+test("drop targets: over the stage while a file drag shows them, the one under the pointer filled as a primary control; neutral, no motion", async (t) => {
+	const ui = await import("../src/android-ui.ts");
+	const { DROP_TARGETS } = await import("../src/wasmdroid-text.ts");
+	const { loadTsx } = await import("./load-tsx.ts");
+	const { createElement } = await import("react");
+	const { renderToStaticMarkup } = await import("react-dom/server");
+	const was = ui.androidUi.get();
+	t.after(() => ui.androidUi.set({ drop: was.drop }));
+	const m = await loadTsx(new URL("../src/components/android/DropTargets.tsx", import.meta.url));
+	const draw = (drop: typeof was.drop) => {
+		ui.androidUi.set({ drop });
+		return renderToStaticMarkup(createElement(m.DropTargets as () => null));
+	};
+	const shown = (html: string) => [...html.matchAll(/<div class="b-drop" data-drop="(\w+)"( data-at="true")?>[\s\S]*?<b>([^<]+)<\/b><\/div>/g)].map((x) => [x[1], !!x[2], x[3]]);
+	assert.equal(draw(null), "", "no drag: nothing over the stage");
+	assert.deepEqual(shown(draw({ targets: ["install", "download"], at: "install" })), [["install", true, "Install the app"], ["download", false, "Add to Download"]]);
+	assert.deepEqual(shown(draw({ targets: ["install", "download"], at: null })), [["install", false, "Install the app"], ["download", false, "Add to Download"]]);
+	assert.deepEqual(shown(draw({ targets: ["download"], at: "download" })), [["download", true, "Add to Download"]]);
+	assert.deepEqual(DROP_TARGETS, { install: "Install the app", download: "Add to Download" });
+	// Dashed in a neutral line; the one under the pointer solid, filled as a primary control (the dark theme's white one).
+	const box = benchRule("#android .b-drops"), drop = benchRule("#android .b-drop"), at = benchRule("#android .b-drop[data-at]");
+	const dark = benchRule(':root[data-theme="dark"] #android .b-drop[data-at]'), pri = benchRule("#android .b-btn.primary"), darkPri = benchRule(':root[data-theme="dark"] #android .b-btn.primary');
+	assert.equal(drop.border, "2px dashed var(--faint)");
+	assert.deepEqual([at["border-style"], at["border-color"], at.background, at.color, at["box-shadow"]], ["solid", pri["border-color"], pri.background, pri.color, pri["box-shadow"]]);
+	assert.deepEqual([dark["border-color"], dark.background, dark.color, dark["box-shadow"]], [darkPri["border-color"], darkPri.background, darkPri.color, darkPri["box-shadow"]]);
+	for (const r of [box, drop, at, dark]) assert.ok(!("animation" in r) && !("transition" in r), JSON.stringify(r));
+	// Over the stage's phone and its parts, under the side panel that lies over the stage (z-index 20).
+	assert.deepEqual([box.position, box.inset], ["absolute", "14px"]);
+	assert.ok(Number(box["z-index"]) > 3 && Number(box["z-index"]) < Number(benchRule('#android[data-layout="wide"][data-side="overlay"] .b-side')["z-index"]), box["z-index"]);
+	// The page's dashed outline round the phone during a drag (a blue line) is gone: the targets say where a drop goes.
+	assert.ok(!css.includes("#android.drop"));
 });
 
 test("bottom: the terminal pane is hidden by visibility, never display:none or unmount", async (t) => {
