@@ -2930,8 +2930,8 @@ panel's rows, tiles and settings with their components.
     (`Phone.tsx`: the frame, the screen `.android-screen` with `#fb`, the
     AI's strip over the phone (its pill and its cards, `AgentBadge.tsx`; in
     the phone layout the accept card is a sheet instead, `.ai-sheet` in
-    `#android`, the one sheet while it shows, `data-accept`, but in full
-    screen)
+    `#android`, the one sheet while it shows, `data-accept`; not in full
+    screen, where it stays in the strip)
     and its tap mark on the screen (`TapMark`: each AI tap's place for
     `TAP_MARK_MS`, from `onTap`; a still dot under reduced motion; the
     strip's focus rings are the ink, its blue only the AI's), the files portal; Full screen shows `#left`
@@ -3480,9 +3480,12 @@ panel's rows, tiles and settings with their components.
   snapshot set, below); `?dark=1` or `?dark=0` wins for Android and the
   snapshot, and the page keeps its own theme. The workbench's tokens
   (`bench.css`, per theme) keep every text colour at 4.5:1 or more on every
-  background of both themes (`--dim` and light's `--ok-text` a step darker
-  than the design's for it); `--faint` colours no words. White words sit on
-  a fill made for them (`--err-fill` under the crash counts, `--ai-fill`
+  background of both themes (`--dim` a step further from the backgrounds
+  than the design's, darker on light and lighter on dark, and light's
+  `--ok-text` darker, for it); `--faint` colours no words to read: only
+  icons, the LED that is off, the dot between the check words and the name
+  of a command that cannot run now (its reason beside it in `--dim`).
+  White words sit on a fill made for them (`--err-fill` under the crash counts, `--ai-fill`
   under "AI driving"), and a tinted line's tint is mixed into the paper
   (Settings' amber line, Phones' "This tab" chip), so they keep 4.5:1 too
   (`web/test/bench-style.test.ts`). `android.css` writes a text colour by

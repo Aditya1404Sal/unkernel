@@ -2,7 +2,8 @@
 /* Copyright (C) 2026 Aditya Salunkhe */
 /* The workbench's look after android.css: the tokens per theme, the frame, the type, the controls and the wordmark. */
 /* One meaning per signal colour: --ok running or done (--ok-text also the person's own acts), --ai the AI acts, --err crashes and errors, --warn warnings. */
-/* --dim and light's --ok-text are a step darker than the design's, so text in them keeps 4.5:1 on every background. */
+/* --dim (darker on light, lighter on dark) and light's --ok-text are a step from the design's, so text in them keeps 4.5:1
+   on every background. */
 #android {
 	--paper: #ffffff;
 	--panel: #ffffff;
