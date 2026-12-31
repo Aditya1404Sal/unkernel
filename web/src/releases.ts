@@ -16,13 +16,14 @@ import type { AndroidVersion, OtherVersion } from "./android-versions.ts";
 import type { Variant } from "./wasmdroid-visit.ts";
 
 /** This page's release, which a saved phone's manifest names (SaveManifest.release). */
-export const RELEASE = "v12";
+export const RELEASE = "v13";
 
 /** What this release brings, in plain words: the update card of a later page's visit with an older save shows them. */
 export const RELEASE_CHANGES: readonly string[] = [
-	"The AI's own phone: give the AI a link and it drives a phone in a tab, once you accept it, or let it open its own phones.",
-	"Smaller phones: 720p and 480p, lighter to run.",
-	"A lite Android 17: 1.5 GB for Android, 480p and 4 CPUs.",
+	"A new page, laid out as a workbench around the phone, with a status bar under it.",
+	"Panels for Phones, Files, Debug, AI, Internet and Settings, and under the phone the terminal, logs and transfers.",
+	"A command list: every action with a search, on ⌘K or Ctrl+K.",
+	"A new phone layout: a tab bar, and panels that open over the screen.",
 ];
 
 /** The guest memory this release's full phones run (android-manifest.ts PHONE_KINDS): part of its build, as a save's memoryMiB. */

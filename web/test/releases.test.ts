@@ -295,9 +295,18 @@ test("fetchReleases: /releases.json, not cached by the browser; a failed or wron
 	await assert.rejects(fetchReleases(async () => { throw new TypeError("Failed to fetch"); }), /Failed to fetch/);
 });
 
-test("release: v12 at /v12/, with 2048 and 1536 MiB", () => {
-	assert.equal(RELEASE, "v12");
-	assert.equal(`/${RELEASE}/`, "/v12/");
+test("releases: v13 continues a v12 saved phone with one press", () => {
+	assert.equal(RELEASE, "v13");
+	// v13 keeps v12's build and memories, so a v12 save, full or lite, continues here and no update card shows.
+	const b = servedBuild(served()), over = { memoryMiB: 2048, liteMemoryMiB: 1536 };
+	const kept = [release("v12", b, over), release(RELEASE, b, over)];
+	for (const save of [{ memoryMiB: 2048 }, { memoryMiB: 1536, variant: "lite" as const }])
+		assert.deepEqual(saveChoice(saveManifest({ release: "v12", ...save }), only17(served()), kept, pageKinds(false)), { kind: "continue", android: "17" });
+});
+
+test("release: v13 at /v13/, with 2048 and 1536 MiB", () => {
+	assert.equal(RELEASE, "v13");
+	assert.equal(`/${RELEASE}/`, "/v13/");
 	assert.equal(RELEASE_LITE_MEMORY_MIB, 1536);
 	assert.equal(RELEASE_MEMORY_MIB, 2048);
 });
@@ -319,11 +328,12 @@ test("releaseHref: a release's page keeps the visit's query and names the androi
 	assert.equal(releaseHref("/v10/", "?cpus=8", "17", []), "/v10/?cpus=8&android=17");
 });
 
-test("RELEASE_CHANGES: what v12 brings, in plain words", () => {
+test("RELEASE_CHANGES: what v13 brings, in plain words", () => {
 	assert.deepEqual(RELEASE_CHANGES, [
-		"The AI's own phone: give the AI a link and it drives a phone in a tab, once you accept it, or let it open its own phones.",
-		"Smaller phones: 720p and 480p, lighter to run.",
-		"A lite Android 17: 1.5 GB for Android, 480p and 4 CPUs.",
+		"A new page, laid out as a workbench around the phone, with a status bar under it.",
+		"Panels for Phones, Files, Debug, AI, Internet and Settings, and under the phone the terminal, logs and transfers.",
+		"A command list: every action with a search, on ⌘K or Ctrl+K.",
+		"A new phone layout: a tab bar, and panels that open over the screen.",
 	]);
 });
 

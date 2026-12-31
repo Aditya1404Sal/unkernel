@@ -114,3 +114,12 @@ test("the bubble draws every version's tag in its font, within the sign's height
 	}
 	for (const g of Object.values(GLYPHS)) assert.match(g, /^([.#]{5}\|){6}[.#]{5}$/);
 });
+
+test("news: the v13 entry names the workbench, the panels, the command list and the phone layout in plain words", () => {
+	const entry = WHATS_NEW[0]!;
+	assert.equal(entry.version, "v13");
+	const text = entry.lines.join(" ");
+	for (const part of [/workbench/i, /\bpanels\b/i, /command list/i, /phone layout/i]) assert.match(text, part);
+	// The page's inner names are not words for a visitor.
+	assert.doesNotMatch(text, /\b(rail|palette|viewport|breakpoint|UI)\b/i);
+});
