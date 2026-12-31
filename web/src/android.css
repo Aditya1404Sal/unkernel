@@ -338,22 +338,18 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	#files-hud[data-step="end"], #files-hud-stage[data-step="end"] { animation: files-fade-out var(--files-fade) both !important; }
 }
 
-/* The brand row (BrandRow.tsx): the wordmark (Wordmark.tsx, drawn by bench.css), under it three tiles (an icon over a
-   label), How it works under them. */
-.android-landing-nav { container-type: inline-size; }
-.android-brand-box { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 8px; }
+/* The brand row (BrandRow.tsx), in the top bar (bench.css lays it out and draws the wordmark, Wordmark.tsx): three
+   links, each its icon beside its label. */
 @font-face { font-family: "kw-wordmark"; src: url("./assets/fonts/jersey10-latin.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: block; }
-.android-landing-links { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
 .android-link-tile {
-	position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; height: 44px; padding: 0 4px;
-	border: 1px solid var(--color-line); border-radius: 9px; background: color-mix(in srgb, var(--color-ink) 4%, transparent);
-	font: 500 11.5px/1.2 var(--font-sans); white-space: nowrap; color: var(--color-muted); cursor: pointer;
+	position: relative; display: flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 9px;
+	font: 500 12px/1.2 var(--font-sans); white-space: nowrap; color: var(--color-muted); cursor: pointer;
 }
 .android-link-tile > svg:first-child { flex: none; color: var(--color-faint); }
-.android-link-tile:hover { border-color: var(--color-line-strong); background: var(--color-hover); color: var(--color-fg); }
+.android-link-tile:hover { color: var(--color-fg); }
 .android-link-tile:hover > svg:first-child { color: currentColor; }
-/* What's new while there is news: a green edge and icon, the sign over it. */
-.android-link-tile[data-news] { border-color: color-mix(in srgb, var(--color-ok) 55%, transparent); color: var(--color-fg); }
+/* What's new while there is news: a green icon, the sign over it. */
+.android-link-tile[data-news] { color: var(--color-fg); }
 .android-link-tile[data-news] > svg:first-child { color: var(--color-ok); }
 /* The sign (NewsSign.tsx): out of the flow (no layout shift), its hands on the edge. With motion the head rises once in
    pixel steps, the hands grab, the bubble pops, then it winks and every 7 s blinks and winks; without, still and winking. */

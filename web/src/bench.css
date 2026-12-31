@@ -92,10 +92,10 @@
 	grid-area: top; position: relative; z-index: 25; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0;
 	height: var(--top-h); padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--paper);
 }
-#android .b-top .android-landing-nav { container-type: normal; min-width: 0; }
+#android .b-top .android-landing-nav { min-width: 0; }
 #android .b-top .android-brand-box { display: flex; align-items: center; gap: 14px; }
 #android .b-top .android-landing-links { display: flex; gap: 2px; }
-#android .b-top .android-link-tile { flex-direction: row; gap: 5px; height: 26px; padding: 0 8px; border-color: transparent; background: none; font-size: 12px; }
+#android .b-top .android-link-tile { gap: 5px; height: 26px; padding: 0 8px; background: none; }
 #android .b-top .android-link-tile:hover { background: var(--sub-2); }
 #android .b-top-end { position: relative; display: flex; align-items: center; gap: 6px; }
 #android .b-top .android-apk-panel { top: calc(100% + 8px); bottom: auto; left: auto; right: 0; translate: none; }
