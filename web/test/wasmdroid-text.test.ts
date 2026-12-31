@@ -28,7 +28,7 @@ import {
 	BAD_MEMORY, fullBootNote, memoryHint, deleteSavedLine, deleteSavesLine, recentFacts, thisAndroid,
 } from "../src/wasmdroid-text.ts";
 
-import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
+import { COPY_FALLBACK, OPEN_LATEST, RESTART_NOTE, RESTART_NOTE_SAVED, SAVED_UNREADABLE, SAVE_HOLDS, deleteUnreadableLine, newerLine, restartNote, restartShort, saveDataTooBig, saveGpuTooBig, unreadableLine } from "../src/wasmdroid-text.ts";
 import { RECEIVE_WAITS, SHARE_BETA_HINT, SHARE_BETA_LABEL, saveRoomLost, sharedCircleWords } from "../src/wasmdroid-text.ts";
 import { NEW_TAB_NOTE, NEW_TAB_PHONE, cpusWarning, memoryWarning } from "../src/wasmdroid-text.ts";
 import { checkingText, lastStoppedText, localInternetText, lowMemoryText } from "../src/wasmdroid-text.ts";
@@ -370,6 +370,9 @@ test("a loaded file of another release: where it runs, or that none does", () =>
 test("Restart's note, a save without a time, an unreadable save, a newer save, a save that holds", () => {
 	assert.equal(restartNote(false), RESTART_NOTE);
 	assert.equal(restartNote(true), RESTART_NOTE_SAVED);
+	// Without a saved phone the row's short line is the note's first sentence: one name for that start ("saved" means a saved phone).
+	assert.equal(RESTART_NOTE, "Starts again from the first home screen. Apps you installed are gone.");
+	assert.ok(RESTART_NOTE.startsWith(`${restartShort(false)} `));
 	assert.equal(deleteUnreadableLine("today 14:02"), "This also deletes the saved phone this page cannot read (today 14:02).");
 	assert.equal(deleteUnreadableLine(null), "This also deletes the saved phone this page cannot read.");
 	assert.equal(unreadableLine("v9"), "Your saved phone is on v9, and this page cannot read it.");
@@ -450,10 +453,10 @@ const V13_NEWS = [
 
 /** v13.1's entry: the page's patch. */
 const V13_1_NEWS = [
-	"Panels: drag the edge of the side or bottom panel to make it wider or taller, or use the arrow keys. This browser keeps the size, and Reset panel sizes in the command list puts it back.",
+	"Panels: on a wide screen, drag the edge of the side or bottom panel to make it wider or taller. Or select the edge, for example with Tab, then use the arrow keys. This browser keeps the size, and Reset panel sizes in the command list puts it back.",
 	"This phone: its controls are now a list of rows.",
-	"Settings is now right under Internet in the strip on the left.",
-	"Install APK is larger, with a download sign, right beside What's new at the top.",
+	"On a wide screen, Settings is now right under Internet in the strip on the left.",
+	"Install APK is larger and has a download sign. Once Android runs, it is right beside What's new at the top on a wide screen, and the icon at the top right on a phone.",
 ];
 
 test("WHATS_NEW: v13.1's entry is first, v13's second, v12's third, v11.1's fourth, v11's fifth, v10.1's sixth, v10's seventh; only a release and its patch may share a day", () => {

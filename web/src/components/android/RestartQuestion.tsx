@@ -3,7 +3,7 @@
 // The question Restart Android (#restart, ThisPhone.tsx) asks first, in unkernel.dev's alert (Dialog.tsx Alert,
 // #restart-ask: its buttons #restart-ask-ok and #restart-ask-cancel), as a change of the CPUs does: Restart reloads
 // (reloadWith "restart": with a saved phone the welcome card, which never picks for the visitor; else a new phone from
-// the saved home screen), Cancel or Esc keeps the phone. A change of the running phone's screen (ResSwitch.tsx) asks
+// the first home screen), Cancel or Esc keeps the phone. A change of the running phone's screen (ResSwitch.tsx) asks
 // with its own words (the size, and whether a saved phone stays); its Restart keeps the new size and starts a new
 // phone at it at once (reloadWith "start"), and so does a change of its Kind (restartAsKind). While a save runs no
 // Restart reloads anything (reloadWith and chooseKind say to wait).

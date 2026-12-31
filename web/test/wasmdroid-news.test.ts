@@ -119,8 +119,15 @@ test("news: the v13.1 entry names the panels to drag, the rows, Settings' place 
 	const entry = WHATS_NEW[0]!;
 	assert.equal(entry.version, "v13.1");
 	const text = entry.lines.join(" ");
-	for (const part of [/drag[^.]*panel[^.]*wider or taller/i, /This phone[^.]*rows/i, /Settings[^.]*under Internet/i, /Install APK is larger[^.]*beside What's new/i]) assert.match(text, part);
+	for (const part of [/drag[^.]*panel[^.]*wider or taller/i, /This phone[^.]*rows/i, /Settings[^.]*under Internet/i, /Install APK is larger[^.]*download sign/i]) assert.match(text, part);
 	assert.doesNotMatch(text, /\b(rail|palette|viewport|breakpoint|UI)\b/i);
+	// True in both layouts: the handles and the strip are a wide screen's, the keys need the edge selected first, and
+	// Install APK says where it is in each.
+	const line = (re: RegExp) => entry.lines.find((l) => re.test(l)) ?? "";
+	assert.match(line(/drag/), /^Panels: on a wide screen, drag /);
+	assert.match(line(/arrow keys/), /select the edge[^.]*Tab[^.]*arrow keys/);
+	assert.match(line(/strip on the left/), /^On a wide screen, Settings /);
+	assert.match(line(/Install APK/), /beside What's new at the top on a wide screen, and the icon at the top right on a phone\.$/);
 	assert.equal(newsSign(true, entry)?.label, "What's new: new version v13.1");
 });
 

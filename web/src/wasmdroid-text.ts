@@ -253,7 +253,7 @@ export const DELETED_SAVE_KEPT = "Deleted the download. Your saved phone stays i
  */
 export const deletedDownload = (v: AndroidVersion) => `Deleted Android ${v}'s download. Other Android versions' files stay.`;
 export const RESTART_LABEL = "Restart Android";
-export const RESTART_NOTE = "Starts again from the saved home screen. Apps you installed are gone.";
+export const RESTART_NOTE = "Starts again from the first home screen. Apps you installed are gone.";
 /** RESTART_NOTE when the browser has a saved phone: the reload offers it again, and never picks for the visitor. */
 export const RESTART_NOTE_SAVED = "Reloads the page, which offers your saved phone again. What changed since that save is gone.";
 /** Restart's note: RESTART_NOTE, or RESTART_NOTE_SAVED with a saved phone in the browser. */
@@ -758,10 +758,10 @@ export type NewsEntry = { readonly date: string; readonly version?: string; read
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top, with its version. */
 export const WHATS_NEW: readonly NewsEntry[] = [
 	{ date: "2027-01-01", version: "v13.1", lines: [
-		"Panels: drag the edge of the side or bottom panel to make it wider or taller, or use the arrow keys. This browser keeps the size, and Reset panel sizes in the command list puts it back.",
+		"Panels: on a wide screen, drag the edge of the side or bottom panel to make it wider or taller. Or select the edge, for example with Tab, then use the arrow keys. This browser keeps the size, and Reset panel sizes in the command list puts it back.",
 		"This phone: its controls are now a list of rows.",
-		"Settings is now right under Internet in the strip on the left.",
-		"Install APK is larger, with a download sign, right beside What's new at the top.",
+		"On a wide screen, Settings is now right under Internet in the strip on the left.",
+		"Install APK is larger and has a download sign. Once Android runs, it is right beside What's new at the top on a wide screen, and the icon at the top right on a phone.",
 	] },
 	{ date: "2026-12-31", version: "v13", lines: [
 		"A new page, laid out as a workbench: the phone stays in the middle, a strip of panels runs down the left and a status bar along the bottom.",
