@@ -582,6 +582,9 @@ test("rail: the names under the icons; Files, Debug and AI are dim and off befor
 	assert.match(rail, /\{icon\}<span className="b-rail-name">\{RAIL_NAMES\[p\]\}<\/span>\{mark\}/);
 	const items = [...rail.matchAll(/<Item id="([\w-]+)" p="(\w+)"[^\n]*/g)];
 	assert.deepEqual(items.map((m) => m[2]), ["phones", "files", "debug", "ai", "net", "settings"]);
+	// The nav holds the six buttons and nothing else, so Settings is directly below Internet.
+	assert.deepEqual(items.map((m) => m[1]), ["rail-phones", "row-files", "row-debug", "row-ai", "rail-net", "settings"]);
+	assert.match(rail, /<Item id="rail-net"[^\n]*\/>\n\t+<Item id="settings"[^\n]*\/>\n\t+<\/nav>/);
 	const off = Object.fromEntries(items.map((m) => [m[2], /\boff=\{(\w+)\}/.exec(m[0])?.[1] ?? null]));
 	assert.deepEqual(off, { phones: null, files: "filesIsOff", debug: "debugIsOff", ai: "agentIsOff", net: null, settings: null });
 	assert.match(rail, /const filesIsOff = useAndroidUi\(filesOff\), debugIsOff = useAndroidUi\(debugOff\), agentIsOff = useAndroidUi\(agentOff\);/);
@@ -594,6 +597,7 @@ test("rail: the names under the icons; Files, Debug and AI are dim and off befor
 	const css = readFileSync(new URL("../src/bench.css", import.meta.url), "utf8");
 	assert.match(css, /#android \.b-rail-item \{\n\tposition: relative; display: flex; flex-direction: column; align-items: center;/);
 	assert.match(css, /#android \.b-rail-item:disabled \{ opacity: \.4; cursor: default; \}/);
+	assert.ok(!css.includes("b-rail-rule"), "no spacer pins Settings to the foot");
 });
 
 test("stage: the start block is inside #left, the pill and the legal line outside", () => {

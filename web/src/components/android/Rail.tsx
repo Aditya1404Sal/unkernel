@@ -51,7 +51,6 @@ export function Rail() {
 			<Item id="row-ai" p="ai" controls="ai-panel" icon={<BotIcon size={18} stroke={1.8} />} off={agentIsOff} label={agentTileLabel(mark)}
 				mark={dot && <i className="b-rail-dot" data-tone={dot} aria-hidden="true" />} />
 			<Item id="rail-net" p="net" controls="net-panel" icon={<GlobeIcon size={18} stroke={1.8} />} />
-			<span className="b-rail-rule" aria-hidden="true" />
 			<Item id="settings" p="settings" controls="android-settings" icon={<SettingsIcon size={18} stroke={1.8} />} />
 		</nav>
 	);

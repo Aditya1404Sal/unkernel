@@ -2935,7 +2935,7 @@ panel's rows, tiles and settings with their components.
     the crashes not seen in the Crashes tab yet; that tab shows the same
     count), AI `#row-ai` (`agentDot`: a blue dot while an
     AI acts or connects, an amber one while it needs the person or lost its
-    link), Internet `#rail-net`, then Settings `#settings` at its foot. Each
+    link), Internet `#rail-net`, then Settings `#settings` right below it. Each
     opens its panel; a press on the open one closes it. Files, Debug and AI
     are dim and off until Android runs (`filesOff`, `debugOff`, `agentOff`).
   - The tab bar (`TabBar.tsx`, `#android-tabbar`, named "Panels"), the
