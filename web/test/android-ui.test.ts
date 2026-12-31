@@ -23,7 +23,7 @@ import assert from "node:assert/strict";
 import {
 	STAY_MS, TOAST_MS, androidUi, answerCpus, answerReceiveRunning, answerShare, askCpus, askReceiveRunning, askShare, filesApi, filesOff, filesPicked, openRelayGuide, relayGuideBack, relayBackShown,
 	relayPending, relayUseOf, setFilesApi, shareRuns,
-	uiDrop, uiFiles, uiPortal, uiReceive, uiRelay, uiRelayChosen, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
+	uiDrop, uiFiles, uiHumanAsks, uiOldSave, uiPortal, uiReceive, uiUnreadable, uiRelay, uiRelayChosen, uiRelayStored, uiShare, onTheme, setCircle, setHas1440, setLayout, setNet, setPhase, setDownloadTotal, setRes, setRunningSince, reloadWith, uiLoad,
 	uiPhonePress, uiPhonesWarn, uiSaving, uiStatus, uiToast, writesSaved, type FilesApi, type PortalUi,
 } from "../src/android-ui.ts";
 import { answerSaveName, checkSaveName, newSaveName, openSaveName, saveNameOk, typeSaveName, uiSaveName, uiTabName } from "../src/android-ui.ts";
@@ -235,6 +235,76 @@ test("setLayout: the layout rule's choice in the store; a call with the same cho
 	setLayout({ w: 880, h: 800 }, S);
 	assert.equal(calls, 2);
 	off();
+});
+
+const goneCard = () => ({ choice: { kind: "gone" as const, old: "v1" }, here: false, note: null });
+/** The landing with no cards and nothing open, on `layout`. */
+const landing = (layout: "wide" | "stack") => {
+	resetBench();
+	androidUi.set({ layout, oldSave: null, unreadableSave: null, humanAsks: false });
+};
+
+test("the phone layout: a landing card that appears opens Phones, once", (t) => {
+	t.after(() => landing("stack"));
+	const cards: Array<[string, () => void]> = [
+		["joining", () => uiReceive({ stage: "joining" })],
+		["words", () => uiReceive({ stage: "words", words: ["a", "b"] })],
+		["ended link", () => uiReceive({ stage: "ended", text: "x" })],
+		["old save", () => uiOldSave(goneCard())],
+		["unreadable save", () => uiUnreadable({ release: null, made: null })],
+	];
+	for (const [name, appear] of cards) {
+		landing("stack");
+		appear();
+		assert.equal(panelOf(), "phones", name);
+	}
+	// The same card's next states leave a closed sheet closed.
+	landing("stack");
+	uiReceive({ stage: "joining" });
+	uiPhonesOpen(false);
+	uiReceive({ stage: "words", words: ["a", "b"] });
+	uiReceive({ stage: "ended", text: "x" });
+	assert.equal(panelOf(), null, "a later stage of the receive");
+	const old = goneCard();
+	uiOldSave(old);
+	uiPhonesOpen(false);
+	uiOldSave({ ...old, note: "why" });
+	assert.equal(panelOf(), null, "the old save's note");
+	// A receive hides the old-save card and puts it back.
+	const back = androidUi.get().oldSave;
+	uiOldSave(null);
+	uiOldSave(back);
+	assert.equal(panelOf(), null, "the card put back");
+	// The next new card opens it again.
+	uiReceive(null);
+	uiReceive({ stage: "joining" });
+	assert.equal(panelOf(), "phones", "a new receive");
+});
+
+test("the phone layout: a card that comes while the human check asks opens Phones after it", (t) => {
+	t.after(() => landing("stack"));
+	landing("stack");
+	androidUi.set({ humanAsks: true });
+	uiOldSave(goneCard());
+	assert.equal(panelOf(), null, "the check keeps the screen");
+	uiHumanAsks(false);
+	assert.equal(panelOf(), "phones");
+});
+
+test("the wide layout, and the running phone: a card leaves the panel as it was", (t) => {
+	t.after(() => landing("stack"));
+	for (const panel of [null, "settings"] as const) {
+		landing("wide");
+		androidUi.set({ bench: { ...BENCH_START, panel } });
+		uiReceive({ stage: "joining" });
+		uiOldSave(goneCard());
+		uiUnreadable({ release: null, made: null });
+		assert.equal(panelOf(), panel);
+	}
+	landing("stack");
+	androidUi.set({ phase: "phone" });
+	uiOldSave(goneCard());
+	assert.equal(panelOf(), null, "no card after Start");
 });
 
 test("setNet and setRunningSince: unknown (null) until set; each set stores its value and notifies once", () => {

@@ -709,9 +709,25 @@ export const uiSavedCard = (savedCard: AndroidUi["savedCard"]) => androidUi.set(
 export const uiSaveRoom = (saveRoom: AndroidUi["saveRoom"]) => androidUi.set({ saveRoom });
 export const uiCopyFile = (copyFile: AndroidUi["copyFile"]) => androidUi.set({ copyFile });
 export const uiSavedPhone = (savedPhone: SavedPhone | null) => androidUi.set({ savedPhone });
-export const uiUnreadable = (unreadableSave: AndroidUi["unreadableSave"]) => androidUi.set({ unreadableSave });
+export const uiUnreadable = (unreadableSave: AndroidUi["unreadableSave"]) => {
+	androidUi.set({ unreadableSave });
+	cardCame(unreadableSave);
+};
 export const uiDeletes = (deletes: AndroidUi["deletes"]) => androidUi.set({ deletes });
 export const uiDownloads = (downloads: AndroidUi["downloads"]) => androidUi.set({ downloads });
+/** The landing cards already there: one that a receive hid and put back is not a new one. */
+const cardsCame = new WeakSet<object>();
+/** A card came while the human check had the phone's screen: Phones opens once it stops asking. */
+let cardWaits = false;
+/** The phone layout's landing cards are in the Phones sheet: a new one opens it. */
+function cardCame(card: object | null) {
+	if (!card || cardsCame.has(card)) return;
+	cardsCame.add(card);
+	const s = androidUi.get();
+	if (s.layout !== "stack" || s.phase !== "landing") return;
+	if (s.humanAsks) cardWaits = true;
+	else uiPhonesOpen(true);
+}
 /** A share's card that still sends (not sent, not ended), and a receive that still runs (not ended). */
 const sends = (share: ShareUi | null) => !!share && share.stage !== "sent" && share.stage !== "ended";
 const arrives = (receive: ReceiveUi | null) => !!receive && receive.stage !== "ended";
@@ -899,9 +915,19 @@ export function switchView(p: SwitchProgress): { title: string; save: SwitchRow;
 			: { name: gettingRow(p.to), fig: AFTER_SWITCH, bar: null },
 	};
 }
-export const uiReceive = (receive: ReceiveUi | null) => androidUi.set({ receive });
+export const uiReceive = (receive: ReceiveUi | null) => {
+	const appears = !androidUi.get().receive;
+	androidUi.set({ receive });
+	// The card's later stages are the same card.
+	if (appears) cardCame(receive);
+};
 export const uiWelcome = (welcome: AndroidUi["welcome"]) => androidUi.set({ welcome });
-export const uiOldSave = (oldSave: AndroidUi["oldSave"]) => androidUi.set({ oldSave });
+export const uiOldSave = (oldSave: AndroidUi["oldSave"]) => {
+	// A card that replaces one (its note) is the same card.
+	if (oldSave && androidUi.get().oldSave) cardsCame.add(oldSave);
+	androidUi.set({ oldSave });
+	cardCame(oldSave);
+};
 export const uiLoad = (load: Partial<Pick<AndroidUi, "canLoad" | "loading" | "loadNote" | "loadRelease">>) => androidUi.set(load);
 
 export const uiPortal = (portal: PortalUi) => androidUi.set({ portal });
@@ -1086,6 +1112,10 @@ export const uiSheetClosed = () => androidUi.set((s) => ({ bench: { ...s.bench, 
 export const uiHumanAsks = (humanAsks: boolean) => {
 	androidUi.set({ humanAsks });
 	const s = androidUi.get();
+	if (!humanAsks && cardWaits) {
+		cardWaits = false;
+		if (s.layout === "stack" && s.phase === "landing") uiPhonesOpen(true);
+	}
 	if (!humanAsks || s.layout !== "stack") return;
 	const item = tabBarShown(s), held = !!document.activeElement?.closest("#android-side, #android-bottom");
 	uiSheetClosed();

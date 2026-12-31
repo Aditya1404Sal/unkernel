@@ -2842,7 +2842,12 @@ panel's rows, tiles and settings with their components.
   quarter of its height (80 px at most, `dragCloses`) closes it, a shorter
   one springs back; a sheet that goes during a drag (lost capture, a
   crossing, the accept card) keeps no offset (`settleSheets`) and closes
-  nothing. A crossing keeps the open part: a panel's sheet is the
+  nothing. Before Start the cards of a share that arrives, of an older
+  release's save and of a save this page cannot read are in the Phones
+  sheet, so in the phone layout one that appears opens it (`cardCame` in
+  `android-ui.ts`): once, so a sheet the person closed stays closed until
+  the next new card, and after the human check where the check is asking.
+  A crossing keeps the open part: a panel's sheet is the
   side panel on a wide page and the sheet again back on a phone, More is
   Settings on a wide page and More again; a wide page with both a panel and
   a bottom tab open shows only the bottom tab's sheet in the phone layout
