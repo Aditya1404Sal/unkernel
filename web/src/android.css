@@ -153,8 +153,16 @@ button.ai-say:hover .ai-text { text-decoration: underline; text-decoration-color
 	border-radius: 18px; background: #000;
 }
 #fb { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; }
-/* The focus ring inside the screen, which clips what is outside. */
-#fb:focus-visible { outline-offset: -2px; }
+/* Keyboard focus over the phone's picture and on Full screen's black: the ink between two bands of the paper, so it
+   reads on any colour in both themes. The screen clips what is outside it, so its own ring is drawn inside its edge. */
+#android #left:fullscreen :focus-visible, #android .android-screen > button.files-hud:focus-visible {
+	outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 6px var(--paper);
+}
+#android #left #fb:focus-visible { outline: none; box-shadow: none; }
+#android .android-screen:has(> #fb:focus-visible)::before {
+	content: ""; position: absolute; inset: 0; z-index: 4; border-radius: inherit; pointer-events: none;
+	box-shadow: inset 0 0 0 2px var(--paper), inset 0 0 0 4px var(--ink), inset 0 0 0 6px var(--paper);
+}
 
 /* The files portal (FilesPortal.tsx) on the stage while files move: #files-portal, a button 104 x 150 px at
    --portal-size 104 (a number; its art scales with it), its middle at the left and top FilesPortal.tsx gives it

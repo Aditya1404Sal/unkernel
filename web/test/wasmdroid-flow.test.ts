@@ -101,6 +101,9 @@ test("captchaIn: onAsk says when Cloudflare starts and stops asking the person (
 	const ui = await import("../src/android-ui.ts");
 	const was = ui.androidUi.get();
 	t.after(() => ui.androidUi.set(was));
+	const doc = (globalThis as { document?: unknown }).document;
+	(globalThis as { document?: unknown }).document = { activeElement: null, getElementById: () => null };
+	t.after(() => { (globalThis as { document?: unknown }).document = doc; });
 	for (const [layout, want] of [["stack", null], ["wide", "phones"]] as const) {
 		ui.androidUi.set((s) => ({ layout, humanAsks: false, bench: { ...s.bench, panel: "phones" } }));
 		ui.uiHumanAsks(true);
@@ -108,4 +111,37 @@ test("captchaIn: onAsk says when Cloudflare starts and stops asking the person (
 	}
 	ui.uiHumanAsks(false);
 	assert.equal(ui.androidUi.get().humanAsks, false);
+});
+
+test("captchaIn's ask: a focus in the sheet it closes goes to the sheet's tab bar item (else the stage); a focus elsewhere stays", async (t) => {
+	const ui = await import("../src/android-ui.ts");
+	const was = ui.androidUi.get();
+	t.after(() => ui.androidUi.set(was));
+	const focused: string[] = [];
+	let active: { closest: (sel: string) => object | null } | null = null;
+	const g = globalThis as { document?: unknown };
+	const doc = g.document;
+	g.document = { get activeElement() { return active; }, getElementById: (id: string) => ({ id, focus: () => focused.push(id) }) };
+	t.after(() => { g.document = doc; });
+	const inSheet = { closest: (sel: string) => (sel.split(",").map((x) => x.trim()).includes("#android-side") ? {} : null) };
+	const outside = { closest: () => null };
+	const cases = [
+		["in a panel's sheet", "stack", { panel: "phones", bottomOpen: false }, inSheet, ["tabbar-phones"]],
+		["in a bottom tab's sheet", "stack", { panel: null, bottomOpen: true, bottom: "logcat" }, inSheet, ["tabbar-debug"]],
+		["in a sheet with no item", "stack", { panel: null, bottomOpen: false }, inSheet, ["android-stage"]],
+		["elsewhere", "stack", { panel: "files", bottomOpen: false }, outside, []],
+		["on a wide page", "wide", { panel: "phones", bottomOpen: false }, inSheet, []],
+	] as const;
+	for (const [name, layout, bench, a, want] of cases) {
+		focused.length = 0;
+		active = a;
+		ui.androidUi.set((s) => ({ layout, humanAsks: false, bench: { ...s.bench, ...bench } }));
+		ui.uiHumanAsks(true);
+		assert.deepEqual(focused, want, name);
+		assert.equal(ui.androidUi.get().bench.panel, layout === "stack" ? null : bench.panel, name);
+	}
+	// The check's end moves nothing.
+	focused.length = 0;
+	ui.uiHumanAsks(false);
+	assert.deepEqual(focused, []);
 });

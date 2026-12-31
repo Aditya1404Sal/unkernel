@@ -1081,10 +1081,17 @@ export const sheetShows = (s: AndroidUi, accept: boolean): boolean =>
 	s.layout === "stack" && (accept || panelShown(s) !== null || (s.bench.bottomOpen && s.bench.bottom !== "terminal"));
 /** Closes the phone layout's sheet, a side panel's or a bottom tab's. */
 export const uiSheetClosed = () => androidUi.set((s) => ({ bench: { ...s.bench, panel: null, bottomOpen: false }, relayBack: null }));
-/** The human check starts or ends asking the person; as it starts, the phone layout's open sheet closes, so the check in the phone's screen shows whole. */
+/**
+ * The human check starts or ends asking the person; as it starts, the phone layout's open sheet closes, so the check in
+ * the phone's screen shows whole, and a focus in the sheet goes to its tab bar item, as a Close's does (else the stage).
+ */
 export const uiHumanAsks = (humanAsks: boolean) => {
 	androidUi.set({ humanAsks });
-	if (humanAsks && androidUi.get().layout === "stack") uiSheetClosed();
+	const s = androidUi.get();
+	if (!humanAsks || s.layout !== "stack") return;
+	const item = tabBarShown(s), held = !!document.activeElement?.closest("#android-side, #android-bottom");
+	uiSheetClosed();
+	if (held) document.getElementById(item ? TABBAR_IDS[item] : "android-stage")?.focus({ preventScroll: true });
 };
 /** Opens the command list or the shortcuts list (null: neither). */
 export const uiPalette = (palette: BenchUi["palette"]) => androidUi.set((s) => ({ bench: { ...s.bench, palette } }));

@@ -760,4 +760,8 @@ test("touch: the specificity the touch checks use", () => {
 	const get = fakeAt("html", "div#android", "div.b-tree-row", "button.b-btn.small.b-tree-get");
 	assert.equal(reach({ sel: "#android .b-rec .b-btn, #android .b-tree-row .b-btn", decls: {} }, get)!.join(), "1,2,0");
 	assert.equal(reach({ sel: "#android .b-rec .b-btn", decls: {} }, get), null);
+	// :has() is read, and throws only where an element's match comes to it (a fake element has no children).
+	assert.equal(reach({ sel: "#android .android-screen:has(> #fb)::before", decls: {} }, get, "before"), null);
+	assert.throws(() => matches(fakeAt("div#android", "div.android-screen"), "#android .android-screen:has(> #fb)"), /:has\(> #fb\)/);
+	assert.deepEqual(specificity(".a:has(> .b, #c)"), [1, 1, 0]);
 });

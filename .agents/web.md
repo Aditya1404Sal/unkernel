@@ -2945,7 +2945,8 @@ panel's rows, tiles and settings with their components.
     states (Checking, Getting Android N ready
     with a green fill line, Starting), under it the human check `#ts`
     (compact where its room is under 300 px, `turnstileSize`; as it starts
-    to ask the person, `humanAsks`, the phone layout's open sheet closes, and
+    to ask the person, `humanAsks`, the phone layout's open sheet closes, a
+    focus in it going to the sheet's tab bar item (else the stage), and
     New phone's sheet opened meanwhile says the check is on the phone) and the
     states' controls (`#download-again`, `#boot-fresh`, `#copy-link`,
     `#copy-link-text`, `#retry`, the report's links); where the browser, the
@@ -3492,7 +3493,11 @@ panel's rows, tiles and settings with their components.
   Every keyboard focus ring in `#android` is its theme's ink (`#android
   :focus-visible`, the fields' border and ring too), as the AI strip's
   are, so blue means only that the AI acts (the save and share cards'
-  links and the drawer toast's icon are the ink too); outside `#android` the site
+  links and the drawer toast's icon are the ink too). Over the phone's
+  picture and on Full screen's black a ring is the ink between two bands
+  of the paper, so it reads on any colour: everything in Full screen and
+  the HUD's button on the screen, and the screen's own (`#fb`) drawn
+  inside its edge, which clips what is outside; outside `#android` the site
   keeps style.css's accent ring (`web/test/agent-badge.test.ts`).
 - **No pills**: every control on the page is unkernel's `.btn` / `.btn-sm`
   (a rounded rectangle, 8 px or 6 px corners, a quiet tint, a hairline edge;

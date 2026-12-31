@@ -20,6 +20,7 @@ import { AGENT_NONE, agentDot, agentStop, agentSwitch, agentTile, androidUi, set
 import {
 	ACCEPT_ADDR, ACCEPT_NET, ACCEPT_REFUSE_NOTE, ACCEPT_WORDS_NOTE, ASK_MINE_NOTE, STATUS_AI_DRIVING, STATUS_AI_TURN, askLet, askLetNote,
 } from "../src/wasmdroid-text.ts";
+import { compareSpecificity, specificity } from "./fake-element.ts";
 import { fakeClock } from "./fake-clock.ts";
 import { loadTsx } from "./load-tsx.ts";
 import { findAll, runHooks } from "./run-hooks.ts";
@@ -266,14 +267,31 @@ test("badge: blue is the only tone; no amber, green or red ring; every focus rin
 	}
 	// So is every focus ring in the workbench (android.css and bench.css, both themes' rules): the ink, never the accent,
 	// the AI's blue or a colour of its own. style.css's ring and its fields' (the accent) turn the ink under #android only.
+	// Over the phone's picture and on Full screen's black a ring is the ink between two bands of the paper, so it reads
+	// on any colour in both themes: one rule for everything in Full screen and the HUD's button on the screen, and the
+	// screen's own ring drawn inside its edge (the screen clips what is outside it).
+	const TWO_TONE = "#android #left:fullscreen :focus-visible, #android .android-screen > button.files-hud:focus-visible";
+	assert.deepEqual(rule(TWO_TONE), { outline: "2px solid var(--ink)", "outline-offset": "2px", "box-shadow": "0 0 0 6px var(--paper)" });
+	assert.deepEqual(rule("#android #left #fb:focus-visible"), { outline: "none", "box-shadow": "none" });
+	assert.deepEqual(rule("#android .android-screen:has(> #fb:focus-visible)::before"), {
+		content: '""', position: "absolute", inset: "0", "z-index": "4", "border-radius": "inherit", "pointer-events": "none",
+		"box-shadow": "inset 0 0 0 2px var(--paper), inset 0 0 0 4px var(--ink), inset 0 0 0 6px var(--paper)",
+	});
 	const rings = [...RULES, ...BENCH_RULES].filter((r) => r.sel.includes(":focus-visible"));
 	assert.ok(rings.length >= 15, String(rings.length));
 	for (const r of rings) {
 		const v = Object.values(r.decls).join(";");
 		assert.ok(!/var\(--(color-accent|ai|ai-fill)\)|#[0-9a-f]{3,8}\b|rgba?\(/i.test(v), `${r.sel}: ${v}`);
 		for (const k of ["outline", "outline-color", "border-color", "box-shadow"]) {
-			if (r.decls[k] && r.decls[k] !== "none") assert.match(r.decls[k], /var\(--ink\)/, `${r.sel}: its ${k} is the ink`);
+			if (!r.decls[k] || r.decls[k] === "none" || (k === "box-shadow" && r.sel === TWO_TONE)) continue;
+			assert.match(r.decls[k], /var\(--ink\)/, `${r.sel}: its ${k} is the ink`);
 		}
+	}
+	// The two-tone rule outranks every other ring (a state counts as a class), so nothing in Full screen keeps a plain one.
+	const spec = (sel: string) => specificity(sel.replace(/:has\(/g, ":is(").replace(/:(?!is\(|not\(|where\()[a-z-]+(?!:)/g, "[data-x]").replace(/\[data-x\]:(before|after)/, "::$1"));
+	const top = spec("#android #left:fullscreen :focus-visible");
+	for (const r of rings.filter((x) => x.sel !== TWO_TONE && !x.sel.startsWith("#android #left #fb") && !x.sel.includes("::before"))) {
+		for (const alt of r.sel.split(/,(?![^()]*\))/).map((x) => x.trim())) assert.ok(compareSpecificity(top, spec(alt)) > 0, `${alt} outranks the two-tone ring`);
 	}
 	assert.deepEqual(rule("#android :focus-visible", BENCH_RULES), { "outline-color": "var(--ink)" });
 	assert.deepEqual(rule("#android .field:focus-visible", BENCH_RULES), {

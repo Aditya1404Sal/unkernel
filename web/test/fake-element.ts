@@ -4,7 +4,8 @@
 // control): its tag, id, classes and attributes, and its parent. Selectors are matched as a browser does for the parts
 // the page's sheets and focus.ts write: lists, tags, #ids, .classes, [attr] and [attr=value], :is(), :where() and
 // :not(), the descendant and child combinators. Anything else (a state such as :hover) throws, so a test never
-// passes on a selector it cannot read. specificity() is the CSS one.
+// passes on a selector it cannot read; :has() throws only where an element's match comes to it (an element has no
+// children here). specificity() is the CSS one.
 
 export interface FakeEl {
 	tagName: string;
@@ -59,7 +60,7 @@ function splitList(s: string): string[] {
 	return out.filter(Boolean);
 }
 
-type Simple = { kind: "tag" | "id" | "class"; name: string } | { kind: "attr"; name: string; value: string | null } | { kind: "is" | "where" | "not"; list: string[] };
+type Simple = { kind: "tag" | "id" | "class"; name: string } | { kind: "attr"; name: string; value: string | null } | { kind: "is" | "where" | "not" | "has"; list: string[] };
 /** One compound selector's simple parts, in order; its pseudo-element (::before) apart. */
 function compound(s: string): { parts: Simple[]; pseudo: string | null } {
 	const parts: Simple[] = [];
@@ -89,13 +90,13 @@ function compound(s: string): { parts: Simple[]; pseudo: string | null } {
 		} else if (c === ":") {
 			i++;
 			const fn = name();
-			if (s[i] !== "(" || !["is", "where", "not"].includes(fn)) throw new Error(`selector: :${fn} in ${s}`);
+			if (s[i] !== "(" || !["is", "where", "not", "has"].includes(fn)) throw new Error(`selector: :${fn} in ${s}`);
 			let depth = 0, j = i;
 			for (; j < s.length; j++) {
 				if (s[j] === "(") depth++;
 				else if (s[j] === ")" && --depth === 0) break;
 			}
-			parts.push({ kind: fn as "is" | "where" | "not", list: splitList(s.slice(i + 1, j)) });
+			parts.push({ kind: fn as "is" | "where" | "not" | "has", list: splitList(s.slice(i + 1, j)) });
 			i = j + 1;
 		} else throw new Error(`selector: ${s}`);
 	}
@@ -136,6 +137,7 @@ function matchesCompound(el: FakeEl, c: string): boolean {
 			case "attr": return p.name in el.attrs && (p.value === null || el.attrs[p.name] === p.value);
 			case "is": case "where": return p.list.some((x) => matches(el, x));
 			case "not": return !p.list.some((x) => matches(el, x));
+			case "has": throw new Error(`selector: :has(${p.list.join(", ")}) in ${c}`);
 		}
 	});
 }
@@ -162,7 +164,7 @@ export const pseudoOf = (sel: string): string | null => {
 	return compound(parts[parts.length - 1]!.c).pseudo;
 };
 
-/** CSS specificity [ids, classes, types] of one complex selector: :is() and :not() count their most specific argument, :where() none. */
+/** CSS specificity [ids, classes, types] of one complex selector: :is(), :not() and :has() count their most specific argument, :where() none. */
 export function specificity(sel: string): [number, number, number] {
 	const out: [number, number, number] = [0, 0, 0];
 	for (const { c } of complex(sel)) {
@@ -172,7 +174,7 @@ export function specificity(sel: string): [number, number, number] {
 			if (p.kind === "id") out[0]++;
 			else if (p.kind === "class" || p.kind === "attr") out[1]++;
 			else if (p.kind === "tag") out[2]++;
-			else if (p.kind === "is" || p.kind === "not") {
+			else if (p.kind === "is" || p.kind === "not" || p.kind === "has") {
 				const most = p.list.map(specificity).sort(compareSpecificity).at(-1)!;
 				for (let k = 0; k < 3; k++) out[k]! += most[k]!;
 			}
