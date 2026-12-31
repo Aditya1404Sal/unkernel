@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The notices (bench.css .b-notices), stacked at the stage's bottom right (in the phone layout at its top): each a card with its icon, words, actions and
-// Close, always mounted and hidden while it is not open (notices.ts noticesOf) or the bell holds it (heldOf: the status
+// Close (an error has none), always mounted and hidden while it is not open (notices.ts noticesOf) or the bell holds it (heldOf: the status
 // bar's, or in the phone layout the top chip's count).
 // #fresh's words and its link are what a check reads ("This restore's screen failed its check (<why>): boot LineageOS
 // fresh"), so Close is an icon. #saved's links are the Save's files again, should the browser hold a download back.
@@ -57,7 +57,8 @@ function Notice({ id, tone, open, alert, labelledBy, describedBy, children }: {
 		<section id={id} className="b-notice" data-tone={tone} hidden={!open} role={alert ? "alert" : undefined} aria-labelledby={labelledBy} aria-describedby={describedBy}>
 			<span className="b-notice-icon" aria-hidden="true">{ICONS[tone]}</span>
 			<div className="b-notice-body">{children}</div>
-			<button type="button" className="b-notice-close" aria-label={CLOSE_LABEL} title={CLOSE_LABEL} onClick={() => close(id)}><CloseIcon size={13} /></button>
+			{/* An error stays: the phone under it is empty, and nothing would bring the card back. */}
+			{tone !== "error" && <button type="button" className="b-notice-close" aria-label={CLOSE_LABEL} title={CLOSE_LABEL} onClick={() => close(id)}><CloseIcon size={13} /></button>}
 		</section>
 	);
 }

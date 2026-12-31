@@ -56,7 +56,10 @@ test("notices: each v12 note becomes a notice with its tone, its words and its a
 		assert.match(c, new RegExp(`data-tone="${tone}"`), id);
 		assert.ok(!/ hidden=""/.test(c.slice(0, c.indexOf(">"))), `${id} shows`);
 		assert.match(c, /class="b-notice-icon"[^>]*><svg/, `${id} has its icon`);
-		assert.match(c, new RegExp(`<button type="button" class="b-notice-close" aria-label="${CLOSE_LABEL}"`), `${id} has Close`);
+		const close = new RegExp(`<button type="button" class="b-notice-close" aria-label="${CLOSE_LABEL}"`);
+		// An error stays: the phone under it is empty, and nothing would bring the card back.
+		if (tone === "error") assert.doesNotMatch(c, /b-notice-close/, `${id} has no Close`);
+		else assert.match(c, close, `${id} has Close`);
 	}
 	assert.equal(words(card(page, "relay-down")), relayDownText("relay.example.com", false) + USE_OURS_LABEL);
 	assert.match(card(page, "relay-down"), /<button id="relay-ours" type="button"/);
@@ -118,12 +121,12 @@ test("notices: Close hides one until its cause comes again", async (t) => {
 	};
 	const open = (id: NoticeId) => find(stack.render(), (e) => e.props.id === id).props.open;
 	press("phones-warn");
-	assert.deepEqual([open("phones-warn"), ids().includes("phones-warn"), open("fresh")], [false, false, true]);
+	assert.deepEqual([open("phones-warn"), ids().includes("phones-warn"), open("saved")], [false, false, true]);
 	assert.deepEqual(focused, ["the next notice's Close"], "the focus goes to the next open notice's Close");
 	// The last one: the bell; in the phone layout, where the status bar's bell does not show and the chip's count went with
 	// the last notice, the stage.
 	nextClose = null;
-	press("fresh");
+	press("relay-down");
 	assert.deepEqual(focused.at(-1), "status-bell");
 	hiddenBell = true;
 	press("saved");

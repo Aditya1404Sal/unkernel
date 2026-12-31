@@ -3066,8 +3066,9 @@ panel's rows, tiles and settings with their components.
   serve, or a page that did not load), `#fresh` (a restore whose screen
   failed its check, with the link that boots fresh), `#saved` (a Save's
   three files and how to restore them), `#relay-down`, `#last-stopped` (the
-  last visit stopped), `#phones-warn` and `#low-memory`. Each card has
-  Close, which hides it until its cause comes again; the bell's hold ends
+  last visit stopped), `#phones-warn` and `#low-memory`. Each card but an
+  error's (`#android-error`, `#fresh`) has Close, which hides it until its
+  cause comes again; the bell's hold ends
   the same way, so a notice whose cause comes after the bell's press (a
   failed start's card, say) shows while those it holds stay behind it. In
   the phone layout the chip's count `#chip-bell` is the bell, and the hold
