@@ -306,6 +306,8 @@ export interface AndroidUi {
 	phase: "landing" | "phone";
 	/** The workbench ("wide") or the phone layout ("stack"); setLayout. */
 	layout: "wide" | "stack";
+	/** Full screen is on (#left fills the screen: uiFull, from android-main.tsx). */
+	full: boolean;
 	/** What the workbench has open (BenchUi). */
 	bench: BenchUi;
 	/**
@@ -463,7 +465,7 @@ export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: null, relayPick: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpusOffered: [], cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null, humanAsks: false,
-	copyText: null, layout: "stack", bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: [], closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
+	copyText: null, layout: "stack", full: false, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: [], closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, downloads: {}, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
@@ -472,6 +474,9 @@ export const androidUi = createStore<AndroidUi>({
 	debug: { phone: 0, phones: { 0: PHONE_DEBUG_NONE } }, numbered: false, agent: { phone: 0, phones: {}, human: false, relay: "unknown", setUp: setUpSeen((k) => localStorage.getItem(k)) }, tab: null, saveName: null,
 	phones: { groups: [], toast: null }, openAsk: null, newPick: false,
 });
+
+/** Full screen came on or went (the browser's fullscreenchange). */
+export const uiFull = (full: boolean) => androidUi.set({ full });
 
 /** A field of the page's UI state; the component re-renders when it changes. A render to text (the tests) reads it too. */
 export function useAndroidUi<U>(select: (s: AndroidUi) => U): U {

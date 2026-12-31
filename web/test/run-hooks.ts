@@ -3,7 +3,8 @@
 // A function component run with no DOM, for what React's server renderer never runs: its effects and its handlers.
 // runHooks keeps the component's hooks between renders (state, reducers, refs, memos, ids, the store's snapshot), renders again
 // while a state set during a render changed something, then runs the effects whose deps changed, and renders again
-// after an effect set state; unmount() runs the cleanups. find() searches the elements a render returned.
+// after an effect set state; unmount() runs the cleanups. find() searches the elements a render returned. With effects
+// off, stale() says what React's store subscription decides: whether a store read of the last render answers another value now.
 import * as React from "react";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 
@@ -19,10 +20,12 @@ export interface Hooked {
 	readonly out: ReactNode;
 	/** Runs every effect's cleanup. */
 	unmount(): void;
+	/** A store read (useSyncExternalStore) of the last render answers another value now: React would render it again. */
+	stale(): boolean;
 }
 
-export function runHooks<P>(component: (props: P) => ReactNode, props: P): Hooked {
-	const slots: unknown[] = [], effectAt = new Set<number>();
+export function runHooks<P>(component: (props: P) => ReactNode, props: P, opts: { effects?: boolean } = {}): Hooked {
+	const slots: unknown[] = [], effectAt = new Set<number>(), reads = new Map<number, { snapshot: () => unknown; value: unknown }>();
 	let at = 0, dirty = false, out: ReactNode = null, queued: Array<() => void> = [];
 	const effect = (create: () => (() => void) | void, deps?: Deps) => {
 		const i = at++;
@@ -78,8 +81,9 @@ export function runHooks<P>(component: (props: P) => ReactNode, props: P): Hooke
 			return slots[i];
 		},
 		useSyncExternalStore<T>(_subscribe: unknown, snapshot: () => T) {
-			at++;
-			return snapshot();
+			const value = snapshot();
+			reads.set(at++, { snapshot, value });
+			return value;
 		},
 		useContext: (ctx: { _currentValue: unknown }) => ctx._currentValue,
 		useEffect: effect,
@@ -103,7 +107,7 @@ export function runHooks<P>(component: (props: P) => ReactNode, props: P): Hooke
 		}
 		const effects = queued;
 		queued = [];
-		for (const e of effects) e();
+		if (opts.effects !== false) for (const e of effects) e();
 	};
 	return {
 		render() {
@@ -123,6 +127,7 @@ export function runHooks<P>(component: (props: P) => ReactNode, props: P): Hooke
 				if (typeof e?.cleanup === "function") e.cleanup();
 			}
 		},
+		stale: () => [...reads.values()].some((r) => !Object.is(r.snapshot(), r.value)),
 	};
 }
 

@@ -10,7 +10,8 @@ import { transformWithOxc } from "vite";
 async function moduleUrl(url: URL): Promise<string> {
 	const { code } = await transformWithOxc(readFileSync(url, "utf8"), url.pathname, { lang: "tsx", jsx: { runtime: "automatic" } });
 	let out = code;
-	for (const spec of new Set([...code.matchAll(/\bfrom\s*"([^"]+)"/g)].map((m) => m[1]!))) {
+	// A specifier ends its statement: the words "from " in a component's text name no import.
+	for (const spec of new Set([...code.matchAll(/\bfrom\s*"([^"]+)";/g)].map((m) => m[1]!))) {
 		const to = !spec.startsWith(".") ? import.meta.resolve(spec)
 			: spec.endsWith("?url") ? `data:text/javascript,${encodeURIComponent(`export default ${JSON.stringify(new URL(spec, url).pathname)};`)}`
 			: spec.endsWith(".tsx") ? await moduleUrl(new URL(spec, url)) : new URL(spec, url).href;

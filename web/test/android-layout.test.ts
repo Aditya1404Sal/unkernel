@@ -11,6 +11,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import type { ReactElement, ReactNode } from "react";
 import { badgeStrip } from "../src/agent-badge.ts";
 import type { LinkUi } from "../src/agent-link.ts";
 import { AGENT_NONE, type AgentUi } from "../src/android-ui.ts";
@@ -1270,8 +1271,9 @@ test("phones: New phone's Start foot sticks at the sheet's own edge, its height 
 
 test("sheets: the AI's accept card is a sheet in the phone layout, out of #left and in the sheet's row", async (t) => {
 	const badge = tsxSrc("AgentBadge.tsx");
-	// Decided as it draws: the phone layout, not full screen, the accept card; portalled into #android (the page's grid).
-	assert.match(badge, /const sheet = stack && !full && b\?\.card === "accept";/);
+	// Decided as it draws, by Page's condition (acceptSheet: the phone layout, not full screen, the accept card); portalled
+	// into #android (the page's grid).
+	assert.match(badge, /const sheet = useAndroidUi\(acceptSheet\);/);
 	assert.match(badge, /createPortal\(<div id="ai-accept-sheet" className="ai-sheet b-sheet"><SheetGrab \/>\{section\}<\/div>, sheetHost\)/);
 	// The focus in the card goes with it when it moves (a crossing while it shows).
 	assert.match(badge, /if \(whereWas\.current !== where\) \{\n\t\tmoved\.current = focusAt\(bar\.current\);\n\t\twhereWas\.current = where;\n\t\}/);
@@ -1311,6 +1313,68 @@ test("sheets: the AI's accept card is a sheet in the phone layout, out of #left 
 	ui.androidUi.set({ layout: "wide" });
 	link("asking");
 	assert.equal(acceptSheet(ui.androidUi.get()), false, "a wide page has the card in #left's strip");
+});
+
+test("sheets: one condition places the accept card for Page and the badge, also in full screen, and the AI's steps draw Page no more", async (t) => {
+	const ui = await phoneLayout(t, true);
+	const { acceptSheet } = await import("../src/agent-badge.ts");
+	const { loadTsx } = await import("./load-tsx.ts");
+	const { runHooks } = await import("./run-hooks.ts");
+	const { Page } = await loadTsx(new URL("../src/components/android/Page.tsx", import.meta.url)) as { Page: () => ReactNode };
+	const { AgentBadge } = await loadTsx(new URL("../src/components/android/AgentBadge.tsx", import.meta.url)) as { AgentBadge: () => ReactNode };
+	// Full screen as the browser has it and as the store does (android-main.tsx follows the browser's).
+	const doc = { fullscreenElement: null as object | null, activeElement: null, getElementById: (id: string) => (id === "android" ? { nodeType: 1 } : null),
+		querySelector: () => null, addEventListener() {}, removeEventListener() {} };
+	stubGlobal(t, "document", doc);
+	const full = (on: boolean) => {
+		doc.fullscreenElement = on ? {} : null;
+		ui.androidUi.set({ full: on });
+	};
+	const phone = ui.androidUi.get().agent.phone;
+	const link = (state: LinkUi["state"]) => ui.uiAgent(phone, () => ({ ...AGENT_NONE, link: { on: true, state, shown: null, words: null, who: null, path: null } }));
+	// Page's store reads as React compares them: a read that answers another value draws Page again (no DOM, no effects).
+	const page = runHooks(Page, {}, { effects: false });
+	page.render();
+	let draws = 0;
+	const then = (f: () => void) => {
+		f();
+		if (!page.stale()) return;
+		draws++;
+		page.render();
+	};
+	const accept = () => (page.out as ReactElement<Record<string, unknown>>).props["data-accept"];
+	// Where the badge draws the card: the strip in #left, or the sheet in #android.
+	const badge = () => {
+		const b = runHooks(AgentBadge, {});
+		const [top, sheet] = (b.render() as ReactElement<{ children: [ReactElement<{ children: unknown }>, unknown] }>).props.children;
+		b.unmount();
+		return { strip: !!top.props.children, sheet: !!sheet };
+	};
+	// The AI drives a person's phone, a step at a time, in both layouts.
+	for (const layout of ["wide", "stack"] as const) {
+		then(() => ui.androidUi.set({ layout }));
+		then(() => link("connected"));
+		draws = 0;
+		then(() => ui.uiAgent(phone, () => ({ state: "driving" })));
+		for (let i = 1; i <= 20; i++) then(() => {
+			ui.uiAgent(phone, () => ({ step: `made-up step ${i}` }));
+			ui.uiAgentStep(phone, `made-up step ${i}`, "ai");
+		});
+		assert.equal(draws, 0, `${layout}: the AI's steps draw Page no more`);
+		then(() => ui.uiAgent(phone, () => AGENT_NONE));
+	}
+	// The accept card in the phone layout: Page draws once as it comes, and the badge has it in the sheet.
+	draws = 0;
+	then(() => link("asking"));
+	assert.deepEqual([draws, accept(), acceptSheet(ui.androidUi.get()), badge()], [1, true, true, { strip: false, sheet: true }]);
+	// Full screen shows #left alone: the card stays in its strip, and Page (data-accept) and the tab bar say the same.
+	then(() => full(true));
+	assert.deepEqual([draws, accept(), acceptSheet(ui.androidUi.get()), badge()], [2, undefined, false, { strip: true, sheet: false }], "full screen: the card in #left's strip");
+	then(() => full(false));
+	assert.deepEqual([draws, accept(), acceptSheet(ui.androidUi.get()), badge()], [3, true, true, { strip: false, sheet: true }]);
+	then(() => link("waiting"));
+	assert.deepEqual([draws, accept()], [4, undefined]);
+	assert.match(readFileSync(new URL("../src/android-main.tsx", import.meta.url), "utf8"), /document\.addEventListener\("fullscreenchange", \(\) => uiFull\(!!document\.fullscreenElement\)\);/);
 });
 
 test("sheets: a sheet that goes during a drag keeps no offset when it shows again", async (t) => {

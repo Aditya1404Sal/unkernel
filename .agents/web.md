@@ -2755,7 +2755,8 @@ its closure until
 first statement of its module, before `main()` loads the human check.
 `android.html` has two module scripts, which the browser downloads at
 once and runs in their order: `src/android-main.tsx` renders the page
-(`src/components/android/`, `src/android.css`), then `src/android.ts`
+(`src/components/android/`, `src/android.css`) and keeps full screen in
+the store (`full`, from `fullscreenchange`), then `src/android.ts`
 runs, so every element exists when that module takes it by id;
 `src/android-ui.ts` is the page's store, which `src/android.ts` feeds
 (the status lines at most once a frame; `web/test/android-ui.test.ts`).
@@ -2900,7 +2901,9 @@ panel's rows, tiles and settings with their components.
     is lit while its sheet shows, a bottom tab's too (`tabBarShown`: Logcat
     and Crashes Debug's, the AI's steps AI's, Transfers Files', the
     terminal and Internet More's). While the AI's accept card is the sheet
-    (`acceptSheet`, the condition of `data-accept`), AI alone is lit,
+    (`acceptSheet`, the one condition of `data-accept` and of the badge's
+    sheet, so Page draws again only when it changes, not at each AI step;
+    in full screen the card stays in `#left`'s strip), AI alone is lit,
     expanded with the card's sheet (`aria-controls` `ai-accept-sheet`), and a
     press on an item does nothing, so a press does not put another sheet in
     the card's place; the sheet open before it comes back once the card
@@ -2927,7 +2930,8 @@ panel's rows, tiles and settings with their components.
     (`Phone.tsx`: the frame, the screen `.android-screen` with `#fb`, the
     AI's strip over the phone (its pill and its cards, `AgentBadge.tsx`; in
     the phone layout the accept card is a sheet instead, `.ai-sheet` in
-    `#android`, the one sheet while it shows, `data-accept`)
+    `#android`, the one sheet while it shows, `data-accept`, but in full
+    screen)
     and its tap mark on the screen (`TapMark`: each AI tap's place for
     `TAP_MARK_MS`, from `onTap`; a still dot under reduced motion; the
     strip's focus rings are the ink, its blue only the AI's), the files portal; Full screen shows `#left`

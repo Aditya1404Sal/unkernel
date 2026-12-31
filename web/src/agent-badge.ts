@@ -155,9 +155,12 @@ export function badgeStrip(a: AgentUi, o: Pick<BadgeOpts, "hidden" | "viewer">):
 	return a.by === "agent" || !!a.link?.on || a.state === "stopped";
 }
 
-/** The accept card is the phone layout's one sheet (Page.tsx data-accept); the tab bar lights AI and ignores presses. */
+/**
+ * The accept card is the phone layout's one sheet (Page.tsx data-accept, AgentBadge.tsx's sheet), not in full screen,
+ * where #left alone shows it in its strip; the tab bar lights AI and ignores presses.
+ */
 export const acceptSheet = (s: AndroidUi): boolean =>
-	s.layout === "stack" && badgeOf(agentOf(s), { name: s.tab?.name ?? "", hidden: s.ended, viewer: shareArrives(s) })?.card === "accept";
+	s.layout === "stack" && !s.full && badgeOf(agentOf(s), { name: s.tab?.name ?? "", hidden: s.ended, viewer: shareArrives(s) })?.card === "accept";
 
 /**
  * The tab's title: "The AI needs you · <name>" while the hand-over card is up, "An AI wants to use this phone · <name>"
