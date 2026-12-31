@@ -3214,8 +3214,8 @@ panel's rows, tiles and settings with their components.
     its size (a file's name then ends before it; the row has a hairline
     ring; always shown where nothing hovers, and with a coarse pointer
     Get as .zip is its icon, its name for screen readers; an empty folder
-    has none); a running one stays shown, reading "Getting…" (`aria-busy`,
-    `filesZip`). The room left and the
+    has none); a running one stays shown, reading "Getting…" (on touch
+    beside its icon; `aria-busy`, `filesZip`). The room left and the
     keep note are under the tree; the drop area `#files-drop` ("Drop
     files here · They go to Download · or choose files") is at the foot.
   - Debug (`DebugPanel.tsx`): the app picker (the app under test first,

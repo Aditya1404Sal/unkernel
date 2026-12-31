@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { transformWithOxc } from "vite";
-import { compareSpecificity, fakeAt, matches, pseudoOf, specificity, type FakeEl } from "./fake-element.ts";
+import { compareSpecificity, fakeAt, fakeEl, matches, pseudoOf, specificity, type FakeEl } from "./fake-element.ts";
 
 const web = new URL("..", import.meta.url);
 const text = (path: string): string => readFileSync(new URL(path, web), "utf8");
@@ -545,6 +545,11 @@ test("touch: every side panel's head, Close, small buttons and fields, and Files
 	touchSized(folder, "width");
 	assert.equal(winner(fakeAt("html", "div#android", "aside#android-side.b-side", "section#files-panel.b-panel", "div.b-panel-body", "ul.b-tree", "li", "div.b-tree-row[data-kind=folder]", "button.b-btn.small.b-tree-get", "span.b-tree-get-t"), "clip-path")?.decls["clip-path"], "inset(50%)");
 	assert.equal(winner(inPanel("files-panel", "ul.b-tree", "li", "div.b-tree-row[data-kind=file]", "button.b-btn.small.b-tree-get", "span.b-tree-get-t"), "clip-path"), null, "a file's Get keeps its word");
+	// A running one says so in view: "Getting…" beside its icon, at its words' width.
+	const zipping = inPanel("files-panel", "ul.b-tree", "li", "div.b-tree-row[data-kind=folder]", 'button.b-btn.small.b-tree-get[aria-busy="true"]');
+	assert.equal(winner(fakeEl("span.b-tree-get-t", zipping), "clip-path"), null, "a running zip's words show");
+	assert.ok(!winner(zipping, "width")?.decls.width?.includes("var(--hit)"), "a running zip is its words' width");
+	touchSized(zipping, "height");
 	touchSized(inPanel("files-panel", "div#files-drop.b-files-drop", "span", "button.b-files-choose"), "min-height");
 	// Phones before Start: Recent's Continue and Delete (an icon), the version list, New phone's switches, the drawer's fold.
 	const rec = (...parts: string[]) => inPanel("phones-panel", "section#welcome.b-sec", "div.b-rec", ...parts);

@@ -653,9 +653,10 @@
 	#android .b-side .b-seg > * { min-width: var(--hit); justify-content: center; }
 	#android .b-tools > .b-tool { width: var(--hit); height: var(--hit); }
 	#android .b-tree .b-tree-row { min-height: var(--hit); padding-block: 0; }
-	/* Get as .zip beside a folder is its icon (its name for screen readers), so the folder's name keeps the room. */
-	#android .b-tree-row:not([data-kind="file"]) > .b-tree-get { width: var(--hit); padding: 0; justify-content: center; }
-	#android .b-tree-row:not([data-kind="file"]) .b-tree-get-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+	/* Get as .zip beside a folder is its icon (its name for screen readers), so the folder's name keeps the room; a
+	   running one shows "Getting…" beside it. */
+	#android .b-tree-row:not([data-kind="file"]) > .b-tree-get:not([aria-busy="true"]) { width: var(--hit); padding: 0; justify-content: center; }
+	#android .b-tree-row:not([data-kind="file"]) > .b-tree-get:not([aria-busy="true"]) .b-tree-get-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	#android .b-tree-row > .b-tree-fold { align-self: stretch; }
 	#android .b-files-drop .b-files-choose { display: inline-flex; align-items: center; min-height: var(--hit); padding-inline: 4px; }
 	#android :is(.b-rec > .b-rec-del, .b-phone-name > .b-pen) { align-items: center; justify-content: center; min-width: var(--hit); min-height: var(--hit); }
