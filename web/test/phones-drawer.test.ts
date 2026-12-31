@@ -424,6 +424,6 @@ test("drawer: Saved phones is folded while there are none, open with phones unle
 	assert.deepEqual([foldOpen(null, 0), foldOpen(null, 2), foldOpen(false, 2), foldOpen(true, 0)], [false, true, false, true]);
 	const src = readFileSync(new URL("../src/components/android/PhonesDrawer.tsx", import.meta.url), "utf8");
 	assert.match(src, /const open = foldOpen\(hand, rows\.length\);/);
-	assert.match(src, /<button type="button" className="b-fold" aria-expanded=\{open\} aria-controls="phones-drawer-body" onClick=\{\(\) => setHand\(!open\)\}>/);
+	assert.match(src, /<button type="button" className=\{landing \? "b-fold" : "b-item"\} aria-expanded=\{open\} aria-controls="phones-drawer-body" onClick=\{\(\) => setHand\(!open\)\}>/);
 	assert.match(src, /<div id="phones-drawer-body" className="b-drawer-body" hidden=\{!open\}>/);
 });

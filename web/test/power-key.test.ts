@@ -127,7 +127,7 @@ test("power: Restart opens today's restart question", () => {
 	androidUi.set({ restartAsk: null });
 	// The menu's Restart and This phone's #restart run the one action, which RestartQuestion asks.
 	assert.match(menu(), /<PowerItem id="power-restart" item=\{item\("restart"\)\} icon=\{<RebootIcon [^\n]*\} onPick=\{askRestart\} \/>/);
-	assert.match(part("ThisPhone.tsx"), /<button id="restart" type="button" className="b-link" title=\{note\} onClick=\{askRestart\}>/);
+	assert.match(part("ThisPhone.tsx"), /<button id="restart" type="button" className="b-item" title=\{note\} aria-label=\{RESTART_LABEL\} aria-description=\{note\} onClick=\{askRestart\}>/);
 	assert.match(part("RestartQuestion.tsx"), /<Alert id="restart-ask" open=\{!!ask\}/);
 });
 

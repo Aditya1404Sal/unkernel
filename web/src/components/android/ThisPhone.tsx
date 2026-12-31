@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // This phone (the Phones panel while Android runs): its card (name, facts, save state, Save, Download, Share), the cards
-// those open, Full screen, Restart, then Advanced (Turn off is the power key's). NewTabFoot: the panel's foot.
+// those open. ThisPhoneRows: the first rows of the panel's framed list, Full screen, Restart and Advanced (Turn off is the
+// power key's), which Other phones ends (PhonesPanel.tsx). NewTabFoot: the panel's foot.
 import type { ReactNode } from "react";
 import { androidUi, askRestart, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
 import { uptimeText } from "../../android-view.ts";
@@ -13,9 +14,9 @@ import { LOCAL_RUN, MEMORY_OVERRIDE } from "../../wasmdroid.ts";
 import {
 	CANCEL_LABEL, DELETE_DOWNLOAD_LABEL, DELETE_LABEL, DOWNLOAD_LABEL, DOWNLOAD_TIP, FULL_SCREEN_LABEL, NEW_TAB_NOTE, NEW_TAB_PHONE, NO_STORAGE, RESTART_LABEL, RUNNING_ENDED,
 	RUNNING_STARTING, SAVE_LABEL, SAVE_PHONE_LABEL, SAVE_PHONE_TIP, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THIS_FACTS, THIS_PHONE, canDelete,
-	deleteAsk, deleteDownloadNote, restartNote, savedAgo, thisAndroid, thisSetup,
+	deleteAsk, deleteDownloadNote, restartNote, restartShort, savedAgo, thisAndroid, thisSetup,
 } from "../../wasmdroid-text.ts";
-import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FullscreenIcon, RebootIcon, ShareIcon, StopIcon, TrashIcon } from "../icons.tsx";
+import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FullscreenIcon, RebootIcon, SettingsIcon, ShareIcon, StopIcon, TrashIcon } from "../icons.tsx";
 import { PhoneName } from "./PhoneName.tsx";
 import { BusyWords, FillLine } from "./FillLine.tsx";
 import { SaveCard, SaveNameCard } from "./SaveCards.tsx";
@@ -31,7 +32,6 @@ export function ThisPhone() {
 	const saveProgress = useAndroidUi((s) => s.saveProgress);
 	const save = saveLabel(saving, saveProgress);
 	const ended = useAndroidUi((s) => s.ended);
-	const note = useAndroidUi((s) => restartNote(!!s.savedPhone || !!s.unreadableSave));
 	const noStorage = useAndroidUi((s) => s.noStorage);
 	const confirm = useAndroidUi((s) => s.confirmDelete === "settings");
 	return (
@@ -53,14 +53,25 @@ export function ThisPhone() {
 			<SaveNameCard />
 			<ShareCard />
 			<SaveCard />
-			<div className="b-links">
-				<button id="row-full" type="button" className="b-link" onClick={toggleFullScreen}><FullscreenIcon on={!!document.fullscreenElement} size={14} />{FULL_SCREEN_LABEL}</button>
-				<button id="restart" type="button" className="b-link" title={note} onClick={askRestart}><RebootIcon size={14} />{RESTART_LABEL}</button>
-				<p className="b-note">{note}</p>
-			</div>
 			<p className="b-note cc-nostore" role="status" hidden={!noStorage || confirm}>{NO_STORAGE}</p>
-			<Advanced />
 		</>
+	);
+}
+
+/** This phone's rows in the panel's list (hidden before Start, never unmounted). */
+export function ThisPhoneRows({ hidden }: { hidden: boolean }) {
+	const hasSave = useAndroidUi((s) => !!s.savedPhone || !!s.unreadableSave);
+	const note = restartNote(hasSave);
+	return (
+		<div className="b-rows" hidden={hidden}>
+			<button id="row-full" type="button" className="b-item" onClick={toggleFullScreen}>
+				<FullscreenIcon on={!!document.fullscreenElement} size={14} /><span className="b-item-name">{FULL_SCREEN_LABEL}</span><ChevronIcon size={12} className="b-item-chev" />
+			</button>
+			<button id="restart" type="button" className="b-item" title={note} aria-label={RESTART_LABEL} aria-description={note} onClick={askRestart}>
+				<RebootIcon size={14} /><span className="b-item-name">{RESTART_LABEL}<span className="b-item-note">{restartShort(hasSave)}</span></span><ChevronIcon size={12} className="b-item-chev" />
+			</button>
+			<Advanced />
+		</div>
 	);
 }
 
@@ -103,7 +114,7 @@ export function NewTabFoot({ hidden }: { hidden: boolean }) {
 	);
 }
 
-/** Advanced: its fold row (as Other phones'), then its rows (hidden while closed, never unmounted: android.ts wires them at the machine's start). */
+/** Advanced: its row of the list, then its own rows (hidden while closed, never unmounted: android.ts wires them at the machine's start). */
 function Advanced() {
 	const advanced = useAndroidUi((s) => s.advanced);
 	const kept = useAndroidUi((s) => s.kept);
@@ -112,9 +123,9 @@ function Advanced() {
 	const waits = useAndroidUi((s) => saveWaits(s.status.save));
 	return (
 		<>
-			<button id="advanced" type="button" className="b-fold" aria-expanded={advanced} aria-controls="android-advanced"
+			<button id="advanced" type="button" className="b-item" aria-expanded={advanced} aria-controls="android-advanced"
 				onClick={() => androidUi.set((s) => ({ advanced: !s.advanced }))}>
-				<ChevronIcon size={11} className="b-fold-chev" /><span className="b-label">Advanced</span>
+				<SettingsIcon size={14} /><span className="b-item-name">Advanced</span><ChevronIcon size={12} className="b-item-chev" />
 			</button>
 			<div id="android-advanced" hidden={!advanced} className="cc-advanced">
 				<AdvancedRow id="save" icon={<CameraIcon size={16} />} name="Save snapshot" hidden

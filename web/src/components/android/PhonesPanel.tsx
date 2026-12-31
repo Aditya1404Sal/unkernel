@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The Phones panel: before Start a share that arrives, Recent, New phone, Saved phones and Load from file; while Android
-// runs This phone, Other phones and New phone in a new tab. Every part mounted from the first paint, hidden otherwise.
+// runs This phone, its list of rows (Other phones last) and New phone in a new tab. Every part mounted from the first paint, hidden otherwise.
 // In the phone layout New phone is the sheet's: the versions in a 2 x 2 grid and Start under them.
 import { useAndroidUi } from "../../android-ui.ts";
 import { runCommand } from "../../commands.ts";
@@ -16,7 +16,7 @@ import { ResSwitch } from "./ResSwitch.tsx";
 import { UnreadableCard, UpdateCard, WelcomeCard } from "./SaveCards.tsx";
 import { ReceiveCard } from "./ShareCards.tsx";
 import { useStart } from "./StartBlock.tsx";
-import { NewTabFoot, ThisPhone } from "./ThisPhone.tsx";
+import { NewTabFoot, ThisPhone, ThisPhoneRows } from "./ThisPhone.tsx";
 
 export function PhonesPanel() {
 	const landing = useAndroidUi((s) => s.phase === "landing");
@@ -27,7 +27,11 @@ export function PhonesPanel() {
 				<NewPhone />
 			</div>
 			<div className="b-group b-phone-only" hidden={landing}><ThisPhone /></div>
-			<PhonesDrawer />
+			{/* While Android runs, one framed list: This phone's rows, then Other phones; before Start, no box of its own. */}
+			<div className={landing ? "contents" : "b-list"}>
+				<ThisPhoneRows hidden={landing} />
+				<PhonesDrawer />
+			</div>
 			<NewTabFoot hidden={landing} />
 			<LoadFile hidden={!landing} />
 		</>

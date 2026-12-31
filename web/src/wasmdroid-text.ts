@@ -258,6 +258,10 @@ export const RESTART_NOTE = "Starts again from the saved home screen. Apps you i
 export const RESTART_NOTE_SAVED = "Reloads the page, which offers your saved phone again. What changed since that save is gone.";
 /** Restart's note: RESTART_NOTE, or RESTART_NOTE_SAVED with a saved phone in the browser. */
 export const restartNote = (hasSave: boolean) => (hasSave ? RESTART_NOTE_SAVED : RESTART_NOTE);
+/** The line under Restart Android in This phone's list; restartNote says the rest. */
+export const RESTART_SHORT = "Your saved phone is offered again.";
+export const RESTART_SHORT_FRESH = "Starts again from the first home screen.";
+export const restartShort = (hasSave: boolean) => (hasSave ? RESTART_SHORT : RESTART_SHORT_FRESH);
 /** The question Restart Android asks first (RestartQuestion.tsx), with RESTART_NOTE. */
 export const RESTART_ASK = "Restart Android?";
 export const DELETE_DOWNLOAD_LABEL = "Delete download";

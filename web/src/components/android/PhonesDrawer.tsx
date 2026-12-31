@@ -21,7 +21,7 @@ import {
 	KIND_LITE, START_THIS_ONE, gbText,
 } from "../../wasmdroid-text.ts";
 import { AlertButton, AlertContent, Dialog } from "../Dialog.tsx";
-import { BotIcon, CheckIcon, ChevronIcon } from "../icons.tsx";
+import { BotIcon, CheckIcon, ChevronIcon, PhonesIcon } from "../icons.tsx";
 import { NameInput, NameNotes, saveOff, useNameEdit } from "./NameEdit.tsx";
 
 /** How long Download's "Downloaded" look stays. */
@@ -70,9 +70,12 @@ export function PhonesDrawer() {
 	return (
 		<section id="phones-drawer" className="ph b-drawer" ref={box} role="region" aria-labelledby="phones-drawer-label" tabIndex={-1} data-on={shown || undefined} inert={!shown}
 			onFocus={(e) => e.target === e.currentTarget && setHand(true)}>
-			<button type="button" className="b-fold" aria-expanded={open} aria-controls="phones-drawer-body" onClick={() => setHand(!open)}>
-				<ChevronIcon size={11} className="b-fold-chev" /><span id="phones-drawer-label" className="b-label">{landing ? PHONES_LABEL : OTHER_PHONES_LABEL}</span>
+			{/* A fold before Start; while Android runs, the last row of This phone's list. */}
+			<button type="button" className={landing ? "b-fold" : "b-item"} aria-expanded={open} aria-controls="phones-drawer-body" onClick={() => setHand(!open)}>
+				{landing ? <ChevronIcon size={11} className="b-fold-chev" /> : <PhonesIcon size={14} />}
+				<span id="phones-drawer-label" className={landing ? "b-label" : "b-item-name"}>{landing ? PHONES_LABEL : OTHER_PHONES_LABEL}</span>
 				{rows.length > 0 && <span className="b-fold-n">{rows.length}</span>}
+				{!landing && <ChevronIcon size={12} className="b-item-chev" />}
 			</button>
 			<div id="phones-drawer-body" className="b-drawer-body" hidden={!open}>
 				{rows.length > 0 && <p className="b-note ph-sum">{drawerSum(rows.length, bytes)}</p>}

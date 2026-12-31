@@ -574,15 +574,13 @@ test("touch: every side panel's head, Close, small buttons and fields, and Files
 	touchSized(inPanel("phones-panel", "section.b-sec", "div.b-vlist", "button#android-17.b-vitem"), "min-height");
 	for (const prop of ["height", "min-width"]) touchSized(inPanel("phones-panel", "section.b-sec", "div.b-opts", "div.b-opt", "div.b-seg", "button[aria-checked=true]"), prop);
 	touchSized(inPanel("phones-panel", "section#phones-drawer.ph.b-drawer", "button.b-fold"), "min-height");
-	touchSized(inPanel("phones-panel", "div.b-group.b-phone-only", "button#advanced.b-fold"), "min-height");
-	// This phone: the pen (an icon), the name edit's field and buttons, Save, Download and Share, Full screen and Restart.
+	// This phone: the pen (an icon), the name edit's field and buttons, Save, Download and Share (its rows: their own test).
 	const card = (...parts: string[]) => inPanel("phones-panel", "section.b-card.b-this", ...parts);
 	for (const prop of ["min-height", "min-width"]) touchSized(card("div.b-name", "p#phone-name.b-phone-name", "button.b-pen"), prop);
 	touchSized(card("div.b-name", "div.b-name-edit", "input.field.ph-input.b-name-input"), "height");
 	touchSized(card("div.b-name", "div.b-name-edit", "div.b-name-bar", "button.b-btn.small.primary"), "height");
 	touchSized(card("div.b-row3", "button#row-save.b-btn.primary"), "height");
 	touchSized(card("div.b-row3", "button#row-share.b-btn"), "height");
-	touchSized(inPanel("phones-panel", "div.b-links", "button#row-full.b-link"), "min-height");
 	touchSized(inPanel("phones-panel", "div.b-panel-foot", "a#new-tab-phone.b-btn.small"), "height");
 	// Debug: the app picker, Device's segmented parts (as wide as high), the foot's buttons.
 	touchSized(inPanel("debug-panel", "div.dbg-body", "section.b-sec.dbg-part", "select.field.h-7.px-2.dbg-pick"), "height");
@@ -797,4 +795,19 @@ test("touch: the specificity the touch checks use", () => {
 	assert.equal(reach({ sel: "#android .android-screen:has(> #fb)::before", decls: {} }, get, "before"), null);
 	assert.throws(() => matches(fakeAt("div#android", "div.android-screen"), "#android .android-screen:has(> #fb)"), /:has\(> #fb\)/);
 	assert.deepEqual(specificity(".a:has(> .b, #c)"), [1, 1, 0]);
+});
+
+test("This phone's list: rows 40 px high with an ink focus ring inside the frame, split by hairlines; the text links are gone", () => {
+	const list = decls("#android .b-list"), item = decls("#android .b-item");
+	assert.deepEqual([list.border, list["border-radius"], list.flex], ["1px solid var(--line)", "10px", "none"]);
+	assert.equal(item["min-height"], "40px");
+	assert.equal(item["border-top"], "1px solid var(--line)");
+	assert.equal(decls("#android .b-rows > .b-item:first-child")["border-top"], "0");
+	assert.equal(decls("#android .b-item:hover").background, "var(--sub)");
+	const ring = decls("#android .b-item:focus-visible");
+	assert.deepEqual([ring.outline, ring["outline-offset"]], ["2px solid var(--ink)", "-2px"]);
+	assert.equal(decls('#android .b-item[aria-expanded="true"] > .b-item-chev').transform, "rotate(90deg)");
+	for (const row of ["button#row-full.b-item", "button#restart.b-item", "button#advanced.b-item"])
+		assert.equal(winner(inPanel("phones-panel", "div.b-list", "div.b-rows", row), "min-height")?.decls["min-height"], "40px", row);
+	assert.deepEqual(all.filter((r) => /\.b-links?(?![\w-])/.test(r.sel)).map((r) => r.sel), []);
 });

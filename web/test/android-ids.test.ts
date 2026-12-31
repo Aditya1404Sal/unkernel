@@ -18,7 +18,7 @@ import type { SharedFile } from "../src/android-files.ts";
 import { androidUi, filesApi, setFilesApi, uiFiles, type FilesApi, type FoldersUi } from "../src/android-ui.ts";
 import {
 	ABOUT_SECTIONS, DCIM_LABEL, FILES_DROP, FILES_EMPTY, FILES_READING, GET_LABEL, GET_ZIP_LABEL, GETTING_LABEL, getFolderLabel, LOAD_FILE_LABEL, NEW_PHONE_LABEL, PHONES_LABEL, RECENT_LABEL, SIDE_LABEL, THIS_FACTS,
-	thisAndroid, thisSetup, type FilesTab,
+	OTHER_PHONES_LABEL, RESTART_LABEL, restartNote, restartShort, thisAndroid, thisSetup, type FilesTab,
 } from "../src/wasmdroid-text.ts";
 import { fakeAt, fakeEl, type FakeEl } from "./fake-element.ts";
 import { loadTsx } from "./load-tsx.ts";
@@ -148,8 +148,8 @@ test("Settings' Help and This phone's Advanced are today's controls; Advanced ke
 	assert.match(adv, /<AdvancedRow id="save"[^\n]*\bhidden\b/);
 	// Advanced is folded at first and hidden, never unmounted, while folded.
 	assert.match(phone, /<div id="android-advanced" hidden=\{!advanced\} className="cc-advanced">/);
-	// Its toggle is a fold row as Other phones' and Saved phones' are: the chevron, then its label.
-	assert.match(phone, /<button id="advanced" type="button" className="b-fold" aria-expanded=\{advanced\} aria-controls="android-advanced"\n\t+onClick=\{\(\) => androidUi\.set\(\(s\) => \(\{ advanced: !s\.advanced \}\)\)\}>\n\t+<ChevronIcon size=\{11\} className="b-fold-chev" \/><span className="b-label">Advanced<\/span>\n\t+<\/button>/);
+	// Its toggle is a row of This phone's list, as Full screen's and Restart's.
+	assert.match(phone, /<button id="advanced" type="button" className="b-item" aria-expanded=\{advanced\} aria-controls="android-advanced"\n\t+onClick=\{\(\) => androidUi\.set\(\(s\) => \(\{ advanced: !s\.advanced \}\)\)\}>/);
 	assert.ok(!/cc-link-tile|cc-link-chev/.test(readFileSync(new URL("../src/android.css", import.meta.url), "utf8")), "the old tile's rules are gone");
 	// Each row is the button: its name and its note (the button's description) inside it.
 	assert.match(phone, /<button id=\{id\} type="button" className="cc-adv-row"[^\n]*aria-label=\{name\} aria-describedby=\{noteId\}/);
@@ -1404,7 +1404,7 @@ test("phones: before Start the panel shows the receive card first, then Recent, 
 	assert.match(component("ResSwitch.tsx"), /<div role="radiogroup" aria-label="Screen size" className="b-seg">/);
 	assert.match(component("AndroidSwitch.tsx"), /<div role="radiogroup" aria-label="Android version" className=\{running \? "b-seg" : "b-vlist"\}>/);
 	// Saved phones, then Load from file at the foot.
-	assert.match(component("PhonesDrawer.tsx"), /<span id="phones-drawer-label" className="b-label">\{landing \? PHONES_LABEL : OTHER_PHONES_LABEL\}<\/span>/);
+	assert.match(component("PhonesDrawer.tsx"), /<span id="phones-drawer-label" className=\{landing \? "b-label" : "b-item-name"\}>\{landing \? PHONES_LABEL : OTHER_PHONES_LABEL\}<\/span>/);
 	assert.match(panel, /<div className="b-panel-foot android-save-slot" hidden=\{hidden\}>/);
 	// Every part is on the page from the first paint: a card that does not apply returns nothing, the rest is hidden.
 	for (const c of ["ReceiveCard", "WelcomeCard", "UpdateCard", "UnreadableCard", "NewPhone", "PhonesDrawer", "LoadFile"]) assert.equal(mountedWhy(c), null, c);
@@ -1434,7 +1434,7 @@ test("this phone: the card shows the name (editable), Android, Setup, Running, t
 	for (const n of ['name="Save snapshot"', 'name="Sync disk"', 'name="Stop"', "name={DELETE_DOWNLOAD_LABEL}"]) assert.ok(adv.includes(n), n);
 	assert.match(phone, /<div id="android-advanced" hidden=\{!advanced\} className="cc-advanced">/);
 	// Then Other phones and, at the foot, New phone in a new tab.
-	ordered(component("PhonesPanel.tsx"), ["<ThisPhone />", "<PhonesDrawer />", "<NewTabFoot hidden={landing} />"]);
+	ordered(component("PhonesPanel.tsx"), ["<ThisPhone />", "<ThisPhoneRows hidden={landing} />", "<PhonesDrawer />", "<NewTabFoot hidden={landing} />"]);
 	assert.match(phone, /<a id="new-tab-phone" className="b-btn small" href=\{newTabHref\(location\.pathname, android, \{ res, variant: kind, memoryMiB: MEMORY_OVERRIDE \}\)\} target="_blank" rel="noopener">\{NEW_TAB_PHONE\}<\/a>/);
 	// Rendered once from the first paint (hidden while they do not apply).
 	for (const id of ["row-save", "row-download", "row-full", "restart", "advanced", "android-advanced", "save", "sync", "stop", "new-tab-phone"]) assert.equal(idWhy(id), null, id);
@@ -1501,4 +1501,68 @@ test("phones: Recent's Delete save is in its row, after Continue", () => {
 	ordered(row, ['<span className="b-rec-name">{name}</span>', '<button id="continue-saved"', '<button id="delete-saved"']);
 	assert.match(row, /<button id="delete-saved" type="button" className="b-rec-del" aria-label=\{DELETE_SAVE_LABEL\} data-help=\{DELETE_SAVE_LABEL\}><TrashIcon size=\{14\} \/><\/button>/);
 	assert.equal(literalIds.filter((x) => x === "delete-saved").length, 1);
+});
+
+/** Each element of `html` with its ancestors (outermost first), in document order; an element is its tag, its id and its classes. */
+function elements(html: string): { el: string; attrs: string; up: string[] }[] {
+	const out: { el: string; attrs: string; up: string[] }[] = [], up: string[] = [];
+	for (const [, close, tag, attrs, self] of html.matchAll(/<(\/?)([a-z][\w-]*)([^>]*?)(\/?)>/g)) {
+		if (close) { up.pop(); continue; }
+		const id = / id="([^"]*)"/.exec(attrs!)?.[1], cls = / class="([^"]*)"/.exec(attrs!)?.[1];
+		const el = tag! + (id ? `#${id}` : "") + (cls ? cls.split(" ").map((c) => `.${c}`).join("") : "");
+		out.push({ el, attrs: attrs!, up: [...up] });
+		if (!self && !["input", "br", "img", "hr"].includes(tag!)) up.push(el);
+	}
+	return out;
+}
+
+test("this phone: Full screen, Restart Android, Advanced and Other phones are rows of one framed list", async (t) => {
+	// The page's globals the panel reads while it renders.
+	const before = androidUi.get(), stubs = { document: { fullscreenElement: null }, location: new URL("https://example.test/") };
+	const had = Object.keys(stubs).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)] as const);
+	for (const [k, value] of Object.entries(stubs)) Object.defineProperty(globalThis, k, { configurable: true, value });
+	t.after(() => {
+		androidUi.set(before);
+		for (const [k, d] of had) {
+			if (d) Object.defineProperty(globalThis, k, d);
+			else delete (globalThis as Record<string, unknown>)[k];
+		}
+	});
+	const { PhonesPanel } = (await loadTsx(new URL("../src/components/android/PhonesPanel.tsx", import.meta.url))) as { PhonesPanel: () => null };
+	const render = () => renderToStaticMarkup(createElement(PhonesPanel));
+	const rows = (html: string) => elements(html).filter((e) => e.el.split(".").includes("b-item"));
+	for (const hasSave of [false, true]) {
+		for (const advanced of [false, true]) {
+			androidUi.set({ phase: "phone", advanced, savedPhone: hasSave ? ({} as never) : null, unreadableSave: null });
+			const html = render(), all = elements(html), found = rows(html);
+			assert.equal(all.filter((e) => e.el.endsWith(".b-list")).length, 1);
+			assert.deepEqual(found.map((e) => e.el), ["button#row-full.b-item", "button#restart.b-item", "button#advanced.b-item", "button.b-item"]);
+			for (const e of found) assert.ok(e.up.includes("div.b-list"), `${e.el} is in the list`);
+			assert.equal(found[3]!.up.at(-1), "section#phones-drawer.ph.b-drawer", "the last row is Other phones' fold");
+			assert.match(found[3]!.attrs, /aria-controls="phones-drawer-body"/);
+			assert.ok(html.includes(OTHER_PHONES_LABEL));
+			// Restart: a short second line; its whole note stays its title and description.
+			assert.ok(html.includes(`>${restartShort(hasSave)}</span>`), String(hasSave));
+			assert.ok(!html.includes(`>${restartNote(hasSave)}<`), "the long note is not on show");
+			for (const attr of ["title", "aria-description"]) assert.ok(found[1]!.attrs.includes(`${attr}="${restartNote(hasSave).replaceAll("'", "&#x27;")}"`), attr);
+			assert.match(found[1]!.attrs, new RegExp(`aria-label="${RESTART_LABEL}"`));
+			// Advanced opens under its row, inside the list; hidden while closed, never unmounted.
+			assert.match(found[2]!.attrs, new RegExp(`aria-expanded="${advanced}"`));
+			const body = all.find((e) => e.el.startsWith("div#android-advanced"))!;
+			assert.ok(body.up.includes("div.b-list"));
+			assert.equal(/ hidden=""/.test(body.attrs), !advanced);
+		}
+	}
+	// Before Start: no rows of This phone, no frame, and the drawer is the Saved phones fold.
+	androidUi.set({ phase: "landing" });
+	const landing = elements(render());
+	assert.ok(!landing.some((e) => e.el.endsWith(".b-list")));
+	assert.match(landing.find((e) => e.el === "div.contents")!.el, /contents/);
+	const own = landing.find((e) => e.el.startsWith("button#row-full"))!;
+	assert.match(landing.find((e) => e.el === own.up.at(-1))!.attrs, / hidden=""/);
+	assert.ok(landing.some((e) => e.el === "button.b-fold" && e.up.at(-1) === "section#phones-drawer.ph.b-drawer"));
+});
+
+test("this phone: Restart's short line says whether a saved phone is offered again", () => {
+	assert.deepEqual([restartShort(true), restartShort(false)], ["Your saved phone is offered again.", "Starts again from the first home screen."]);
 });

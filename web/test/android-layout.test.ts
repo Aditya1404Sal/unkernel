@@ -659,7 +659,7 @@ test("full screen: the strip, cards, tap mark, portal and HUD are inside #left",
 	assert.ok(bar.length < badge.length && bar.includes("<AgentAsk ") && bar.includes("<AgentAccept "), "both cards in the strip's section");
 	// Full screen shows #left (This phone's #row-full and the command list run toggleFullScreen).
 	assert.match(readFileSync(new URL("../src/commands.ts", import.meta.url), "utf8"), /export const toggleFullScreen = [^\n]*document\.getElementById\("left"\)\?\.requestFullscreen\(\)/);
-	assert.match(readFileSync(new URL("../src/components/android/ThisPhone.tsx", import.meta.url), "utf8"), /<button id="row-full" type="button" className="b-link" onClick=\{toggleFullScreen\}>/);
+	assert.match(readFileSync(new URL("../src/components/android/ThisPhone.tsx", import.meta.url), "utf8"), /<button id="row-full" type="button" className="b-item" onClick=\{toggleFullScreen\}>/);
 });
 
 test("drop targets: over the stage while a file drag shows them, the one under the pointer filled as a primary control; neutral, no motion", async (t) => {

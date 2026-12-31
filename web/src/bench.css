@@ -271,13 +271,25 @@
 #android .b-row3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 #android .b-row3 > :first-child { grid-column: 1 / -1; }
 #android .b-row3 .b-btn { position: relative; min-width: 0; height: 32px; padding: 0 8px; gap: 5px; overflow: hidden; }
-#android .b-links { display: flex; flex-direction: column; align-items: flex-start; }
-#android .b-link { display: inline-flex; align-items: center; gap: 7px; padding: 4px 0; font-size: 12px; color: var(--muted); cursor: pointer; }
-#android .b-link > svg { color: var(--dim); }
-#android .b-link:hover { color: var(--ink); }
 
-/* Saved phones, Other phones and This phone's Advanced: a fold (its label, a count), the rows under it; the panel's body
-   scrolls them. */
+/* While Android runs, This phone's controls in one framed list: 40 px rows split by hairlines; Advanced's and Other
+   phones' own rows open under theirs, inside it. It never shrinks: the panel's body scrolls. */
+#android .b-list { flex: none; overflow: clip; border: 1px solid var(--line); border-radius: 10px; }
+#android .b-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 5px 12px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--ink); text-align: left; cursor: pointer; }
+#android .b-rows > .b-item:first-child { border-top: 0; }
+#android .b-item:hover { background: var(--sub); }
+/* Inside the row: the frame clips an outline around it. */
+#android .b-item:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+#android .b-item > svg { flex: none; color: var(--muted); }
+#android .b-item-name { flex: 1; min-width: 0; }
+#android .b-item-note { display: block; font-size: 11px; color: var(--dim); }
+#android .b-item > .b-item-chev { color: var(--dim); transition: transform .15s; }
+#android .b-item[aria-expanded="true"] > .b-item-chev { transform: rotate(90deg); }
+#android .b-list .cc-advanced { margin: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+#android .b-list > .b-drawer { gap: 0; }
+#android .b-list .b-drawer-body { padding: 8px 8px 0; border-top: 1px solid var(--line); }
+
+/* Saved phones before Start: a fold (its label, a count), the rows under it; the panel's body scrolls them. */
 #android .b-drawer { gap: 8px; }
 #android .b-fold { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 0; text-align: left; cursor: pointer; }
 #android .b-fold-chev { flex: none; color: var(--dim); transition: transform .15s; }
@@ -692,10 +704,9 @@
 	#android .b-files-drop .b-files-choose { display: inline-flex; align-items: center; min-height: var(--hit); padding-inline: 4px; }
 	#android :is(.b-rec > .b-rec-del, .b-phone-name > .b-pen) { align-items: center; justify-content: center; min-width: var(--hit); min-height: var(--hit); }
 	#android .b-this .b-row3 .b-btn { height: var(--hit); }
-	#android .b-links > .b-link { min-height: var(--hit); }
 	#android .b-vlist > .b-vitem { min-height: var(--hit); }
 	#android .b-opt .b-seg > * { height: calc(var(--hit) - 4px); }
-	#android :is(.b-drawer, .b-group) > .b-fold { min-height: var(--hit); }
+	#android .b-drawer > .b-fold { min-height: var(--hit); }
 	#android .dbg-pane[data-pane="device"] .android-seg-item { min-width: var(--hit); justify-content: center; }
 	#android .android-res .android-seg-item { height: calc(var(--hit) - 6px); }
 	/* A segmented item's press area takes its track's rim, so it is the track's height. */

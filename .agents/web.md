@@ -3250,13 +3250,18 @@ panel's rows, tiles and settings with their components.
     along its foot (`FillLine.tsx`), then Download `#row-download` and Share
     `#row-share`, not on a local build),
     the save and share cards under it (`SaveCards.tsx`, `ShareCards.tsx`),
-    Full screen `#row-full`, Restart Android `#restart` (it asks first:
+    then one framed list (`.b-list`) of 40 px rows (`.b-item`: icon, name,
+    chevron), split by hairlines: Full screen `#row-full`; Restart Android
+    `#restart` (under its name a short line, `restartShort()`; the whole
+    `restartNote()` its title and description; it asks first:
     `#restart-ask`, Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel`
-    or Esc), Advanced `#advanced`, a fold row as Other phones' (closed at first: Save snapshot `#save`,
-    Sync disk `#sync`, Stop `#stop` and Delete download `#delete-download`
-    with its question, each a row with its icon and what it does; Turn off
-    is the power key's), Other phones (the same list) and New phone in a new
-    tab `#new-tab-phone`. Open here's reload opens Phones once the phone runs
+    or Esc); Advanced `#advanced`, its rows opening under it inside the list
+    (closed at first: Save snapshot `#save`, Sync disk `#sync`, Stop `#stop`
+    and Delete download `#delete-download` with its question, each a row with
+    its icon and what it does; Turn off is the power key's); and Other phones
+    (the drawer's fold as the last row, with its count, the saved phones
+    opening under it). Under the list, New phone in a new tab
+    `#new-tab-phone`. Open here's reload opens Phones once the phone runs
     (on a wide page; never a sheet in the phone layout), its toast then.
   - Files (`FilesPanel.tsx`): its head has Add files `#files-add` (it
     opens the picker `#filesinput` at once) and Refresh before Close. The phone's shared folders are a tree:
