@@ -8,6 +8,8 @@ export type Art = ReadonlyArray<readonly [fill: string, d: string]>;
 
 /** The sign's height; the button's edge, under the head; the head's width. */
 export const SIGN_H = 17, SIGN_WALL = 15, HEAD_W = 37;
+/** 1.5 CSS px per art pixel, as the brand row's mascot in the narrow column. */
+export const SIGN_SCALE = 1.5;
 
 export const HEAD: Art = [
 	["#0b3f3b", "M10 0h1v1h-1zM26 0h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1zM25 1h1v1h-1zM27 1h1v1h-1zM8 2h1v1h-1zM12 2h1v1h-1zM24 2h1v1h-1zM28 2h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM25 3h1v1h-1zM27 3h1v1h-1zM10 4h1v1h-1zM12 4h1v1h-1zM24 4h1v1h-1zM26 4h1v1h-1zM10 5h17v1h-17zM8 6h2v1h-2zM27 6h2v1h-2zM7 7h1v1h-1zM29 7h1v1h-1zM6 8h1v1h-1zM30 8h1v1h-1zM6 9h1v1h-1zM30 9h1v1h-1zM5 10h1v1h-1zM31 10h1v1h-1zM5 11h1v1h-1zM31 11h1v1h-1zM5 12h1v1h-1zM31 12h1v1h-1zM5 13h1v1h-1zM31 13h1v1h-1zM5 14h1v1h-1zM31 14h1v1h-1z"],
@@ -65,4 +67,9 @@ export function bubble(tag: string): { headX: number; art: Art } {
 	}
 	glyphs.forEach((g, k) => g.forEach((r, y) => [...r].forEach((c, x) => { if (c === "#") text += run(3 + k * 6 + x, 3 + y, 1); })));
 	return { headX: bw + 1, art: [["#1e1546", line], ["#654ff0", fill], ["#4b38cf", run(1, 11, bw - 2)], ["#ffffff", text]] };
+}
+
+/** The sign's drawn width in CSS px, the head's and, with a tag, its bubble's: the room it takes beside its button. */
+export function signWidth(tag: string | null): number {
+	return ((tag ? bubble(tag).headX : 0) + HEAD_W) * SIGN_SCALE;
 }

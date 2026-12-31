@@ -748,7 +748,7 @@ test("tabs: press areas at least 40 × 40 px at 390 px", () => {
 	assert.match(placed.find((r) => r.coarse && reach(r, stack("header.b-top", "div.b-top-end", "span.b-chip", "button#chip-bell.b-chip-n"), "before"))!.decls.inset!,
 		/^calc\(\(100% - var\(--hit\)\) \/ 2\) min\(0px, calc\(\(100% - var\(--hit\)\) \/ 2\)\)$/, "the narrow count's area is var(--hit) wide too");
 	// The top bar's "?" and Install APK (its icon in the phone layout).
-	for (const b of ["button.b-btn.small.cc-apk-q", "button#row-apk.b-btn.small.primary"]) for (const prop of ["height", "min-width"]) touchSized(stack("header.b-top", "div.b-top-end", b), prop);
+	for (const b of ["button.b-btn.small.cc-apk-q", "button#row-apk.b-btn.primary"]) for (const prop of ["height", "min-width"]) touchSized(stack("header.b-top", "div.b-top-apk", b), prop);
 	// A side panel's sheet: its head (the drag's, under the grab), Close and the bottom tabs it opens; More's rows; New
 	// phone's versions; Start in it is Start's own 46 px.
 	const sheet = (panel: string, ...parts: string[]) => stack("aside#android-side.b-side.b-sheet", `section#${panel}.b-panel`, ...parts);
@@ -810,4 +810,9 @@ test("This phone's list: rows 40 px high with an ink focus ring inside the frame
 	for (const row of ["button#row-full.b-item", "button#restart.b-item", "button#advanced.b-item"])
 		assert.equal(winner(inPanel("phones-panel", "div.b-list", "div.b-rows", row), "min-height")?.decls["min-height"], "40px", row);
 	assert.deepEqual(all.filter((r) => /\.b-links?(?![\w-])/.test(r.sel)).map((r) => r.sel), []);
+});
+
+test("Install APK is the top bar's large button: 34 px, bold 14 px words", () => {
+	const rule = decls("#android #row-apk");
+	assert.deepEqual(["height", "padding", "border-radius", "font-weight", "font-size", "gap"].map((p) => rule[p]), ["34px", "0 16px 0 13px", "9px", "700", "14px", "8px"]);
 });

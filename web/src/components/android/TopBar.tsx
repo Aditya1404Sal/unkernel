@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The top bar (bench.css .b-top): the brand row (BrandRow.tsx) at the left; "?" (ApkPanel.tsx) and Install APK
-// (#row-apk, #apkfile) at the right, shown once Android runs and rendered from the first paint. While an install runs,
-// Install APK shows its step and a green fill line of how much of the app was sent, full while Android installs it
-// (FillLine.tsx). The phone layout has the chip there too, in place of the status bar: what runs ("no phone yet",
+// The top bar (bench.css .b-top): the brand row (BrandRow.tsx) at the left, then Install APK (#row-apk, #apkfile)
+// and "?" (ApkPanel.tsx), shown once Android runs and rendered from the first paint. While an install runs, Install
+// APK shows its step and a green fill line of how much of the app was sent, full while Android installs it
+// (FillLine.tsx). The phone layout has the chip at the right, in place of the status bar: what runs ("no phone yet",
 // "17 · saved", "AI link on"), a press saving it as Save my phone does, and beside it the notices' count, the bell.
+// There the group is drawn after the chip, Install APK last and as its icon (bench.css).
 import { agentDot, agentOf, agentTile, apkLabel, uiApkPanel, useAndroidUi } from "../../android-ui.ts";
 import { runCommand } from "../../commands.ts";
 import { noticesOf, stackShows, uiBell } from "../../notices.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
 import { INSTALL_APK_TIP, bellLabel, chipSaveLabel, chipText } from "../../wasmdroid-text.ts";
-import { PlusIcon } from "../icons.tsx";
+import { DownloadIcon } from "../icons.tsx";
 import { ApkPanel } from "./ApkPanel.tsx";
 import { BrandRow } from "./BrandRow.tsx";
 import { BusyWords, FillLine } from "./FillLine.tsx";
@@ -36,18 +37,20 @@ export function TopBar() {
 	return (
 		<header className="b-top">
 			<BrandRow />
+			<div className="b-top-apk">
+				<button id="row-apk" type="button" className="b-btn primary" data-help={INSTALL_APK_TIP} aria-busy={apkBusy ? true : undefined} hidden={!running}>
+					{apkBusy && <FillLine pct={apkBusy.sent * 100} />}<DownloadIcon size={18} stroke={1.8} /><span className="b-apk-t">{apk ? <BusyWords label={apk} /> : "Install APK"}</span></button>
+				<button type="button" className="b-btn small cc-apk-q" aria-label="Will my app work?" title="Will my app work?" aria-expanded={apkPanel} aria-controls="apk-panel"
+					hidden={!running} onClick={() => uiApkPanel(!apkPanel)}>?</button>
+				<input id="apkfile" type="file" accept=".apk,.apks,.xapk,.apkm,application/vnd.android.package-archive,application/zip,application/octet-stream" hidden />
+				<ApkPanel />
+			</div>
 			<div className="b-top-end">
 				<span className="b-chip">
 					<button id="chip-save" type="button" className="b-chip-save" aria-label={off ? undefined : chipSaveLabel(text)} disabled={off} aria-disabled={saving || undefined}
 						onClick={saveFromChip}><i className={`b-led ${led}`} aria-hidden="true" /><span className="b-chip-t">{text}</span></button>
 					<button id="chip-bell" type="button" className="b-chip-n" aria-label={bellLabel(notices)} aria-pressed={shows} hidden={notices === 0} onClick={uiBell}>{notices}</button>
 				</span>
-				<button type="button" className="b-btn small cc-apk-q" aria-label="Will my app work?" title="Will my app work?" aria-expanded={apkPanel} aria-controls="apk-panel"
-					hidden={!running} onClick={() => uiApkPanel(!apkPanel)}>?</button>
-				<button id="row-apk" type="button" className="b-btn small primary" data-help={INSTALL_APK_TIP} aria-busy={apkBusy ? true : undefined} hidden={!running}>
-					{apkBusy && <FillLine pct={apkBusy.sent * 100} />}<PlusIcon size={14} stroke={1.8} /><span className="b-apk-t">{apk ? <BusyWords label={apk} /> : "Install APK"}</span></button>
-				<input id="apkfile" type="file" accept=".apk,.apks,.xapk,.apkm,application/vnd.android.package-archive,application/zip,application/octet-stream" hidden />
-				<ApkPanel />
 			</div>
 		</header>
 	);

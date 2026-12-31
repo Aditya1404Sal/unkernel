@@ -645,6 +645,39 @@ test("the news sign: in the wide top bar it stands on the bar's lower edge right
 	assert.equal(benchRule("#android .b-top .android-link-tile").height, "26px");
 });
 
+test("Install APK: with its ? and file input it stands right after the brand row, the download sign on it", () => {
+	const bar = tsxSrc("TopBar.tsx");
+	const at = (s: string) => { const i = bar.indexOf(s); assert.ok(i >= 0, s); return i; };
+	const [brand, group, end] = [at("<BrandRow />"), at('<div className="b-top-apk">'), at('<div className="b-top-end">')];
+	assert.ok(brand < group && group < end);
+	const own = bar.slice(group, end);
+	const parts = ['id="row-apk"', "cc-apk-q", 'id="apkfile"', "<ApkPanel />"].map((s) => own.indexOf(s));
+	assert.ok(parts.every((i) => i >= 0), String(parts));
+	assert.deepEqual(parts, [...parts].sort((a, b) => a - b));
+	assert.match(own, /<DownloadIcon size=\{18\}/);
+	assert.ok(!bar.includes("PlusIcon"));
+	// The "?" panel hangs from the group: from its left on a wide page, from the bar's right in the phone layout.
+	assert.equal(benchRule("#android .b-top-apk").position, "relative");
+	const wide = benchRule("#android .b-top .android-apk-panel"), stack = benchRule('#android[data-layout="stack"] .b-top .android-apk-panel');
+	assert.deepEqual([wide.left, wide.right, stack.left, stack.right], ["0", "auto", "auto", "0"]);
+});
+
+test("room for the mascot: while there is news What's new keeps the sign's width clear after it", async (t) => {
+	const { signWidth, bubble } = await import("../src/wasmdroid-sign.ts");
+	const { newsSign } = await import("../src/wasmdroid-news.ts");
+	const { WHATS_NEW } = await import("../src/wasmdroid-text.ts");
+	assert.equal(signWidth(null), 55.5);
+	assert.equal(signWidth("v13.1"), (bubble("v13.1").headX + 37) * 1.5);
+	const ui = await phoneLayout(t, true);
+	ui.androidUi.set({ layout: "wide", news: true });
+	const tag = newsSign(true, WHATS_NEW[0]!)!.tag;
+	const tile = async () => /<button type="button" class="android-link-tile android-news"[^>]*>/.exec(await draw("BrandRow.tsx", "BrandRow"))![0];
+	assert.ok((await tile()).includes(`style="margin-right:calc(${signWidth(tag)}px + 4px)"`), await tile());
+	assert.match(await draw("BrandRow.tsx", "BrandRow"), new RegExp(`<svg class="news-sign"[^>]* width="${signWidth(tag)}"`));
+	ui.androidUi.set({ news: false });
+	assert.ok(!(await tile()).includes("style="));
+});
+
 test("start: the human check (#ts) is under Start, in its foot, rendered always", () => {
 	const block = tsxSrc("StartBlock.tsx");
 	const foot = block.indexOf('<div className="b-start-foot">');
@@ -1181,6 +1214,11 @@ test("chip: its three texts, and a press saves while a phone runs", async (t) =>
 	assert.deepEqual([top.height, top["flex-wrap"]], ["var(--top-h)", undefined]);
 	assert.equal(benchRule('#android[data-layout="stack"] .b-top .android-landing-links').display, "none", "About, Source and What's new are More's");
 	assert.equal(benchRule('#android[data-layout="stack"] #row-apk .b-apk-t').position, "absolute", "Install APK is its icon (its name kept for screen readers)");
+	// Its group is drawn after the chip's, "?" first, so Install APK keeps the bar's right end.
+	assert.equal(benchRule('#android[data-layout="stack"] .b-top-apk').order, "1");
+	assert.equal(benchRule('#android[data-layout="stack"] .cc-apk-q').order, "-1");
+	const square = benchRule('#android[data-layout="stack"] #row-apk');
+	assert.deepEqual([square.width, square.padding, benchRule("#android #row-apk").height], ["34px", "0", "34px"]);
 	assert.equal(benchRule("#android .b-chip").display, "none", "the wide page has the status bar");
 	assert.equal(benchRule('#android[data-layout="stack"] .b-chip').display, "inline-flex");
 	// The name card the press opens shows whole in the Phones sheet (half the window): its field focused, its Save in view.
