@@ -22,7 +22,7 @@ export const RELEASE = "v13";
 export const RELEASE_CHANGES: readonly string[] = [
 	"A new page, laid out as a workbench around the phone, with a status bar under it.",
 	"Panels for Phones, Files, Debug, AI, Internet and Settings, and under the phone the terminal, logs and transfers.",
-	"A command list: every action with a search, on ⌘K or Ctrl+K.",
+	"A command list: find a panel or an action by its name, on ⌘K or Ctrl+K.",
 	"A new phone layout: a tab bar, and panels that open over the screen.",
 ];
 
