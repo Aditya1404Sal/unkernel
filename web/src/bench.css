@@ -271,7 +271,8 @@
 #android .b-link > svg { color: var(--dim); }
 #android .b-link:hover { color: var(--ink); }
 
-/* Saved phones and Other phones: a fold (its label, the count), the rows under it; the panel's body scrolls them. */
+/* Saved phones, Other phones and This phone's Advanced: a fold (its label, a count), the rows under it; the panel's body
+   scrolls them. */
 #android .b-drawer { gap: 8px; }
 #android .b-fold { display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px 0; text-align: left; cursor: pointer; }
 #android .b-fold-chev { flex: none; color: var(--dim); transition: transform .15s; }
@@ -662,7 +663,7 @@
 	#android .b-links > .b-link { min-height: var(--hit); }
 	#android .b-vlist > .b-vitem { min-height: var(--hit); }
 	#android .b-opt .b-seg > * { height: calc(var(--hit) - 4px); }
-	#android .b-drawer > .b-fold { min-height: var(--hit); }
+	#android :is(.b-drawer, .b-group) > .b-fold { min-height: var(--hit); }
 	#android .dbg-pane[data-pane="device"] .android-seg-item { min-width: var(--hit); justify-content: center; }
 	#android .android-res .android-seg-item { height: calc(var(--hit) - 6px); }
 	/* A segmented item's press area takes its track's rim, so it is the track's height. */

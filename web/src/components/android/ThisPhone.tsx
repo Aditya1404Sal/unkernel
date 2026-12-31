@@ -15,7 +15,7 @@ import {
 	RUNNING_STARTING, SAVE_LABEL, SAVE_PHONE_LABEL, SAVE_PHONE_TIP, SHARE_BETA_HINT, SHARE_BETA_LABEL, SHARE_LABEL, SHARE_TIP, THIS_FACTS, THIS_PHONE, canDelete,
 	deleteAsk, deleteDownloadNote, restartNote, savedAgo, thisAndroid, thisSetup,
 } from "../../wasmdroid-text.ts";
-import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FullscreenIcon, RebootIcon, ShareIcon, SlidersIcon, StopIcon, TrashIcon } from "../icons.tsx";
+import { CameraIcon, ChevronIcon, DiskIcon, DownloadIcon, FullscreenIcon, RebootIcon, ShareIcon, StopIcon, TrashIcon } from "../icons.tsx";
 import { PhoneName } from "./PhoneName.tsx";
 import { BusyWords, FillLine } from "./FillLine.tsx";
 import { SaveCard, SaveNameCard } from "./SaveCards.tsx";
@@ -103,7 +103,7 @@ export function NewTabFoot({ hidden }: { hidden: boolean }) {
 	);
 }
 
-/** Advanced: its toggle, then its rows (hidden while closed, never unmounted: android.ts wires them at the machine's start). */
+/** Advanced: its fold row (as Other phones'), then its rows (hidden while closed, never unmounted: android.ts wires them at the machine's start). */
 function Advanced() {
 	const advanced = useAndroidUi((s) => s.advanced);
 	const kept = useAndroidUi((s) => s.kept);
@@ -112,9 +112,9 @@ function Advanced() {
 	const waits = useAndroidUi((s) => saveWaits(s.status.save));
 	return (
 		<>
-			<button id="advanced" type="button" className="cc-link-tile" aria-expanded={advanced} aria-controls="android-advanced"
+			<button id="advanced" type="button" className="b-fold" aria-expanded={advanced} aria-controls="android-advanced"
 				onClick={() => androidUi.set((s) => ({ advanced: !s.advanced }))}>
-				<SlidersIcon size={16} /><span>Advanced</span><ChevronIcon size={11} className="cc-link-chev" />
+				<ChevronIcon size={11} className="b-fold-chev" /><span className="b-label">Advanced</span>
 			</button>
 			<div id="android-advanced" hidden={!advanced} className="cc-advanced">
 				<AdvancedRow id="save" icon={<CameraIcon size={16} />} name="Save snapshot" hidden

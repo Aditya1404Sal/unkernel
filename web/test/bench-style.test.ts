@@ -356,6 +356,14 @@ test("signals: one colour per meaning", () => {
 	assert.equal(led.color, "var(--faint)");
 	// The files portal keeps its own colours in android.css.
 	assert.ok(!/files-(portal|ring|move|hud)/.test(bench), "no portal rule in bench.css");
+	// No second blue: Share's Beta pill is in the greys, the save and share cards' links are the ink with their underline
+	// (the notices' links), the drawer toast's icon is the ink.
+	const one = (sel: string) => sheets[1]![1].find((r) => r.sel === sel)?.decls ?? {};
+	for (const sel of [".cc-beta", ".android-note a", ".ph-toast svg"]) assert.ok(!Object.values(one(sel)).join(";").includes("--color-accent"), `${sel}: no accent`);
+	assert.deepEqual([one(".cc-beta").border, one(".cc-beta").background, one(".cc-beta").color], ["1px solid var(--line)", "var(--sub-2)", "var(--muted)"]);
+	assert.deepEqual(one(".android-note a"), { color: "var(--ink)", "text-decoration": "underline", "text-underline-offset": "2px" });
+	assert.deepEqual(decls("#android .b-notice-body a:not(.btn)"), one(".android-note a"));
+	assert.equal(one(".ph-toast svg").color, "var(--ink)");
 });
 
 test("wordmark: droid is #14b394 light and #2ee6c0 dark; the four drop-shadows are on light only; E is 1px up to 28 px and .045em above", () => {
@@ -545,6 +553,7 @@ test("touch: every side panel's head, Close, small buttons and fields, and Files
 	touchSized(inPanel("phones-panel", "section.b-sec", "div.b-vlist", "button#android-17.b-vitem"), "min-height");
 	for (const prop of ["height", "min-width"]) touchSized(inPanel("phones-panel", "section.b-sec", "div.b-opts", "div.b-opt", "div.b-seg", "button[aria-checked=true]"), prop);
 	touchSized(inPanel("phones-panel", "section#phones-drawer.ph.b-drawer", "button.b-fold"), "min-height");
+	touchSized(inPanel("phones-panel", "div.b-group.b-phone-only", "button#advanced.b-fold"), "min-height");
 	// This phone: the pen (an icon), the name edit's field and buttons, Save, Download and Share, Full screen and Restart.
 	const card = (...parts: string[]) => inPanel("phones-panel", "section.b-card.b-this", ...parts);
 	for (const prop of ["min-height", "min-width"]) touchSized(card("div.b-name", "p#phone-name.b-phone-name", "button.b-pen"), prop);

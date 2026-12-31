@@ -396,7 +396,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	padding: 8px 12px; border: 1px solid var(--alert-border); border-radius: 12px; background: var(--alert-bg); box-shadow: var(--alert-shadow);
 	font-size: 12.5px; line-height: 1.45; color: var(--color-muted); overflow-wrap: anywhere;
 }
-.android-note a { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; }
+.android-note a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .android-note-title { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--color-fg); }
 .android-note-title + p { margin-top: 2px; }
 .android-note-files { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; }
@@ -471,14 +471,10 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 	#android .android-sheet-link { position: relative; }
 	#android .android-sheet-link::before { content: ""; position: absolute; inset: calc((100% - var(--hit)) / 2) 0; }
 }
-/* Share's Beta badge, for now: a quiet, opaque pill in the accent (its text darker in light, lighter in dark), on the
-   label's line, in both layouts (Share clips its own overflow, bench.css .b-row3 .b-btn). */
+/* Share's Beta badge, for now: a quiet, opaque pill in the page's greys, its words muted, on the label's line, in both
+   layouts (Share clips its own overflow, bench.css .b-row3 .b-btn). */
 .cc-tile-name { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.cc-beta {
-	padding: 0 5px; border: 1px solid color-mix(in srgb, var(--color-accent) 40%, var(--color-bg)); border-radius: 999px;
-	background: color-mix(in srgb, var(--color-accent) 14%, var(--color-bg)); color: color-mix(in srgb, var(--color-accent) 80%, var(--color-ink));
-	font: 600 10px/14px var(--font-sans);
-}
+.cc-beta { padding: 0 5px; border: 1px solid var(--line); border-radius: 999px; background: var(--sub-2); color: var(--muted); font: 600 10px/14px var(--font-sans); }
 .cc-savecard { display: flex; flex-direction: column; gap: 4px; }
 .cc-namecard { display: flex; flex-direction: column; gap: 4px; }
 .cc-words { font: 600 20px/1.3 var(--font-mono); letter-spacing: .02em; }
@@ -487,18 +483,6 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .android-welcome .cc-savecard-actions { flex-wrap: wrap; align-items: center; }
 .android-welcome-choose { align-self: flex-start; }
 .android-welcome-note { color: var(--color-fg); }
-/* A tile (This phone's Advanced): an icon over a label, its chevron at its top right. Off, a danger-outlined button. */
-.cc-link-tile {
-	position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 58px; padding: 6px 3px;
-	border: 1px solid var(--color-line); border-radius: 9px; background: color-mix(in srgb, var(--color-ink) 4%, transparent);
-	font: 500 11px/1.2 var(--font-sans); text-align: center; color: var(--color-muted);
-}
-.cc-link-tile > svg:first-child { flex: none; color: var(--color-faint); }
-.cc-link-tile:hover { border-color: var(--color-line-strong); background: var(--color-hover); color: var(--color-fg); }
-.cc-link-tile[aria-expanded="true"] { border-color: var(--color-line-strong); background: color-mix(in srgb, var(--color-ink) 10%, transparent); color: var(--color-fg); }
-.cc-link-tile:is(:hover, [aria-expanded="true"]) > svg:first-child { color: currentColor; }
-.cc-link-chev { position: absolute; top: 5px; right: 5px; transition: transform .15s; }
-.cc-link-tile[aria-expanded="true"] .cc-link-chev { transform: rotate(90deg); }
 .cc-link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; font-family: var(--font-sans); color: var(--color-muted); }
 .cc-link:hover, .cc-link[aria-expanded="true"] { color: var(--color-fg); }
 .cc-report .android-report { justify-content: flex-start; margin: 2px 0 6px; }
@@ -1117,4 +1101,4 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 	transition: opacity .18s, translate .18s cubic-bezier(.2, .8, .2, 1);
 }
 .ph-toast[data-show] { opacity: 1; translate: -50% 0; }
-.ph-toast svg { flex: none; color: var(--color-accent); }
+.ph-toast svg { flex: none; color: var(--ink); }

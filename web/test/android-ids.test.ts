@@ -148,6 +148,9 @@ test("Settings' Help and This phone's Advanced are today's controls; Advanced ke
 	assert.match(adv, /<AdvancedRow id="save"[^\n]*\bhidden\b/);
 	// Advanced is folded at first and hidden, never unmounted, while folded.
 	assert.match(phone, /<div id="android-advanced" hidden=\{!advanced\} className="cc-advanced">/);
+	// Its toggle is a fold row as Other phones' and Saved phones' are: the chevron, then its label.
+	assert.match(phone, /<button id="advanced" type="button" className="b-fold" aria-expanded=\{advanced\} aria-controls="android-advanced"\n\t+onClick=\{\(\) => androidUi\.set\(\(s\) => \(\{ advanced: !s\.advanced \}\)\)\}>\n\t+<ChevronIcon size=\{11\} className="b-fold-chev" \/><span className="b-label">Advanced<\/span>\n\t+<\/button>/);
+	assert.ok(!/cc-link-tile|cc-link-chev/.test(readFileSync(new URL("../src/android.css", import.meta.url), "utf8")), "the old tile's rules are gone");
 	// Each row is the button: its name and its note (the button's description) inside it.
 	assert.match(phone, /<button id=\{id\} type="button" className="cc-adv-row"[^\n]*aria-label=\{name\} aria-describedby=\{noteId\}/);
 });
@@ -209,7 +212,7 @@ test("Share's tile has the Beta badge beside its label, out of its name, and the
 	assert.match(tile, /<span className="cc-tile-name">\{SHARE_LABEL\}<span className="cc-beta" aria-hidden="true">\{SHARE_BETA_LABEL\}<\/span><\/span>/);
 	const css = readFileSync(`${web}src/android.css`, "utf8");
 	assert.match(css, /\n\.cc-tile-name \{[^}]*white-space: nowrap/);
-	assert.match(css, /\n\.cc-beta \{[^}]*var\(--color-accent\)/);
+	assert.match(css, /\n\.cc-beta \{[^}]*background: var\(--sub-2\); color: var\(--muted\);/);
 	// The phone layout's sheet is the window's width: there too the badge stays on the label's line, inside Share.
 	assert.ok(!css.includes('#android[data-layout="stack"] .cc-beta'));
 });

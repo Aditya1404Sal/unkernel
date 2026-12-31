@@ -3194,7 +3194,7 @@ panel's rows, tiles and settings with their components.
     the save and share cards under it (`SaveCards.tsx`, `ShareCards.tsx`),
     Full screen `#row-full`, Restart Android `#restart` (it asks first:
     `#restart-ask`, Restart `#restart-ask-ok`, Cancel `#restart-ask-cancel`
-    or Esc), Advanced `#advanced` (closed at first: Save snapshot `#save`,
+    or Esc), Advanced `#advanced`, a fold row as Other phones' (closed at first: Save snapshot `#save`,
     Sync disk `#sync`, Stop `#stop` and Delete download `#delete-download`
     with its question, each a row with its icon and what it does; Turn off
     is the power key's), Other phones (the same list) and New phone in a new
@@ -3491,7 +3491,8 @@ panel's rows, tiles and settings with their components.
   everything question is the panel's muted words, from its left.
   Every keyboard focus ring in `#android` is its theme's ink (`#android
   :focus-visible`, the fields' border and ring too), as the AI strip's
-  are, so blue means only that the AI acts; outside `#android` the site
+  are, so blue means only that the AI acts (the save and share cards'
+  links and the drawer toast's icon are the ink too); outside `#android` the site
   keeps style.css's accent ring (`web/test/agent-badge.test.ts`).
 - **No pills**: every control on the page is unkernel's `.btn` / `.btn-sm`
   (a rounded rectangle, 8 px or 6 px corners, a quiet tint, a hairline edge;
@@ -4572,7 +4573,8 @@ pages then end gone).
 Share's page parts (`src/components/android/ShareCards.tsx`; android.ts
 wires their buttons by id, the components give ids and no handlers; Esc
 on the running-phone question is its Dialog's Cancel). The
-button `#row-share` (`SHARE_LABEL`, `SHARE_TIP`, `ShareIcon`) stands beside
+button `#row-share` (`SHARE_LABEL`, `SHARE_TIP`, `ShareIcon`, and its
+Beta pill, `SHARE_BETA_LABEL`, in the page's greys) stands beside
 Download under Save (`.b-row3`). Before the save card, the
 sender's card `#share-card` (store `share`: saving; waiting with the link
 in `#share-link`, `#share-copy` and the time left, redrawn each second;
