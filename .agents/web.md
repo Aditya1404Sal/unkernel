@@ -3478,6 +3478,10 @@ panel's rows, tiles and settings with their components.
   under "AI driving"), and a tinted line's tint is mixed into the paper
   (Settings' amber line, Phones' "This tab" chip), so they keep 4.5:1 too
   (`web/test/bench-style.test.ts`).
+  Every keyboard focus ring in `#android` is its theme's ink (`#android
+  :focus-visible`, the fields' border and ring too), as the AI strip's
+  are, so blue means only that the AI acts; outside `#android` the site
+  keeps style.css's accent ring (`web/test/agent-badge.test.ts`).
 - **No pills**: every control on the page is unkernel's `.btn` / `.btn-sm`
   (a rounded rectangle, 8 px or 6 px corners, a quiet tint, a hairline edge;
   `.btn-primary` for the one main action, a danger style for Off) or a

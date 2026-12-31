@@ -172,7 +172,7 @@ button.ai-say:hover .ai-text { text-decoration: underline; text-decoration-color
 	animation: files-open var(--files-open) ease-out both;
 }
 .files-portal:disabled { cursor: default; }
-.files-portal:focus-visible { outline: 2px solid #67e8f9; outline-offset: 6px; }
+.files-portal:focus-visible { outline: 2px solid var(--ink); outline-offset: 6px; }
 .files-portal[data-step="beam"] { animation: files-flare var(--files-beam) both; }
 .files-portal[data-step="close"] { pointer-events: none; animation: files-close var(--files-close) ease-in both; }
 .files-art { position: absolute; left: 50%; top: 50%; width: 104px; height: 150px; translate: -50% -50%; scale: calc(var(--portal-size) / 104); pointer-events: none; }
@@ -450,7 +450,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 .cc-choice-radio::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .cc-choice-radio[aria-checked="true"] { cursor: default; }
 .cc-choice-radio:focus-visible { outline: none; }
-.cc-choice:has(> .cc-choice-radio:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.cc-choice:has(> .cc-choice-radio:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 .cc-choice-dot { flex: none; box-sizing: border-box; width: 14px; height: 14px; margin-right: 2px; border: 1.5px solid var(--faint); border-radius: 50%; }
 .cc-choice-radio[aria-checked="true"] .cc-choice-dot { border: 4px solid var(--ink); }
 .cc-choice-tag { flex: none; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; font: 400 10px/1.6 var(--font-mono); color: var(--muted); white-space: nowrap; }
@@ -622,7 +622,7 @@ button.files-hud { pointer-events: auto; cursor: pointer; }
 @media (pointer: coarse) { #android .dbg-switch::before { content: ""; position: absolute; inset: -10px -2px; } }
 .dbg-switch[aria-checked="true"] { background: var(--color-ok); }
 .dbg-switch[aria-checked="true"]::after { translate: 16px 0; }
-.dbg-switch:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.dbg-switch:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .dbg-switch, .dbg-switch::after { transition: none; } }
 .dbg-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 12px; border: 1px solid var(--color-line); border-radius: 10px; font-size: 12.5px; }
 .dbg-status[data-state="none"] { border-color: color-mix(in srgb, var(--color-warn) 40%, transparent); background: color-mix(in srgb, var(--color-warn) 7%, transparent); }
@@ -934,7 +934,7 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 	flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 1px solid var(--color-line); border-radius: 8px;
 	background: transparent; color: var(--color-fg); font: 13px/1.45 var(--font-mono);
 }
-#term-input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+#term-input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 /* The hint in the sans at the line's size, so it shows whole beside the prompt at 390 px (the typed text stays mono). */
 #term-input::placeholder { font: 12.5px/1.45 var(--font-sans); }
 @media (min-width: 640px) {
@@ -1000,7 +1000,7 @@ dialog.android-sheet-split[open] { display: flex; flex-direction: column; paddin
 .term-key[data-word] { font: 500 12px/1 var(--font-sans); }
 .term-key:hover { background: var(--color-hover); }
 .term-key[aria-pressed="true"] { border-color: var(--color-fg); background: var(--color-fg); color: var(--color-bg); }
-.term-key:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.term-key:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 .term-keys-gap { flex: none; width: 1px; margin: 6px 2px; background: var(--color-line); }
 #term-panel .term-end { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 #term-panel .term-end p { flex: 1 1 14em; }

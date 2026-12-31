@@ -239,7 +239,7 @@ test("badge: a pill of 12 px text with a 7 px LED, and Stop a small dark pill, l
 	assert.deepEqual([rule("#android .b-led", BENCH_RULES).width, rule("#android .b-led", BENCH_RULES).height], ["7px", "7px"]);
 });
 
-test("badge: blue is the only tone; no amber, green or red ring", async () => {
+test("badge: blue is the only tone; no amber, green or red ring; every focus ring in the workbench is the ink", async () => {
 	// The LED is agentDot's (the rail's dot): blue while the AI is connected and acts, amber while it needs the person or
 	// lost its link, none while paused, on the person's turn, stopped or waiting for an AI.
 	const want: Record<string, "ai" | "warn" | null> = { driving: "ai", connected: "ai", connecting: "ai", saving: "ai", lost: "warn", paused: null, turn: null, linkon: null, stopped: null, tabwait: null };
@@ -264,6 +264,25 @@ test("badge: blue is the only tone; no amber, green or red ring", async () => {
 		if (v.includes("var(--ai)")) assert.ok(/\.ai-tap$|data-ring/.test(r.sel), `${r.sel}: blue only for the ring and the tap`);
 		if (/\.ai-(pill|card)$/.test(r.sel) && r.decls["box-shadow"]) assert.ok(!/var\(/.test(r.decls["box-shadow"]), `${r.sel}: a shadow, no coloured ring`);
 	}
+	// So is every focus ring in the workbench (android.css and bench.css, both themes' rules): the ink, never the accent,
+	// the AI's blue or a colour of its own. style.css's ring and its fields' (the accent) turn the ink under #android only.
+	const rings = [...RULES, ...BENCH_RULES].filter((r) => r.sel.includes(":focus-visible"));
+	assert.ok(rings.length >= 15, String(rings.length));
+	for (const r of rings) {
+		const v = Object.values(r.decls).join(";");
+		assert.ok(!/var\(--(color-accent|ai|ai-fill)\)|#[0-9a-f]{3,8}\b|rgba?\(/i.test(v), `${r.sel}: ${v}`);
+		for (const k of ["outline", "outline-color", "border-color", "box-shadow"]) {
+			if (r.decls[k] && r.decls[k] !== "none") assert.match(r.decls[k], /var\(--ink\)/, `${r.sel}: its ${k} is the ink`);
+		}
+	}
+	assert.deepEqual(rule("#android :focus-visible", BENCH_RULES), { "outline-color": "var(--ink)" });
+	assert.deepEqual(rule("#android .field:focus-visible", BENCH_RULES), {
+		"border-color": "color-mix(in srgb, var(--ink) 70%, transparent)", "box-shadow": "0 0 0 3px color-mix(in srgb, var(--ink) 25%, transparent)",
+	});
+	const site = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
+	assert.match(site, /\n\t:focus-visible \{ outline: 2px solid var\(--color-accent\); outline-offset: 2px; \}/, "the site's own ring");
+	assert.match(site, /&:focus-visible \{ @apply border-accent\/70 outline-none ring-3 ring-accent\/25; \}/, "the site's fields'");
+	assert.deepEqual([rule("#android", BENCH_RULES)["--ink"], rule(':root[data-theme="dark"] #android', BENCH_RULES)["--ink"]], ["#171717", "#ededed"]);
 	// The pill and the cards carry no tone of their own: their state is a data attribute that no rule colours.
 	for (const r of mine) assert.ok(!/data-state/.test(r.sel), `${r.sel}: no rule by state`);
 	// The rail's dot, the AI panel's state line and the cards' heads take the same map (Rail.tsx, AgentPanel.tsx).

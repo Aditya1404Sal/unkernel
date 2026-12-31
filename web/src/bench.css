@@ -48,6 +48,10 @@
 	--ok-text: #22c55e;
 	--warn-text: #f59e0b;
 }
+/* Keyboard focus is the ink of each theme, as in the AI's strip, so blue means only that the AI acts; outside #android
+   the site keeps style.css's accent ring. */
+#android :focus-visible { outline-color: var(--ink); }
+#android .field:focus-visible { border-color: color-mix(in srgb, var(--ink) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 25%, transparent); }
 
 /* The workbench's sizes on a wide page: android-layout.ts's chooseBench lays the phone out with the same numbers. */
 #android[data-layout="wide"] {
@@ -804,7 +808,7 @@
 #android .b-seg > label { display: flex; align-items: center; padding: 3px 7px; border-radius: 6px; color: var(--muted); font: 400 11px/1.45 var(--font-sans); cursor: pointer; user-select: none; -webkit-user-select: none; }
 #android .b-seg > label:has(:checked) { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
 :root[data-theme="dark"] #android .b-seg > label:has(:checked) { background: #262626; }
-#android .b-seg > label:has(:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+#android .b-seg > label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; }
 
 /* A signal LED: 7 px with a 3 px soft ring of its colour; without a meaning it is off. */
 #android .b-led {
