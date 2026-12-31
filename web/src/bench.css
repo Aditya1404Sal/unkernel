@@ -549,7 +549,7 @@
    over the whole page, whatever a part's own. */
 #android[data-layout="wide"] .b-side { position: relative; }
 #android .b-split { position: absolute; z-index: 5; touch-action: none; user-select: none; -webkit-user-select: none; }
-#android .b-split::before { content: ""; position: absolute; }
+#android .b-split::before { content: ""; position: absolute; pointer-events: none; }
 #android .b-split:is(:hover, :focus-visible, [data-drag])::before { background: var(--ink); }
 #android .b-split[aria-orientation="vertical"] { top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; }
 #android .b-split[aria-orientation="vertical"]::before { top: 0; bottom: 0; left: 50%; width: 1px; }
@@ -558,11 +558,13 @@
 #android[data-drag] { user-select: none; -webkit-user-select: none; }
 #android[data-drag="x"] * { cursor: col-resize !important; }
 #android[data-drag="y"] * { cursor: row-resize !important; }
-/* Touch: the x handle a touch target wide over its line; the y handle as high, reaching up over the stage's foot, so
-   the bottom tabs keep their whole height. */
+/* Touch: the x handle a touch target wide over its line; the y handle as high, all above the bottom panel's edge (its
+   line on the edge takes no tap), so the bottom tabs keep their whole height, and the stage's legal links lie over it. */
 @media (pointer: coarse) {
 	#android .b-split[aria-orientation="vertical"] { right: calc(var(--hit) / -2); width: var(--hit); }
-	#android .b-split[aria-orientation="horizontal"] { top: calc(4px - var(--hit)); height: var(--hit); }
+	#android .b-split[aria-orientation="horizontal"] { top: calc(var(--hit) * -1); height: var(--hit); }
+	#android .b-split[aria-orientation="horizontal"]::before { top: 100%; }
+	#android[data-layout="wide"] .b-stage .android-legal nav a { z-index: 6; }
 }
 
 /* The status bar, in mono: the phone's box (dark on light, light on dark), the facts, the relay, then saved or not, the

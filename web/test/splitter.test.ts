@@ -271,7 +271,7 @@ test("bench.css: the handles over the panels' lines, an ink line on hover, focus
 	assert.match(rule('#android .b-split[aria-orientation="vertical"]'), /top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize;/);
 	assert.match(rule('#android .b-split[aria-orientation="horizontal"]'), /grid-area: bottom; top: -4px; left: 0; right: 0; height: 8px; cursor: row-resize;/);
 	// The line: on the side panel's border (the zone's middle), and 4 px from the bottom zone's foot (the panel's top line).
-	assert.match(rule("#android .b-split::before"), /content: ""; position: absolute;/);
+	assert.match(rule("#android .b-split::before"), /content: ""; position: absolute; pointer-events: none;/);
 	assert.match(rule('#android .b-split[aria-orientation="vertical"]::before'), /top: 0; bottom: 0; left: 50%; width: 1px;/);
 	assert.match(rule('#android .b-split[aria-orientation="horizontal"]::before'), /left: 0; right: 0; top: calc\(100% - 4px\); height: 1px;/);
 	// The x handle rides on the side panel, which it is placed in, pushing or over the stage.
@@ -280,7 +280,7 @@ test("bench.css: the handles over the panels' lines, an ink line on hover, focus
 	assert.match(rule("#android[data-drag]"), /user-select: none; -webkit-user-select: none;/);
 	assert.match(rule('#android[data-drag="x"] *'), /cursor: col-resize !important;/);
 	assert.match(rule('#android[data-drag="y"] *'), /cursor: row-resize !important;/);
-	// A touch target on a coarse pointer: the x handle as wide over its line, the y handle as high, reaching up over the
-	// stage's foot so the bottom tabs keep their whole height.
-	assert.match(css, /@media \(pointer: coarse\) \{\n\t#android \.b-split\[aria-orientation="vertical"\] \{ right: calc\(var\(--hit\) \/ -2\); width: var\(--hit\); \}\n\t#android \.b-split\[aria-orientation="horizontal"\] \{ top: calc\(4px - var\(--hit\)\); height: var\(--hit\); \}\n\}/);
+	// A touch target on a coarse pointer: the x handle as wide over its line; the y handle as high, all above the bottom
+	// panel's edge, so the bottom tabs keep their whole height, and the stage's legal links over it (bench-style.test.ts).
+	assert.match(css, /@media \(pointer: coarse\) \{\n\t#android \.b-split\[aria-orientation="vertical"\] \{ right: calc\(var\(--hit\) \/ -2\); width: var\(--hit\); \}\n\t#android \.b-split\[aria-orientation="horizontal"\] \{ top: calc\(var\(--hit\) \* -1\); height: var\(--hit\); \}\n/);
 });

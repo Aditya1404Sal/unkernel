@@ -287,6 +287,22 @@ function winner(el: FakeEl, prop: string, pseudo: string | null = null): Placed 
 	});
 	return set.reduce<(typeof set)[number] | null>((best, x) => (!best || wins(x, best) ? x : best), null)?.r ?? null;
 }
+/** winner(), past the rules fake-element cannot read (:has, :hover, :fullscreen): each must not name `el` in its last part. */
+const winnerOf = (el: FakeEl, prop: string) => {
+	const set = placed.flatMap((r) => {
+		if (!(prop in r.decls) || /^(from|to|\d)/.test(r.sel)) return [];
+		try {
+			const w = reach(r, el);
+			return w ? [{ w, r }] : [];
+		} catch {
+			const last = r.sel.split(/,(?![^()]*\))/).map((x) => x.trim().split(/\s+|>/).filter(Boolean).at(-1) ?? "");
+			const names = last.some((x) => (el.id && x.includes(`#${el.id}`)) || el.classes.some((c) => new RegExp(`\\.${c}(?![\\w-])`).test(x)));
+			assert.ok(!names, `${r.sel} may set ${prop} on ${el.id || el.classes.join(".")}`);
+			return [];
+		}
+	});
+	return set.reduce<(typeof set)[number] | null>((best, x) => (!best || wins(x, best) ? x : best), null)?.r ?? null;
+};
 /**
  * Under a coarse pointer, `el`'s `prop` (its `pseudo`'s) is the touch size: the rule that wins `prop` for it (of both
  * sheets' rules that set it, the coarse blocks' included) is a coarse one whose value is built on var(--hit).
@@ -623,6 +639,34 @@ test("touch: a wide page's bottom tabs and top bar links, a segmented control's 
 	touchSized(fakeAt("html", "div#android[data-layout=wide]", "section#android-bottom.b-bottom", "div#pane-terminal.b-pane", "section#term-panel", "div.term-head", "button.cc-link"), "min-width");
 });
 
+test("touch: the bottom panel's handle leaves the bottom tabs their whole height and lies under the stage's legal links", () => {
+	const wide = ["html", "div#android[data-layout=wide][data-bottom=open]"];
+	const handle = fakeAt(...wide, "div.b-split[role=separator][aria-orientation=horizontal]");
+	// A touch target high, all of it above the bottom row's top (the panel's top edge), so no tab lies under it.
+	assert.equal(winner(handle, "grid-area")?.decls["grid-area"], "bottom");
+	for (const [prop, value] of [["top", "calc(var(--hit) * -1)"], ["height", "var(--hit)"]] as const) {
+		const w = winner(handle, prop);
+		assert.ok(w?.coarse && w.decls[prop] === value, `${prop}: ${w?.sel} { ${prop}: ${w?.decls[prop]} } wins`);
+	}
+	// Its line stays on the edge, just under the zone, and takes no tap there.
+	const line = winner(handle, "top", "before");
+	assert.ok(line?.coarse && line.decls.top === "100%", `${line?.sel} { top: ${line?.decls.top} } wins`);
+	assert.equal(winner(handle, "pointer-events", "before")?.decls["pointer-events"], "none");
+	// The legal links in the zone's reach lie over it: positioned, on a higher layer, so each keeps its whole press area.
+	const link = fakeAt(...wide, "div#android-stage.b-stage", "footer.android-legal", "nav", "a");
+	const layer = (el: FakeEl) => Number(winner(el, "z-index")?.decls["z-index"]);
+	assert.ok(winner(link, "z-index")?.coarse && layer(link) > layer(handle), `the links (${layer(link)}) over the handle (${layer(handle)})`);
+	assert.ok(winner(link, "position")?.coarse && winner(link, "position")!.decls.position === "relative");
+	assert.ok(winner(link, "height", "before")?.decls.height === "var(--hit)", "the press area the links keep");
+	// Both layers are #android's (position: fixed): nothing between the links and it makes a stacking context.
+	const makers = ["z-index", "transform", "translate", "scale", "rotate", "filter", "backdrop-filter", "opacity", "isolation", "contain", "container-type", "will-change", "mix-blend-mode", "clip-path", "mask", "perspective"];
+	for (const parts of [["div#android-stage.b-stage"], ["div#android-stage.b-stage", "footer.android-legal"], ["div#android-stage.b-stage", "footer.android-legal", "nav"]]) {
+		const el = fakeAt(...wide, ...parts);
+		for (const prop of makers) assert.equal(winnerOf(el, prop), null, `${parts.at(-1)}: ${prop}`);
+	}
+	assert.equal(winnerOf(fakeAt(...wide), "position")?.decls.position, "fixed");
+});
+
 test("touch: the power menu's items, and the key pill's keys whose press area reaches past them; the pill keeps its height", () => {
 	const pill = (...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "div#android-stage.b-stage", "nav.b-nav", ...parts);
 	touchSized(pill("div.b-power", "div#power-menu.b-menu", "button#row-off.b-menu-item"), "height");
@@ -663,22 +707,6 @@ test("layers: the open power menu is over the notices, the drop targets and the 
 	const stage = [...android, "div#android-stage.b-stage"];
 	const at = (...parts: string[]) => fakeAt(...parts);
 	const menu = at(...stage, "nav.b-nav", "div.b-power", "div#power-menu.b-menu[role=menu]");
-	/** winner(), past the rules fake-element cannot read (:has, :hover, :fullscreen): each must not name `el` in its last part. */
-	const winnerOf = (el: FakeEl, prop: string) => {
-		const set = placed.flatMap((r) => {
-			if (!(prop in r.decls) || /^(from|to|\d)/.test(r.sel)) return [];
-			try {
-				const w = reach(r, el);
-				return w ? [{ w, r }] : [];
-			} catch {
-				const last = r.sel.split(/,(?![^()]*\))/).map((x) => x.trim().split(/\s+|>/).filter(Boolean).at(-1) ?? "");
-				const names = last.some((x) => (el.id && x.includes(`#${el.id}`)) || el.classes.some((c) => new RegExp(`\\.${c}(?![\\w-])`).test(x)));
-				assert.ok(!names, `${r.sel} may set ${prop} on ${el.id || el.classes.join(".")}`);
-				return [];
-			}
-		});
-		return set.reduce<(typeof set)[number] | null>((best, x) => (!best || wins(x, best) ? x : best), null)?.r ?? null;
-	};
 	const layerOf = (el: FakeEl) => {
 		const w = winnerOf(el, "z-index");
 		assert.ok(w && !w.coarse, `${el.classes.join(".")}: its z-index`);
