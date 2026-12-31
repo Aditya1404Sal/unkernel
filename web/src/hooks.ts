@@ -7,7 +7,8 @@
 //   tapped segment);
 // - useSize(): an element's content size, kept up to date (Display.tsx,
 //   AppShell.tsx);
-// - useTick(): a re-render every so often while a condition holds (a clock);
+// - useTick(): a re-render every so often while a condition holds (a clock;
+//   the android page's uptime and save age, each second);
 // - useLongPress(): a press held in place on touch (or with any pointer)
 //   for a menu or an alternative action, and the click that ends it
 //   swallowed (the Dock's tiles, the launcher's cells, the tab strip's +);
@@ -15,16 +16,6 @@
 //   event keeps, so a hot path (the Dock's magnification on each pointer
 //   move, wmfx.ts per effect) does not query the media each time.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
-
-/** Renders again each second while `on`. */
-export function useEachSecond(on: boolean) {
-	const [, tick] = useReducer((n: number) => n + 1, 0);
-	useEffect(() => {
-		if (!on) return;
-		const t = setInterval(tick, 1000);
-		return () => clearInterval(t);
-	}, [on]);
-}
 
 /** Inside the element of a ref, or a test of the press's target. */
 type Inside = RefObject<Element | null> | ((target: EventTarget | null) => boolean);

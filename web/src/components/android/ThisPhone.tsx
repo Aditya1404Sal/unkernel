@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { androidUi, askRestart, reloadWith, saveLabel, useAndroidUi } from "../../android-ui.ts";
 import { uptimeText } from "../../android-view.ts";
 import { toggleFullScreen } from "../../commands.ts";
-import { useEachSecond } from "../../hooks.ts";
+import { useTick } from "../../hooks.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
 import { newTabHref } from "../../tab-phone.ts";
 import { LOCAL_RUN, MEMORY_OVERRIDE } from "../../wasmdroid.ts";
@@ -76,7 +76,7 @@ function Facts() {
 	const ended = useAndroidUi((s) => s.ended);
 	const since = useAndroidUi((s) => s.runningSince);
 	const savedAt = useAndroidUi(tabSavedAt);
-	useEachSecond(phone);
+	useTick(1000, phone);
 	const running = ended ? RUNNING_ENDED : since === null ? RUNNING_STARTING : uptimeText(performance.now() - since);
 	return (
 		<>

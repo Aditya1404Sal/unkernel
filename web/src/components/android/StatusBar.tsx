@@ -12,7 +12,7 @@ import { modKey, runCommand } from "../../commands.ts";
 import { noticesOf, stackShows, uiBell } from "../../notices.ts";
 import { tabSavedAt } from "../../phones-drawer.ts";
 import { EVERY_ACTION, NO_PHONE_YET, STATUS_AI_DRIVING, STATUS_AI_TURN, bellLabel, savedAgo, statusAndroid, statusRelay } from "../../wasmdroid-text.ts";
-import { useEachSecond } from "../../hooks.ts";
+import { useTick } from "../../hooks.ts";
 import { BellIcon } from "../icons.tsx";
 import { useBadge } from "./AgentBadge.tsx";
 import { openedBy } from "./sheet-focus.ts";
@@ -40,7 +40,7 @@ export function StatusBar() {
 	const notices = useAndroidUi((s) => noticesOf(s).length);
 	const ai = statusAi(useBadge().b);
 	// The uptime and the save's age move on.
-	useEachSecond(phone);
+	useTick(1000, phone);
 	const dot = stageDot({ ended, runningSince, circle, downloadTotal, pieces });
 	const facts = phone ? stateLine({ cpus, ran, ended, net, runningSince }, performance.now(), running) : [];
 	return (

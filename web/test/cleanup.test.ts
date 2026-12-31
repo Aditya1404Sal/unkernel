@@ -13,6 +13,8 @@ const REMOVED = [
 	"BADGE_BESIDE", "BADGE_PAD_TOP", "BADGE_PAD_STACK", "COLUMN_W", "GUTTER", "STAGE_PAD_Y", "STAGE_PAD_TOP", "RUN_PAD_TOP", "readingOrder", "tabStep",
 	"agentShown", "sideOpen", "FOOT", "GET_FILES_LABEL", "FILES_LABEL", "GET_FILES_TIP", "ADD_FILES_TIP", "fileBadge", "FileTone",
 	"PortalIcon", "SunIcon", "MoonIcon", "ArrowDownIcon", "HelpIcon", "ListIcon", "FlagIcon",
+	// A copy of useTick (useTick(1000, on) redraws each second).
+	"useEachSecond",
 	// Classes.
 	"starfield", "cc-starfield", "cc-starfill", "cc-stars", "cc-staredge", "cc-star", "cc-star-sp", "cc-starlabel", "cc-sky",
 	"stage-dot", "stage-dot-corner", "stage-dot-row", "stage-ring", "stage-ring-arc", "stage-ring-track",
