@@ -323,7 +323,7 @@ export interface AndroidUi {
 	phonesWarn: string | null;
 	/** The human check asks the person (Turnstile's interactive step), in the phone's screen. */
 	humanAsks: boolean;
-	/** The Delete question that is open (circle or Settings), else null. */
+	/** The Delete question that is open: Settings' Delete everything, or This phone's Delete download ("settings"); else null. */
 	confirmDelete: "everything" | "settings" | null;
 	/** The browser refused the page's storage, so Delete or Restart cannot run. */
 	noStorage: boolean;
@@ -371,7 +371,7 @@ export interface AndroidUi {
 	unreadableSave: { release: string | null; made: string | null } | null;
 	/** The bytes each served version's download keeps in this browser, read while Settings shows (storedBytes). */
 	downloads: Partial<Record<AndroidVersion, number>>;
-	/** What the circle's Delete removes of the saved phones (deletesOf): how many, their bytes, the one's time and whether it reads; null: not counted. */
+	/** What Delete everything removes of the saved phones (deletesOf): how many, their bytes, the one's time and whether it reads; null: not counted. */
 	deletes: { count: number; bytes: number; made: string | null; readable: boolean } | null;
 	/** The welcome card shows (a saved phone this page continues, on a landing that waits for the visitor): `note` says why the last Continue failed, or that another tab holds the save. */
 	welcome: { note: string | null } | null;
@@ -988,14 +988,12 @@ export const filesShown = (s: AndroidUi) => s.bench.panel === "files";
 export const shareArrives = (s: AndroidUi) => arrives(s.receive);
 /** No AI tile or panel now: no phone runs, the session ended, or a share is received. */
 export const agentOff = (s: AndroidUi) => s.runningSince === null || s.ended || arrives(s.receive);
-/** The AI panel shows: open, and not off. */
 /** The side panel that shows (SidePanel.tsx): the open one, unless it is off (Debug, AI); More shows Settings. */
 export function panelShown(s: AndroidUi): Exclude<BenchPanel, "more"> | null {
 	const p = s.bench.panel;
 	if ((p === "debug" && debugOff(s)) || (p === "ai" && agentOff(s))) return null;
 	return p === "more" ? "settings" : p;
 }
-/** The side panel is open (panelShown). */
 /** The bottom panel is open on tab `t`. */
 export const bottomShown = (s: AndroidUi, t: BottomTab) => s.bench.bottomOpen && s.bench.bottom === t;
 /** The bottom panel shows the live log (Logcat) or Crashes, and Debug is not off. */

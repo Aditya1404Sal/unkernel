@@ -73,7 +73,7 @@ export function Notices() {
 	const saved = useAndroidUi((s) => s.saved);
 	const lastStopped = useAndroidUi((s) => s.lastStopped);
 	const phonesWarn = useAndroidUi((s) => s.phonesWarn);
-	// Every open one behind the bell: the stack hides (heldOf: never in the phone layout, which has no bell).
+	// Every open one behind the bell (the status bar's, or the chip's count in the phone layout): the stack hides.
 	const behind = useAndroidUi((s) => heldOf(s).length > 0 && heldOf(s).length === noticesOf(s).length);
 	const stack = useAndroidUi((s) => s.layout === "stack");
 	const box = useRef<HTMLDivElement>(null);

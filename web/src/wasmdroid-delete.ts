@@ -22,7 +22,7 @@ import { KIND_KEY } from "./wasmdroid-kind.ts";
 
 export const NEXT_KEY = "wasmdroid.next";
 /**
- * What the next load does: "delete" removes everything the page keeps, the saved phones too (the circle's Delete);
+ * What the next load does: "delete" removes everything the page keeps, the saved phones too (Settings' Delete everything);
  * "delete-download" keeps the saved phones and the Theme, CPUs, screen, read news and relay (Advanced's Delete download); "start" starts a new phone at once (a
  * change of the CPUs or the screen, or the update card's Start a new phone on another release's page); "restart" is
  * Restart Android's, which never picks for the visitor (autoStart); "continue" continues the saved phone at once (the
@@ -160,11 +160,11 @@ export async function phonesKept(v: AndroidVersion, root?: FileSystemDirectoryHa
 	return out;
 }
 
-/** What the circle's Delete removes of the saved phones: how many, their bytes, and the one when it is one. */
+/** What Delete everything removes of the saved phones: how many, their bytes, and the one when it is one. */
 export interface DeleteCount { count: number; bytes: number; one: { key: PhoneKey; made: string | null; bytes: number | null; readable: boolean } | null }
 
 /**
- * What the circle's Delete would remove of version `v`'s saved phones (deleteStored): each one no other tab runs, of
+ * What Delete everything would remove of version `v`'s saved phones (deleteStored): each one no other tab runs, of
  * any build, read or not, the pre-v11 one too; this tab's own (`mine`) goes with it, as the Delete's reload lets it go.
  */
 export async function deletesOf(v: AndroidVersion, o: { locks: LockManager; mine: PhoneKey | null; root?: FileSystemDirectoryHandle }): Promise<DeleteCount> {

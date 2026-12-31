@@ -20,7 +20,7 @@
 // (tab-phone.ts claimPhone: the opened one, else the newest saved one no other tab runs, else a new one); a tab an AI
 // agent's relay opened (?agent=1, agent-open.ts) checks in with the relay and takes the agent's phone (claimAgentPhone)
 // before its human check, and its phone's AI link is the agent's own (startOpenedLink). A tab whose
-// phone is saved with this page's build (saveBuildMismatch) shows the welcome card and the Start ring reads
+// phone is saved with this page's build (saveBuildMismatch) shows the welcome card (Recent) and Start reads
 // Continue (autoStart: no load continues by itself): Continue my phone continues it from the browser's pieces
 // (continueTo: its CPUs and screen, its GPU check, continuePhone, then the restore's wake and checks as a set's), Start
 // a new phone starts as Start does and keeps the save, Delete save removes it after a question. A Continue that fails
@@ -100,13 +100,13 @@
 // An APK dropped on the phone, or picked with "Install APK", is installed and opened (android-apk.ts); it lasts until
 // the page is reloaded.
 // The root terminal (Terminal, beside the phone): a root shell in the phone through kwtty (android-term.ts termSession,
-// one session per page), a pty in the column's panel on a wide page (wterm, android-wterm.ts, loaded with import() on
-// the first wide open) and the line console's sheet on a stacked one. Its shell can start once the exec path serves
-// (term.ready, where Install APK's does), not after the machine ended. Every snapshot ends it first, after the save's
-// look check (GpuSaveContext.beforeSnapshot: Save my phone, Download, the room line's copy, Share, Save snapshot), so
-// the shell and the processes of its session are in no save; Off and Stop end it with the machine (machineEnded, no
-// wait), and so does the machine's own end; a restore or a reload starts with none. What is typed and printed goes to
-// the terminal only: window.android.term holds its runs, the status line `term` its states.
+// one session per page), a pty in the bottom panel's Terminal tab on a wide page (wterm, android-wterm.ts, loaded with
+// import() on the first wide open) and the line console's sheet on a stacked one. Its shell can start once the exec
+// path serves (term.ready, where Install APK's does), not after the machine ended. Every snapshot ends it first, after
+// the save's look check (GpuSaveContext.beforeSnapshot: Save my phone, Download, the room line's copy, Share, Save
+// snapshot), so the shell and the processes of its session are in no save; Off and Stop end it with the machine
+// (machineEnded, no wait), and so does the machine's own end; a restore or a reload starts with none. What is typed and
+// printed goes to the terminal only: window.android.term holds its runs, the status line `term` its states.
 // The Debug panel's session (android-debug.ts) starts with the terminal, ends its readers in every snapshot's hook and
 // starts them again when the phone goes on; window.android.debug holds its runs. adb (android-adb.ts) goes through the
 // person's own relay while Allow adb is on: every snapshot's hook closes its link and stops adbd (a share leaves it off),
@@ -434,7 +434,7 @@ function agentTabRefuses(): boolean {
 }
 /** The saved phone the welcome card, or the update or gone card, offers (Delete save's), else null. */
 let cardKey: PhoneKey | null = null;
-/** The one saved phone the circle's Delete question names (countDeletes), Download a copy first's; else null. */
+/** The one saved phone Settings' Delete everything question names (countDeletes), Download a copy first's; else null. */
 let deleteKey: PhoneKey | null = null;
 /** A machine of this tab runs (phoneRuns until its end): its phone and stored files stay held. */
 let machineLive = false;
@@ -1844,9 +1844,9 @@ function checkSession() {
 
 /** The kernel worker found the stored front is not this image's (HttpBase): the visit adds nothing more to it. */
 let frontRefused = false;
-/** The corner dot's pieces of a phone that reads the image from the server: none comes, and it is never fully ready. */
+/** The background pieces (the status bar's state) of a phone that reads the image from the server: none comes, and it is never fully ready. */
 const FROM_SERVER: NonNullable<AndroidUi["pieces"]> = { got: 0, total: 0, done: true, network: true };
-/** Sets the corner dot's pieces; after a refused front, FROM_SERVER whatever came before. */
+/** Sets the background pieces the status bar's state shows; after a refused front, FROM_SERVER whatever came before. */
 const setPieces = (p: NonNullable<AndroidUi["pieces"]>) => uiPieces(frontRefused ? FROM_SERVER : p);
 function kernelLog(m: string) {
 	if (!frontRefused && m.includes("front refused: not this image")) {
@@ -2085,9 +2085,9 @@ const armStart = () => {
 	startChoice = new Promise((resolve) => { choose = resolve; });
 };
 armStart();
-/** The Start ring continues the saved phone while Recent offers it and no New phone pick took the stage. */
+/** Start continues the saved phone while Recent offers it and no New phone pick took the stage. */
 const ringContinues = () => !!androidUi.get().welcome && !!offered && !androidUi.get().newPick;
-/** Start's press (#start, and Enter on the landing): it continues the saved phone the ring offers, else a new phone. */
+/** Start's press (#start, and Enter on the landing): it continues the saved phone Recent offers, else a new phone. */
 const pressStart = pageAction("start", () => choose(ringContinues() ? "continue" : "new"));
 // The start block's buttons (StartBlock.tsx renders them when they apply; Delete's Download a copy first), the welcome card's and
 // the save cards' (SaveCards.tsx: the downloads), and the panel's Report a problem, whose links are made at the click
@@ -2140,7 +2140,7 @@ androidUi.subscribe(() => {
 	if (document.title !== title) document.title = title;
 });
 
-/** What the circle's Delete would remove (deletesOf: the tab's own phone with it), for its question; deleteKey: the one it names. */
+/** What Settings' Delete everything would remove (deletesOf: the tab's own phone with it), for its question; deleteKey: the one it names. */
 async function countDeletes() {
 	const d = await deletesOf(version, { locks: navigator.locks, mine: tabHeld ? tabKey : null }).catch(() => null);
 	deleteKey = d?.count === 1 ? d.one!.key : null;
@@ -2303,7 +2303,7 @@ async function main() {
 	// before anything else (a delete), or at Start (autoStart).
 	const next = (() => { try { const n = takeNext(sessionStorage); return newTab ? "start" : n; } catch { return newTab ? "start" : null; } })();
 	if (next === "delete" || next === "delete-download") {
-		// The circle's Delete removes the saved phones too; Advanced's Delete download keeps them.
+		// Settings' Delete everything removes the saved phones too; Advanced's Delete download keeps them.
 		const all = next === "delete";
 		const again = () => { try { sessionStorage.setItem(NEXT_KEY, next); } catch { /* the retry then loads normally */ } };
 		// Delete runs before the phone and support checks, and no request goes to the Worker: it removes only what no tab
@@ -2464,7 +2464,7 @@ async function main() {
 	void sweepDisks({ locks }).then((swept) => {
 		if (swept.length) log(`[host] android: the data disks of ${swept.length} saved phones no tab runs were removed`);
 	}, () => {});
-	// What the circle's Delete would remove, for its question (counted again when Delete asks).
+	// What Delete everything would remove, for its question (counted again when it asks).
 	void countDeletes();
 	// Another served version's saved phone, pre-v11 or not: the landing says where it is (a page of 17 alone has none).
 	void phonesKept(version, undefined, { readable: true, among: pageVersions }).then(uiOtherSaves, () => {});
@@ -2673,7 +2673,7 @@ function savedRes(m: SaveManifest): Res {
 }
 
 /**
- * Continue my phone (the welcome card's, or the Start ring while the card offers the save): the saved phone's machine
+ * Continue my phone (the welcome card's, or Start while the card offers the save): the saved phone's machine
  * as it was saved (its CPUs, savedCpus, and its screen, savedRes: the page's CPUs and screen show them, and a
  * change of either starts a new phone), continued (continueSaved), tried as a set's restore is (restoreTwice). It then
  * runs as that phone: its id and its GPU facts, which its next saves name. A failure keeps the saved phone as it is and
@@ -2773,7 +2773,7 @@ function phoneRuns(vm: WorkerKernel, s: Served, from: Restored | undefined, id: 
  * After the restore's wake and screen check: the pieces of the image after its front come in one at a time, each once
  * the disk is idle, stored (the same store, SHA-256 check and cookie renewal as the visit's files) and given to the
  * running disk. Any failure (the daily limit, a full disk, a refused piece) leaves the phone reading the rest on
- * demand; there is no retry. The corner dot's ring (uiPieces) fills with their bytes, and is done once all are in.
+ * demand; there is no retry. The status bar's state (uiPieces) counts their bytes, and is done once all are in.
  */
 async function fetchPieces(vm: WorkerKernel) {
 	if (frontRefused || !piecesToFetch.length) return;
@@ -3878,7 +3878,7 @@ function paint(vm: WorkerKernel) {
 	const touchable = () => {
 		if (marks.touchable === undefined && vm.evdev?.tabletOpen) {
 			mark("touchable");
-			// The corner dot's pieces, unless already set (fetchPieces, a fresh boot): a visit with none left is fully ready now.
+			// The background pieces, unless already set (fetchPieces, a fresh boot): a visit with none left is fully ready now.
 			if (androidUi.get().pieces === null) setPieces(piecesPlanned());
 			setRunningSince(performance.now());
 			startMark(false);

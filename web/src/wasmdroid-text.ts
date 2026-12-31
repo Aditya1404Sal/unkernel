@@ -152,7 +152,7 @@ export const LEGAL_FOOT = "wasmdroid is an independent open-source project. It i
 export const LEGAL_LINK = "Legal";
 export const LICENCES_LINK = "Licences";
 export const REPORT_LABEL = "Email us the report";
-/** The running panel's link that shows the report's two links (REPORT_LABEL, GMAIL_LABEL). */
+/** Settings' Help row that shows the report's two links (REPORT_LABEL, GMAIL_LABEL). */
 export const REPORT_PROBLEM_LABEL = "Report a problem";
 export const GMAIL_LABEL = "open in Gmail";
 export const GPU_TEXT = "This device's GPU cannot run wasmdroid yet.";
@@ -319,7 +319,7 @@ export const screenNote = (size: string, hasSave: boolean) => restartsFresh(`at 
 export const kindNote = (kind: string, hasSave: boolean) => restartsFresh(`as ${kind}`, hasSave);
 const restartsFresh = (how: string, hasSave: boolean) =>
 	`Android restarts from its home screen ${how}. Changes you did not save are gone.${hasSave ? " Your saved phone stays in this browser." : ""}`;
-/** The switch of dark and light: its tile, and the settings row. */
+/** The switch of dark and light: Settings' row, and its command's name. */
 export const THEME_LABEL = "Theme";
 /** The settings' Phone group (SettingsPanel.tsx): its title, and the one note under its card. */
 export const PHONE_LABEL = "Phone";
@@ -410,7 +410,7 @@ export const wrapAtDots = (line: string) => (line.includes(" · ") ? line.replac
 export const CONTINUE_LABEL = "Continue";
 export const START_NEW_LABEL = "Start a new phone";
 export const DELETE_SAVE_LABEL = "Delete save";
-/** The Start ring's word when a press continues the saved phone. */
+/** Start's word when a press continues the saved phone. */
 export const CONTINUE_RING = "Continue";
 /** The question before Delete save (with DELETE_SAVE_NOTE). */
 export const DELETE_SAVE_ASK = "Delete your saved phone?";
@@ -420,7 +420,7 @@ export const deleteSavedLine = (when: string, bytes: number) => `This also delet
 /** deleteSavedLine for a saved phone this page cannot read (`when` it was made, if that could be read). */
 export const deleteUnreadableLine = (when: string | null) => `This also deletes the saved phone this page cannot read${when ? ` (${when})` : ""}.`;
 /**
- * The circle's Delete question's line for the saved phones it removes (`d`: how many, their bytes, and the one's time
+ * Delete everything's question's line for the saved phones it removes (`d`: how many, their bytes, and the one's time
  * and whether this page reads it): one as deleteSavedLine or deleteUnreadableLine says it, several by count and size.
  */
 export function deleteSavesLine(d: { count: number; bytes: number; made: string | null; readable: boolean }, v: string, now: Date, local = LOCAL_RUN): string {
@@ -570,8 +570,9 @@ export function sharedCircleWords(s: SharedCircle): { title: string; sub: string
 }
 
 /**
- * The circle's words: `title` (in the circle, or the sentence for a state that has no circle) and `sub` (under it).
- * `kept` says what the ready state's files are kept as; `continues`: the Start ring continues the saved phone. A
+ * Start's state in words (the start block's, and the command list's): `title` (Start's words, or the sentence in the
+ * outline's place for a state with no Start) and `sub` (under Start). `kept` says what the ready state's files are kept
+ * as; `continues`: Start continues the saved phone. A
  * resting circle names the time in `tz`; `now` is the moment the words are for.
  */
 export function circleWords(c: Circle, now: Date, tz?: string, kept?: Kept, continues = false): { title: string; sub: string } {

@@ -23,7 +23,7 @@ export function HelpTip() {
 		let current: HTMLElement | null = null;
 		let spent: HTMLElement | null = null;
 		let last = "";
-		// The tile's box and its words: the box follows a change of either (the corner dot's words change as it fills).
+		// The tile's box and its words: the box follows a change of either (the status bar's state words change as Android comes in).
 		const rectOf = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return `${r.left},${r.top},${r.width},${r.height} ${el.dataset.help}`; };
 		const usable = (el: HTMLElement) => el.isConnected && el.getClientRects().length > 0;
 		const hide = () => {

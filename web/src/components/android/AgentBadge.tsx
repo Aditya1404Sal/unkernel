@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
-// The AI's strip over the stage (.ai-top in #left, so Full screen shows it too), in the stage's top edge beside the
-// phone's name on a stage of 928 px or more, else under it (Phone.tsx sets the band). While the AI is linked it is a
+// The AI's strip over the stage (.ai-top in #left, so Full screen shows it too), in the stage's top edge, which gives it
+// its room while #left keeps it (data-band, Phone.tsx). While the AI is linked it is a
 // pill (agent-badge.ts badgeOf): the state's LED, what the AI does now, and its buttons, Stop always the last, at the
 // same place. A question is a card of its own in the pill's place: the hand-over card (AgentAsk.tsx) and the accept
 // card (AgentAccept.tsx), which start outside the phone's screen, take the focus (not a button: Enter on the card

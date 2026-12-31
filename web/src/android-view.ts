@@ -3,8 +3,8 @@
 // What the android page shows for its status lines (the `state` record of android.ts, window.android.state), without
 // a DOM: the toast an event gives (toastFor); the Details text (statusLines). The rules read the values android.ts and
 // android-apk.ts write, so a change of those texts changes these. And the status bar's facts (stateLine,
-// uptimeText) and the stage's corner dot (stageDot), from the store's fields (android-ui.ts), and its internet from the
-// Wisp client's lines (netOfLog).
+// uptimeText) and the phone's state (stageDot: the status bar's LED and its words), from the store's fields
+// (android-ui.ts), and its internet from the Wisp client's lines (netOfLog).
 import type { AndroidUi } from "./android-ui.ts";
 import { COPY_PRIVATE, MB, SAVED_TITLE, fileRefused, transfersFact } from "./wasmdroid-text.ts";
 
@@ -22,9 +22,9 @@ export function uptimeText(ms: number): string {
 }
 
 /**
- * The running panel's state line at `now` (performance.now()): its facts, each only when known: the CPU count, the
+ * The status bar's facts at `now` (performance.now()), each only when known: the CPU count, the
  * screen size it runs at, internet on or off, the uptime while it runs (touchable, `runningSince`, and not ended), and
- * the count of `transfers` running, if any. The state itself is the corner dot's (stageDot).
+ * the count of `transfers` running, if any. The state itself is stageDot's.
  */
 export function stateLine(ui: Pick<AndroidUi, "cpus" | "ran" | "ended" | "net" | "runningSince">, now: number, transfers = 0): string[] {
 	const facts: string[] = [];
@@ -36,7 +36,7 @@ export function stateLine(ui: Pick<AndroidUi, "cpus" | "ran" | "ended" | "net" |
 	return facts;
 }
 
-/** The corner dot's words while the rest of Android comes in, and once none of it is left. */
+/** The state's words while the rest of Android comes in, and once none of it is left. */
 const FILLING_TEXT = "Running. Getting the rest of Android in the background";
 const READY_TEXT = "Running and fully ready: this phone needs nothing more from the network";
 
@@ -44,10 +44,10 @@ const READY_TEXT = "Running and fully ready: this phone needs nothing more from 
  * The phone's state dot (the status bar's #status-box): Ended (off) once the session ended; Starting (off, neutral: amber
  * is for warnings) until the phone is
  * touchable, with the start bytes (the landing circle's while it downloads, else all of `downloadTotal`); then Running
- * (ok): a ring that fills (`fill`, 0 to 1) with the background pieces' bytes (one that stopped stays where it is) until
+ * (ok): its `fill` (0 to 1) follows the background pieces' bytes (one that stopped stays where it is) until
  * they are all in (`pieces.done`: ready); a phone that reads the image from the server (`pieces.network`) is never
  * ready, so its dot says Running only. `text` is its tooltip and its aria-label; `label`, where given, its aria-label
- * instead: a filling ring's share in steps of 10 %, so a screen reader is not told each MB.
+ * instead: the filling share in steps of 10 %, so a screen reader is not told each MB.
  */
 export function stageDot(ui: Pick<AndroidUi, "ended" | "runningSince" | "circle" | "downloadTotal" | "pieces">): { state: "starting" | "filling" | "running" | "ready" | "ended"; tone: "ok" | "off"; fill: number | null; text: string; label?: string } {
 	if (ui.ended) return { state: "ended", tone: "off", fill: null, text: "Ended" };
