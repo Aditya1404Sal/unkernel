@@ -1214,6 +1214,7 @@ test("THIRD-PARTY.md: the kernel bundle's source is the fork's, the recipe is a 
 	assert.ok(androidPart.includes("https://github.com/Aditya1404Sal/unkernel/tree/814c65ae45b6b909dbc0ce9c1d13de90d95155f7/guest/distro/android"));
 	assert.ok(androidPart.includes("https://github.com/Aditya1404Sal/unkernel/tree/895a31e1f3a55e2f12c3e4b82cb95e007ea63ab5/kernel/patches/linux"));
 	assert.ok(!androidPart.includes("tree/wasmdroid/v3"));
+	assert.ok(!androidPart.includes("tree/wasmdroid/main"));
 	assert.ok(!androidPart.includes("the owner's"));
 	assert.ok(partOf("16", "### Android 17 (").includes("https://github.com/Aditya1404Sal/unkernel/tree/c3208189c1f05f6e50436c27832268c8e810886e/guest/distro/android"));
 	const part15 = partOf("15", "### Android 16 (");

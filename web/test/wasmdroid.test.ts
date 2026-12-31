@@ -90,8 +90,15 @@ test("SITE: the name, the contact and the source links", () => {
 	assert.equal(SITE.source[0].href, "https://github.com/Aditya1404Sal/wasmdroid");
 	assert.equal(SITE.source[1].href, SITE.relaySource);
 	assert.equal(SITE.relaySource, "https://github.com/Aditya1404Sal/wasmdroid/tree/main/relay");
-	for (const l of SITE.source.slice(2)) assert.match(l.href, /^https:\/\/github\.com\/Aditya1404Sal\/unkernel\/tree\/wasmdroid\/v3/);
 	assert.ok(SITE.source.every((l) => !l.href.includes("wasmdroid/v2")));
+});
+test("the Android port's links, on the page and in legal.html, name the fork's branch wasmdroid/main", () => {
+	const tree = "https://github.com/Aditya1404Sal/unkernel/tree/wasmdroid/main";
+	const hrefs = [tree, `${tree}/guest/distro/android`];
+	assert.deepEqual(SITE.source.slice(2).map((l) => l.href), hrefs);
+	const legal = readFileSync(new URL("../public/legal.html", import.meta.url), "utf8");
+	assert.deepEqual([...legal.matchAll(/href="([^"]*\/unkernel\/tree\/[^"]*)"/g)].map((m) => m[1]), hrefs);
+	for (const f of ["../src/wasmdroid.ts", "../public/legal.html"]) assert.ok(!readFileSync(new URL(f, import.meta.url), "utf8").includes("wasmdroid/v3"), f);
 });
 test("phoneRefused: only a real iPhone or iPad is refused, unless the test site's door (phoneDoor) is open", () => {
 	const android = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
