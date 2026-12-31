@@ -17,7 +17,7 @@ import { byId, find, findAll, runHooks } from "./run-hooks.ts";
 const LINKS = { mailto: "mailto:made-up@example.com", gmail: "https://mail.google.com/made-up" };
 const FILES = [{ name: "manifest.json", url: "blob:m", mib: 0.02 }, { name: "disk.img", url: "blob:d", mib: 512 }, { name: "memory.bin", url: "blob:r", mib: 100.5 }];
 const AT = { param: null, builtIn: ["wss://wasmdroid.dev/wisp/"], pageHost: "wasmdroid.dev", open: false, local: false };
-const BENCH: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: [], closed: [], palette: null, power: false };
+const BENCH: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", panelW: null, bottomH: null, bell: [], closed: [], palette: null, power: false };
 const reset = () => androidUi.set({ bench: BENCH, layout: "wide", phase: "landing", circle: { kind: "ready" } as never, error: null, fresh: null, saved: null, lastStopped: null,
 	lastStoppedPending: false, phonesWarn: null, relay: null, net: null, report: null });
 const own = () => uiRelay({ kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true }, { kind: "own", url: "wss://relay.example.com/" }, AT);

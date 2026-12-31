@@ -5,7 +5,9 @@
 // (Stage.tsx: the phone, Phone.tsx, its keys and the legal line), the bottom panel (BottomPanel.tsx) and the status bar
 // (StatusBar.tsx), in one DOM tree that bench.css lays out by #android's data-layout (setLayout, measured here: wide, the
 // workbench; stack, the phone layout), data-panel (the side panel shown), data-side (how it meets the stage) and
-// data-bottom (the bottom panel open); data-ended dims the keys that need the machine once the session ended. In the
+// data-bottom (the bottom panel open); the side panel's width and the bottom panel's height a person set are its
+// --panel-w and --bottom-h (data-bottom-h: one is set), else bench.css's defaults; data-ended dims the keys that need the
+// machine once the session ended. In the
 // phone layout the tab bar (TabBar.tsx) takes the rail's place and the panels are sheets; data-accept: the AI's accept
 // card is the one sheet (AgentBadge.tsx); data-sheet: a sheet shows (the legal line under the phone gives way). The
 // notices are the stage's (Notices.tsx). The toast and the drawer's; the questions of a CPU change, of Restart Android,
@@ -13,7 +15,7 @@
 // and of Delete save (SaveCards.tsx); the sheets, About (AboutSheet.tsx), What's new (WhatsNewSheet.tsx) and Details
 // (DetailsSheet.tsx, which holds the console's log, #log: always mounted, as android.ts writes it from its load on);
 // and the two lists over the page, the command list (CommandList.tsx, ⌘K) and the shortcuts list (Shortcuts.tsx, ⌘/).
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { acceptSheet } from "../../agent-badge.ts";
 import { nativeSize } from "../../android-layout.ts";
 import { panelShown, setLayout, sheetShows, useAndroidUi } from "../../android-ui.ts";
@@ -48,6 +50,9 @@ export function Page() {
 	const panel = useAndroidUi(panelShown);
 	const side = useAndroidUi((s) => s.bench.side);
 	const bottomOpen = useAndroidUi((s) => s.bench.bottomOpen);
+	const panelW = useAndroidUi((s) => s.bench.panelW);
+	const bottomH = useAndroidUi((s) => s.bench.bottomH);
+	const sizes = { ...(panelW === null ? {} : { "--panel-w": `${panelW}px` }), ...(bottomH === null ? {} : { "--bottom-h": `${bottomH}px` }) } as CSSProperties;
 	const ended = useAndroidUi((s) => s.ended);
 	const accept = useAndroidUi(acceptSheet);
 	const sheet = useAndroidUi((s) => sheetShows(s, acceptSheet(s)));
@@ -73,8 +78,8 @@ export function Page() {
 	}, [res, open, bottomOpen]);
 	return (
 		<div id="android" ref={page} data-phase={phase} data-layout={layout} data-panel={panel ?? undefined} data-side={open ? side : undefined}
-			data-bottom={bottomOpen ? "open" : undefined} data-ended={ended || undefined} data-accept={accept || undefined}
-			data-sheet={sheet || undefined}>
+			data-bottom={bottomOpen ? "open" : undefined} data-bottom-h={bottomH ?? undefined} style={sizes} data-ended={ended || undefined}
+			data-accept={accept || undefined} data-sheet={sheet || undefined}>
 			<TopBar />
 			<Rail />
 			<SidePanel />

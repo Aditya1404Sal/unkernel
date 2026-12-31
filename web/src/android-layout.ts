@@ -15,6 +15,13 @@ export const WIDE_MIN_W = 900, WIDE_MIN_H = 560;
  * chooseBench takes the bar's height the page measures (statusH).
  */
 export const RAIL_W = 64, PANEL_W = 280, TOP_H = 44, STATUS_H = 24, TABS_H = 32, NAV_H = 44, LEGAL_H = 28, STAGE_PAD = 24;
+/**
+ * The sizes a person can give the side panel and the open bottom panel (bench.css --panel-w, --bottom-h): the side panel
+ * 240 to 480 px, never so wide that the stage beside the rail gets under 360 px; the bottom panel from 120 px to 70 % of
+ * the room between the top bar and the status bar. android-ui.ts keeps them under these localStorage keys.
+ */
+export const PANEL_W_MIN = 240, PANEL_W_MAX = 480, STAGE_MIN_W = 360, BOTTOM_MIN_H = 120, BOTTOM_MAX_SHARE = 0.7;
+export const PANEL_W_KEY = "wasmdroid.panel-w", BOTTOM_H_KEY = "wasmdroid.bottom-h";
 
 /**
  * The phone layout (bench.css): the top bar (TOP_H), the stage with its padding (STACK_PAD) round the phone, the key pill
@@ -51,18 +58,34 @@ export type Bench = { layout: "wide" | "stack"; side: "push" | "overlay"; phone:
  */
 /** The bars' heights as drawn where a coarse pointer makes them taller (Page.tsx measures them); else the constants. */
 export type Bars = { statusH?: number; tabsH?: number; legalH?: number };
-export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottomOpen: boolean } & Bars): Bench {
+/**
+ * `panelW`, `bottomH`: the side panel's width and the open bottom panel's height (its tab row in it) a person set,
+ * clamped (clampPanelW, clampBottomH); null or left out, PANEL_W and the 2 : 1 split.
+ */
+export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottomOpen: boolean; panelW?: number | null; bottomH?: number | null } & Bars): Bench {
 	const of = (h: number): Size => ({ w: (h * screen.w) / screen.h, h });
 	if (win.w < WIDE_MIN_W || win.h < WIDE_MIN_H) {
 		const room = { w: win.w - 2 * STACK_PAD, h: win.h - TOP_H - STACK_PAD - NAV_H - STACK_LEGAL_H - BAR_H };
 		return { layout: "stack", side: "overlay", phone: of(phoneHeight(room, screen)) };
 	}
 	const between = win.h - TOP_H - (o.statusH ?? STATUS_H);
-	const room = (open: boolean) => (open ? (between * 2) / 3 : between - (o.tabsH ?? TABS_H)) - 2 * STAGE_PAD - NAV_H - (o.legalH ?? LEGAL_H);
+	const above = (open: boolean) => (!open ? between - (o.tabsH ?? TABS_H) : o.bottomH == null ? (between * 2) / 3 : between - o.bottomH);
+	const room = (open: boolean) => above(open) - 2 * STAGE_PAD - NAV_H - (o.legalH ?? LEGAL_H);
 	const tall = of(Math.max(0, Math.min(screen.h, room(false))));
-	const side = win.w - RAIL_W - PANEL_W > tall.w + 2 * STAGE_PAD ? "push" : "overlay";
-	const stageW = win.w - RAIL_W - (o.panel && side === "push" ? PANEL_W : 0);
+	const panelW = o.panelW ?? PANEL_W;
+	const side = win.w - RAIL_W - panelW > tall.w + 2 * STAGE_PAD ? "push" : "overlay";
+	const stageW = win.w - RAIL_W - (o.panel && side === "push" ? panelW : 0);
 	return { layout: "wide", side, phone: of(phoneHeight({ w: stageW - 2 * STAGE_PAD, h: room(o.bottomOpen) }, screen)) };
+}
+
+/** The side panel's width `w` within its limits for window `win`, in whole px: the stage's 360 px give way only to the 240 px floor. */
+export function clampPanelW(w: number, win: Size): number {
+	return Math.max(PANEL_W_MIN, Math.min(Math.round(w), PANEL_W_MAX, Math.floor(win.w - RAIL_W - STAGE_MIN_W)));
+}
+/** The open bottom panel's height `h` within its limits for window `win` (`bars`: as chooseBench takes them), in whole px. */
+export function clampBottomH(h: number, win: Size, bars: Bars = {}): number {
+	const between = win.h - TOP_H - (bars.statusH ?? STATUS_H);
+	return Math.max(BOTTOM_MIN_H, Math.min(Math.round(h), Math.floor(between * BOTTOM_MAX_SHARE)));
 }
 
 /**

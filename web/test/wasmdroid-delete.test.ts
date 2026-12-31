@@ -114,15 +114,15 @@ test("clearedKeys: Delete download keeps the visitor's choices, the relay too", 
 });
 
 test("clearedKeys: the full Delete clears the choices, the relay too, and the start mark", () => {
-	assert.deepEqual(clearedKeys(true, START_MARK), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.kind", "wasmdroid.ai-set-up", "wasmdroid.starting"]);
+	assert.deepEqual(clearedKeys(true, START_MARK), ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.kind", "wasmdroid.ai-set-up", "wasmdroid.panel-w", "wasmdroid.bottom-h", "wasmdroid.starting"]);
 });
 
-test("CHOICE_KEYS: the screen, the CPUs, the Theme, the read news, the relay, the Android version, the kind of phone and the AI set-up mark", () => {
-	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.kind", "wasmdroid.ai-set-up"]);
+test("CHOICE_KEYS: the screen, the CPUs, the Theme, the read news, the relay, the Android version, the kind of phone, the AI set-up mark and the panels' sizes", () => {
+	assert.deepEqual(CHOICE_KEYS, ["wasmdroid.res", "kw.android-cpus", "kw.theme", "wasmdroid.news-seen", "wasmdroid.relay", "wasmdroid.android", "wasmdroid.kind", "wasmdroid.ai-set-up", "wasmdroid.panel-w", "wasmdroid.bottom-h"]);
 });
 
 test("forgetChoices: removes the choices only, and a refused removal does not throw", () => {
-	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["wasmdroid.news-seen", "2026-12-09"], ["wasmdroid.relay", "wss://relay.example.com/"], ["wasmdroid.android", "16"], ["wasmdroid.kind", "lite"], ["wasmdroid.ai-set-up", "1"], ["other", "x"]]));
+	const s = mapStorage(new Map([["wasmdroid.res", "a"], ["kw.android-cpus", "2"], ["kw.theme", "dark"], ["wasmdroid.news-seen", "2026-12-09"], ["wasmdroid.relay", "wss://relay.example.com/"], ["wasmdroid.android", "16"], ["wasmdroid.kind", "lite"], ["wasmdroid.ai-set-up", "1"], ["wasmdroid.panel-w", "320"], ["wasmdroid.bottom-h", "300"], ["other", "x"]]));
 	forgetChoices(s);
 	assert.deepEqual([...s.m.keys()], ["other"]);
 	assert.doesNotThrow(() => forgetChoices({ removeItem: throwing }));

@@ -25,7 +25,7 @@ import { fakeAt, fakeEl } from "./fake-element.ts";
 import { loadTsx } from "./load-tsx.ts";
 import { byId, find, findAll, runHooks } from "./run-hooks.ts";
 
-const BENCH: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: [], closed: [], palette: null, power: false };
+const BENCH: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", panelW: null, bottomH: null, bell: [], closed: [], palette: null, power: false };
 /** Before Start, Start ready (the human check passed, Android kept here). */
 const LANDING: Partial<AndroidUi> = {
 	phase: "landing", circle: { kind: "ready" }, loading: false, receive: null, runningSince: null, ended: false, saving: false, canSave: false,

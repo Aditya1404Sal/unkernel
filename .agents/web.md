@@ -2819,8 +2819,26 @@ panel's rows, tiles and settings with their components.
   the top bar (`--top-h`, 44 px), the work area, the bottom panel's tab row
   (`--tabs-h`, 32 px) and the status bar (`--status-h`, 24 px); an open
   bottom panel (`data-bottom="open"`) takes a third of the room between the
-  bars. The phone layout's rows are the top bar (44 px, one row at 390 px),
-  the stage, the open sheet's row and the tab bar (`--bar-h`, 56 px,
+  bars. A person can size the side panel and the open bottom panel (its tab
+  row in it): the store's `bench.panelW` and `bench.bottomH` (`uiPanelW`,
+  `uiBottomH`; null, the defaults; `resetPanelSizes` sets both back), which
+  Page.tsx sets as `#android`'s own `--panel-w` and `--bottom-h` only while
+  not null (`data-bottom-h` then makes the open bottom row `--bottom-h` and
+  the stage's row the rest, and the panes and the side panel over the stage
+  follow it). The limits are `android-layout.ts`'s (`clampPanelW`,
+  `clampBottomH`): the side panel 240 to 480 px and never so wide that the
+  stage beside the rail gets under 360 px (the 240 px floor wins on a
+  narrower window), the bottom panel 120 px to 70 % of the room between the
+  bars, floored to whole px. Each is kept in this browser
+  (`wasmdroid.panel-w`, `wasmdroid.bottom-h`), read once at load; each
+  layout pass (`setLayout`) clamps the size as set to its window and passes
+  it to `chooseBench()` (the stage, the phone and the side panel's push or
+  overlay follow the size), so a size from a bigger screen fits a small
+  window, and a window that grows back gets the size as set again; a size
+  set lays the page out again with the last pass's window. A browser that
+  refuses storage keeps the sizes for the visit (no NO_STORAGE card;
+  `web/test/panel-size.test.ts`). The phone layout's rows are the top bar
+  (44 px, one row at 390 px), the stage, the open sheet's row and the tab bar (`--bar-h`, 56 px,
   `BAR_H`, with the window's safe bottom edge); the rail and the status bar
   are not shown. Its panels are sheets (`Sheet.tsx`, `.b-sheet`): the side
   panel, an open bottom tab and the AI's accept card, one at a time, in the
@@ -4762,7 +4780,7 @@ files), `wasmdroid-saved` (the pre-v11 saved phone) and `wasmdroid-phones-<v>`
 (the saved phones, below), the IndexedDB data disk
 `kwdisk:android-gpu1` (a v11 phone's `kwdisk:android-gpu1-<id>`), and the `localStorage` keys `wasmdroid.res`,
 `kw.android-cpus`, `kw.theme`, `wasmdroid.news-seen` (the newest What's new date read), `wasmdroid.kind` (the Phone row's
-Full or Lite) and `wasmdroid.starting`. Settings' Delete everything,
+Full or Lite), `wasmdroid.panel-w` and `wasmdroid.bottom-h` (the panels' sizes) and `wasmdroid.starting`. Settings' Delete everything,
 Advanced's Delete download, the panel's Restart Android (after its question),
 a CPU or screen change and the update card reload or open the page with a one-shot
 `sessionStorage` flag, `wasmdroid.next` (`wasmdroid-delete.ts` `takeNext`,
@@ -4770,8 +4788,8 @@ a CPU or screen change and the update card reload or open the page with a one-sh
 only a fresh load can take them (Several phones: a removal takes only
 what no tab runs). `delete` removes everything the page keeps,
 the saved phone too; `delete-download` removes the files, the data disk and the
-start mark, and keeps the saved phone and the Theme, CPUs, screen, read news, relay, Android version and
-kind of phone (`CHOICE_KEYS`; with no saved phone left it clears those keys too). Such a
+start mark, and keeps the saved phone and the Theme, CPUs, screen, read news, relay, Android version,
+kind of phone and the panels' sizes (`CHOICE_KEYS`; with no saved phone left it clears those keys too). Such a
 load skips the GPU check, takes the lock, runs `deleteStored`, shows the
 deleted circle and stops before the store and the human check. When another
 tab holds the lock or the removal fails, the flag is set again so Retry (a

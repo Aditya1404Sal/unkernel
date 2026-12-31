@@ -54,7 +54,8 @@
 #android :focus-visible { outline-color: var(--ink); }
 #android .field:focus-visible { border-color: color-mix(in srgb, var(--ink) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 25%, transparent); }
 
-/* The workbench's sizes on a wide page: android-layout.ts's chooseBench lays the phone out with the same numbers. */
+/* The workbench's sizes on a wide page: android-layout.ts's chooseBench lays the phone out with the same numbers.
+   A side panel width a person set is #android's own --panel-w (Page.tsx), over this default. */
 #android[data-layout="wide"] {
 	--rail-w: 64px; --panel-w: 280px; --top-h: 44px; --status-h: 24px; --tabs-h: 32px; --nav-h: 44px; --legal-h: 28px; --stage-pad: 24px;
 }
@@ -67,10 +68,11 @@
 }
 #android[data-layout="stack"]:has(#left[data-band]:not(:fullscreen)) { --band-h: 56px; }
 
-/* The frame. Wide: the top bar over the rail, the side panel (280 px while one shows: it pushes the stage, or lies over
-   its left edge, data-side), the stage over the bottom panel's tab row (a third of the room between the bars once the
-   bottom panel opens), and the status bar. The phone layout: the top bar, the stage, the open sheet's row (a panel, a
-   bottom tab or the AI's accept card, one at a time, in the flow: the stage keeps the rest) and the tab bar. */
+/* The frame. Wide: the top bar over the rail, the side panel (--panel-w while one shows: it pushes the stage, or lies
+   over its left edge, data-side), the stage over the bottom panel's tab row (once the bottom panel opens, a third of
+   the room between the bars, or --bottom-h where a person set it: data-bottom-h), and the status bar. The phone
+   layout: the top bar, the stage, the open sheet's row (a panel, a bottom tab or the AI's accept card, one at a time,
+   in the flow: the stage keeps the rest) and the tab bar. */
 #android[data-layout="wide"] {
 	display: grid; grid-template-columns: var(--rail-w) auto minmax(0, 1fr);
 	grid-template-rows: var(--top-h) minmax(0, 1fr) var(--tabs-h) var(--status-h);
@@ -79,6 +81,7 @@
 	padding: var(--st) var(--sr) var(--sb) var(--sl);
 }
 #android[data-layout="wide"][data-bottom="open"] { grid-template-rows: var(--top-h) minmax(0, 2fr) minmax(0, 1fr) var(--status-h); }
+#android[data-layout="wide"][data-bottom="open"][data-bottom-h] { grid-template-rows: var(--top-h) minmax(0, 1fr) var(--bottom-h) var(--status-h); }
 #android[data-layout="stack"] {
 	display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--top-h) minmax(0, 1fr) auto calc(var(--bar-h) + var(--sb));
 	grid-template-areas: "top" "stage" "sheet" "tabbar"; padding: var(--st) var(--sr) 0 var(--sl); overflow: hidden;
@@ -170,6 +173,7 @@
 	position: absolute; grid-area: auto; z-index: 20; top: var(--top-h); bottom: calc(var(--status-h) + var(--tabs-h)); left: var(--rail-w); box-shadow: 8px 0 24px rgba(0,0,0,.12);
 }
 #android[data-layout="wide"][data-side="overlay"][data-bottom="open"] .b-side { bottom: calc(var(--status-h) + (100dvh - var(--top-h) - var(--status-h)) / 3); }
+#android[data-layout="wide"][data-side="overlay"][data-bottom="open"][data-bottom-h] .b-side { bottom: calc(var(--status-h) + var(--bottom-h)); }
 /* The phone layout's sheets (Sheet.tsx): the side panel, a bottom tab and the AI's accept card, each in the row between
    the stage and the tab bar, at most --sheet-max high (its body scrolls), so the phone stays in view above; the grab
    handle at the top. The accept card is the one sheet while it shows (data-accept). */
@@ -475,7 +479,7 @@
 #android .android-switch-bar .b-fill { width: 100%; height: 10px; border-radius: 5px; background: none; }
 
 /* The bottom panel: the tab row (caps, the shown one underlined), the panes under it at a third of the room between the
-   bars, cut off while it is closed; the terminal's pane keeps its size and only hides. */
+   bars (or --bottom-h less the tab row), cut off while it is closed; the terminal's pane keeps its size and only hides. */
 #android .b-bottom { grid-area: bottom; position: relative; min-height: 0; overflow: hidden; border-top: 1px solid var(--line); background: var(--panel); }
 #android .b-tabs { display: flex; align-items: stretch; gap: 2px; height: calc(var(--tabs-h) - 1px); padding: 0 6px; }
 #android .b-tab { position: relative; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; font: 500 11px/1 var(--font-sans); letter-spacing: .04em; text-transform: uppercase; color: var(--dim); cursor: pointer; }
@@ -490,6 +494,7 @@
 	position: absolute; left: 0; right: 0; top: calc(var(--tabs-h) - 1px); height: calc((100dvh - var(--top-h) - var(--status-h)) / 3 - var(--tabs-h));
 	overflow: auto; overscroll-behavior: contain; padding: 8px 12px;
 }
+#android[data-layout="wide"][data-bottom-h] .b-pane { height: calc(var(--bottom-h) - var(--tabs-h)); }
 #android .b-pane[data-pane="terminal"] { overflow: hidden; padding: 0; }
 #android .b-pane[data-pane="terminal"]:not([data-on]) { visibility: hidden; }
 /* Logcat's column: its log box (.dbg-log, flex 1 1 0) takes the pane's height, so it scrolls itself to the newest line. */

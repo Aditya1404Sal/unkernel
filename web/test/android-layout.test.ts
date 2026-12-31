@@ -5,7 +5,8 @@
 // frame's grid, the stage, the pill and the legal line); the files portal's place, and android.css timing its move with
 // files-flow.ts's MOVE; the settings' Phone card and Internet choices; the root terminal's sheet and panel (the keyboard,
 // the theme's palettes, the panel hidden only by visibility); the rail; the start block, the badge, the cards, the portal
-// and the HUD inside #left; Install APK's fill line; and the AI's badge (its strip, kept from the mode on to off).
+// and the HUD inside #left; Install APK's fill line; the AI's badge (its strip, kept from the mode on to off); and the
+// side and bottom panels' sizes (clampPanelW, clampBottomH, chooseBench's panelW and bottomH, --panel-w and --bottom-h).
 //
 //   node --test web/test/android-layout.test.ts
 import test from "node:test";
@@ -1591,4 +1592,71 @@ test("this phone: Share's Beta badge stays on its label's line in the phone layo
 	assert.ok(!css.includes('#android[data-layout="stack"] .cc-beta'), "no corner badge in the phone layout");
 	assert.ok(!css.includes('#android[data-layout="stack"] #row-share'));
 	assert.equal(decls(".cc-tile-name").display, "inline-flex");
+});
+
+test("panel sizes: clampPanelW keeps the side panel within 240 to 480 px and the stage at least 360 px wide", async () => {
+	const { PANEL_W_MIN, PANEL_W_MAX, STAGE_MIN_W, clampPanelW } = await import("../src/android-layout.ts");
+	assert.deepEqual([PANEL_W_MIN, PANEL_W_MAX, STAGE_MIN_W], [240, 480, 360]);
+	const big = { w: 1440, h: 900 };
+	assert.deepEqual([clampPanelW(200, big), clampPanelW(600, big), clampPanelW(300, big)], [240, 480, 300]);
+	// At 700 px the stage keeps its 360 px beside the rail: 700 - 64 - 360.
+	assert.equal(clampPanelW(480, { w: 700, h: 900 }), 276);
+	// Never under 240, even where the window has no room for it and the stage.
+	assert.deepEqual([clampPanelW(480, { w: 500, h: 900 }), clampPanelW(100, { w: 320, h: 600 })], [240, 240]);
+	// Whole pixels.
+	assert.equal(clampPanelW(300.6, big), 301);
+});
+
+test("panel sizes: clampBottomH keeps the bottom panel within 120 px and 70 % of the room between the bars", async () => {
+	const { BOTTOM_MIN_H, BOTTOM_MAX_SHARE, clampBottomH } = await import("../src/android-layout.ts");
+	assert.deepEqual([BOTTOM_MIN_H, BOTTOM_MAX_SHARE], [120, 0.7]);
+	// 1440 x 900: 900 - 44 - 24 = 832 between the bars, 70 % of it 582.4, floored.
+	const big = { w: 1440, h: 900 };
+	assert.deepEqual([clampBottomH(50, big), clampBottomH(800, big), clampBottomH(300, big)], [120, 582, 300]);
+	// A coarse pointer's 40 px status bar: 816 between, 571.
+	assert.equal(clampBottomH(800, big, { statusH: 40 }), 571);
+	// Never under 120, even on a window too short for 70 % to reach it.
+	assert.equal(clampBottomH(400, { w: 1440, h: 200 }), 120);
+});
+
+test("panel sizes: chooseBench lays the stage out with the side panel's width and the bottom panel's height", () => {
+	const at = (w: number, h: number, o: { panelW?: number | null; bottomH?: number | null; bottomOpen?: boolean } = {}) =>
+		chooseBench({ w, h }, S, { panel: true, bottomOpen: o.bottomOpen ?? false, panelW: o.panelW, bottomH: o.bottomH });
+	// Both null: today's result, pinned at 1440 x 900 with the bottom panel open (two thirds of 832 less 120).
+	const today = chooseBench({ w: 1440, h: 900 }, S, { panel: true, bottomOpen: true });
+	assert.deepEqual(at(1440, 900, { bottomOpen: true, panelW: null, bottomH: null }), today);
+	assert.deepEqual(today, { layout: "wide", side: "push", phone: { w: 244.49999999999997, h: 434.66666666666663 } });
+	// A 400 px panel leaves a narrower stage beside it: at 950 x 1000 the phone (438.75 px wide) and its 48 px of
+	// padding fit beside 280 px (606 px left) but not beside 400 (486 left), so the panel lies over the stage there.
+	assert.equal(at(950, 1000).side, "push");
+	assert.equal(at(950, 1000, { panelW: 400 }).side, "overlay");
+	assert.equal(950 - RAIL_W - 400, 486);
+	// Either way the panel takes nothing from the phone.
+	for (const panelW of [240, 320, 400, 480]) {
+		for (const [w, h] of [[950, 1000], [1440, 900], [1024, 700]] as const) assert.deepEqual(at(w, h, { panelW }).phone, at(w, h).phone, `${panelW} at ${w}x${h}`);
+	}
+	// A 400 px bottom panel leaves a shorter phone than the 2 : 1 split: 832 - 400 - 120 = 312.
+	const low = at(1440, 900, { bottomOpen: true, bottomH: 400 });
+	assert.equal(low.phone.h, 312);
+	assert.ok(low.phone.h < today.phone.h);
+	// Closed, the bottom panel's height takes nothing.
+	assert.deepEqual(at(1440, 900, { bottomH: 400 }), at(1440, 900));
+	// The phone layout takes neither.
+	assert.deepEqual(at(390, 844, { panelW: 480, bottomH: 500, bottomOpen: true }), at(390, 844, { bottomOpen: true }));
+});
+
+test("panel sizes: the side panel and the open bottom row draw with --panel-w and --bottom-h, which Page sets only when kept", () => {
+	assert.equal(benchRule("#android .b-side").width, "var(--panel-w)");
+	// Without a kept height the open row is today's 2 : 1 split; with one (data-bottom-h) the bottom row is --bottom-h.
+	assert.equal(benchRule('#android[data-layout="wide"][data-bottom="open"]')["grid-template-rows"], "var(--top-h) minmax(0, 2fr) minmax(0, 1fr) var(--status-h)");
+	assert.equal(benchRule('#android[data-layout="wide"][data-bottom="open"][data-bottom-h]')["grid-template-rows"], "var(--top-h) minmax(0, 1fr) var(--bottom-h) var(--status-h)");
+	// The panes and the side panel over the stage follow it.
+	assert.equal(benchRule('#android[data-layout="wide"][data-bottom-h] .b-pane').height, "calc(var(--bottom-h) - var(--tabs-h))");
+	assert.equal(benchRule('#android[data-layout="wide"][data-side="overlay"][data-bottom="open"][data-bottom-h] .b-side').bottom, "calc(var(--status-h) + var(--bottom-h))");
+	// Page.tsx: the two variables and data-bottom-h from the store's sizes, each only while it is not null (a render of
+	// the whole page needs a DOM: its portals).
+	const page = tsxSrc("Page.tsx");
+	assert.match(page, /\n\tconst panelW = useAndroidUi\(\(s\) => s\.bench\.panelW\);\n\tconst bottomH = useAndroidUi\(\(s\) => s\.bench\.bottomH\);\n/);
+	assert.match(page, /const sizes = \{ \.\.\.\(panelW === null \? \{\} : \{ "--panel-w": `\$\{panelW\}px` \}\), \.\.\.\(bottomH === null \? \{\} : \{ "--bottom-h": `\$\{bottomH\}px` \}\) \} as CSSProperties;/);
+	assert.match(page, /<div id="android" [^>]* data-bottom-h=\{bottomH \?\? undefined\} style=\{sizes\}/);
 });

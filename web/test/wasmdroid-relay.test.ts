@@ -391,7 +391,7 @@ const SERVER: RelayChoice = { kind: "own", url: "wss://relay.example.com/" };
 const MINE: RelayChoice = { kind: "own", url: RELAY_LOCAL_URL };
 const SERVER_USE: RelayUse = { kind: "own", url: "wss://relay.example.com/", host: "relay.example.com", loopback: false, typed: true };
 const MINE_USE: RelayUse = { kind: "own", url: RELAY_LOCAL_URL, host: "127.0.0.1:6001", loopback: true, typed: true };
-const BENCH = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", bell: [], closed: [], palette: null, power: false } as const;
+const BENCH = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", panelW: null, bottomH: null, bell: [], closed: [], palette: null, power: false } as const;
 const resetNet = () => androidUi.set({ ...LANDING, relay: null, relayPick: null, relayBack: null, sheet: null, aboutAt: null, restartAsk: null, lan: null,
 	bench: { ...BENCH, closed: [] }, layout: "wide", agent: { ...androidUi.get().agent, phone: 0, phones: {}, relay: "unknown" }, debug: { phone: 0, phones: {} }, numbered: false });
 
