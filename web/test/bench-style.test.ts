@@ -112,6 +112,55 @@ test("contrast: white words on a signal's fill, and words on a tinted line, keep
 	assert.match(text("src/android.css"), /\n\.dbg-ext \{[^}]*color: var\(--dim\);/);
 });
 
+/** The opaque colours `v` (a background) paints, as #rrggbb: each hex and each rgb() (over black and over white if it lets the page through). */
+function painted(v: string): string[] {
+	const hex = (h: string) => (h.length === 4 ? "#" + [...h.slice(1)].map((c) => c + c).join("") : h).toLowerCase();
+	const out = [...v.matchAll(/#[0-9a-f]{3}(?:[0-9a-f]{3})?\b/gi)].map((m) => hex(m[0]));
+	for (const m of v.matchAll(/rgba?\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)(?:\s*[,/]\s*([\d.]+))?\s*\)/g)) {
+		const c = "#" + [m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, "0")).join(""), a = m[4] === undefined ? 1 : Number(m[4]);
+		out.push(...(a >= 1 ? [c] : [mix(c, "#000000", a), mix(c, "#ffffff", a)]));
+	}
+	return out;
+}
+
+test("contrast: android.css writes a text colour by value only on a background it knows, at 4.5:1 there", () => {
+	const css = rules(strip(text("src/android.css")));
+	const byValue = (v: string) => /#[0-9a-f]{3,8}\b|rgba?\(/i.test(v) || (/^[a-z]+$/i.test(v) && !["inherit", "currentColor", "transparent"].includes(v));
+	// The parts whose words sit on a fill the test knows, dark in both themes or their own: the files portal's label (on
+	// the dark stage or Full screen's black; light's colours on the light stage, or on the sheet a stacked Save plays
+	// over, never in Full screen), its move's card, the HUD's fill (rgba(2, 6, 23, .86) over anything), and the words of
+	// a phone the AI opened that ended, in the screen's place.
+	const hud = painted("rgba(2, 6, 23, .86)");
+	const KNOWN: Array<[string, string[]]> = [
+		[".files-lab", ["#0d0d0d", "#000000"]], [".files-lab small", ["#0d0d0d", "#000000"]],
+		[':root[data-theme="light"] #left:not(:fullscreen) .files-lab', ["#f6f8fb", "#ffffff"]],
+		[':root[data-theme="light"] #left:not(:fullscreen) .files-lab small', ["#f6f8fb", "#ffffff"]],
+		[".files-card small", ["#ffffff"]],
+		[".files-hud small", hud], [".files-tap", hud], ['.files-hud[data-tone="warn"]', hud],
+		[".android-circle-words", ["#0b0d10"]],
+	];
+	// No words of its own: the portal's colour is its art's, its label has its own.
+	const ART = [".files-portal"];
+	const seen: string[] = [];
+	for (const r of css.filter((x) => x.decls.color && byValue(x.decls.color))) {
+		if (ART.includes(r.sel)) continue;
+		const own = painted(r.decls.background ?? r.decls["background-color"] ?? ""), known = KNOWN.find(([sel]) => sel === r.sel)?.[1];
+		const on = own.length ? own : known;
+		assert.ok(on, `${r.sel} { color: ${r.decls.color} } on a background the page does not set with it`);
+		for (const bg of on) {
+			const c = contrast(painted(r.decls.color!)[0]!, bg);
+			assert.ok(c >= 4.5, `${r.sel}: ${r.decls.color} on ${bg}: ${c.toFixed(2)}`);
+		}
+		seen.push(r.sel);
+	}
+	for (const [sel] of KNOWN) assert.ok(seen.includes(sel), `${sel}: a known part with no colour of its own now`);
+	// Settings' Delete everything question: the muted words of the panel (4.5:1 on --panel in both themes, above), from
+	// the panel's left like its rows.
+	const del = css.find((r) => r.sel === ".android-delete")!.decls;
+	assert.equal(del.color, "var(--muted)");
+	assert.ok(!("justify-content" in del), `.android-delete { justify-content: ${del["justify-content"]} }`);
+});
+
 test("look: Recent's facts run across the row under its name and buttons; a list of facts breaks only after a dot", async () => {
 	// The row is a grid: the icon, the name, Continue and Delete on the first line; the facts on the second, to the row's end.
 	const row = decls("#android .b-rec");

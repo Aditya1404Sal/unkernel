@@ -3484,7 +3484,11 @@ panel's rows, tiles and settings with their components.
   a fill made for them (`--err-fill` under the crash counts, `--ai-fill`
   under "AI driving"), and a tinted line's tint is mixed into the paper
   (Settings' amber line, Phones' "This tab" chip), so they keep 4.5:1 too
-  (`web/test/bench-style.test.ts`).
+  (`web/test/bench-style.test.ts`). `android.css` writes a text colour by
+  value only in a rule that paints its fill too, or on a part whose fill
+  is known (the files portal's label, card and HUD, and the words of a
+  phone the AI opened that ended), at 4.5:1 there; Settings' Delete
+  everything question is the panel's muted words, from its left.
   Every keyboard focus ring in `#android` is its theme's ink (`#android
   :focus-visible`, the fields' border and ring too), as the AI strip's
   are, so blue means only that the AI acts; outside `#android` the site
@@ -3858,8 +3862,10 @@ panel's rows, tiles and settings with their components.
   `#filesinput`, a drop), and the Files panel's Get and
   Get as .zip save the phone's files to the computer; the portal
   `#files-portal` beside the phone (`FilesPortal.tsx`) shows only while
-  files move, in or out. A file drag shows the drop targets over the
-  stage (`DropTargets.tsx`, the store's `drop` through `uiDrop`) while the
+  files move, in or out; its label is cyan on the dark stage and on Full
+  screen's black, a dark cyan on the light stage. A file drag shows the
+  drop targets over the stage (`DropTargets.tsx`, the store's `drop`
+  through `uiDrop`) while the
   phone runs, its session goes on and no save runs, in both layouts
   (`dragWatch`: dragenter and dragleave depth, a 1000 ms dragover timer
   as a fallback): "Install the app" and "Add to Download" for one app
