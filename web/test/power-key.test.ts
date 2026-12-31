@@ -317,21 +317,33 @@ test("turn on: an ended phone the AI opened shows no power key and no Turn on", 
 	const agent = { ...androidUi.get().agent, phones: { [androidUi.get().agent.phone]: { by: "agent" } as never } };
 	// Running, the AI's phone has the key and its menu; it ends with the menu open.
 	endedPage({ ended: false, runningSince: 1, agent });
-	uiPower(true);
+	const css = src("../src/bench.css");
+	const rule = /#android \.b-nav-div:has\(\+ \.b-power > ([^)]+)\) \{ display: none; \}/.exec(css)?.[1] ?? "";
+	/** Whether the rule that hides the divider matches a child of .b-power as drawn: its classes, ids and [hidden]. */
+	const dividerGone = (out: unknown) => findAll(out as never, (e) => e.props.className === "b-power").flatMap((box) => [box.props.children].flat())
+		.some((child) => {
+			const p = (child as { props: { id?: string; className?: string; hidden?: boolean } }).props;
+			return rule.match(/[#.][\w-]+|\[hidden\]/g)!.every((s) => (s === "[hidden]" ? !!p.hidden : s[0] === "#" ? p.id === s.slice(1) : !!p.className?.split(" ").includes(s.slice(1))));
+		});
 	const key = runHooks(PowerKey, {});
-	assert.equal(byId(key.render(), "row-power").props.hidden, false);
+	let drawn = key.render();
+	assert.deepEqual([byId(drawn, "row-power").props.hidden, byId(drawn, "power-menu").props.hidden, dividerGone(drawn)], [false, true, false], "the key shows, its menu closed: the divider stays");
+	uiPower(true);
+	drawn = key.render();
+	assert.equal(dividerGone(drawn), false, "the menu open");
 	uiEnded();
 	const out = key.render();
 	assert.equal(byId(out, "row-power").props.hidden, true);
 	assert.equal(byId(out, "power-menu").props.hidden, true);
 	assert.equal(texts(byId(out, "row-power")), POWER_LABEL);
+	assert.equal(dividerGone(out), true, "the divider before a hidden key goes with it");
 	key.unmount();
 	assert.equal(turnOnShown(androidUi.get()), false);
 	const button = runHooks(TurnOn, {});
 	assert.equal(button.render(), null);
 	button.unmount();
-	// The divider before a hidden key goes with it.
-	assert.match(src("../src/bench.css"), /#android \.b-nav-div:has\(\+ \.b-power > \[hidden\]\) \{ display: none; \}/);
+	assert.equal(rule, ".b-nav-key[hidden]");
+	assert.doesNotMatch(css, /\.b-nav-div[^{}]*> \[hidden\]/);
 });
 
 test("turn on: the press does Restart's yes; a running save holds it", (t) => {
