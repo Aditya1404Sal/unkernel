@@ -1356,6 +1356,11 @@ test("sheets: one condition places the accept card for Page and the badge, also 
 		then(() => link("connected"));
 		draws = 0;
 		then(() => ui.uiAgent(phone, () => ({ state: "driving" })));
+		// The count can fail: a read of the AI's whole state, as Page's once was, answers another value after one step.
+		const probe = runHooks(() => { ui.useAndroidUi((s) => ui.agentOf(s)); return null; }, {}, { effects: false });
+		probe.render();
+		then(() => ui.uiAgent(phone, () => ({ step: "made-up step 0" })));
+		assert.equal(probe.stale(), true, `${layout}: a read of agentOf draws again after one step`);
 		for (let i = 1; i <= 20; i++) then(() => {
 			ui.uiAgent(phone, () => ({ step: `made-up step ${i}` }));
 			ui.uiAgentStep(phone, `made-up step ${i}`, "ai");

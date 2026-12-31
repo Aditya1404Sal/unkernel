@@ -51,7 +51,7 @@ const DARK: Record<string, string> = {
 	"--ai": "#3b82f6", "--ok-text": "#22c55e", "--warn-text": "#f59e0b",
 };
 
-test("tokens: light and dark values are the design's", () => {
+test("tokens: each theme's values: the design's, --dim a step further from the backgrounds for 4.5:1, and the added text and fill tokens", () => {
 	const light = decls(LIGHT_SCOPE), dark = decls(DARK_SCOPE);
 	assert.deepEqual(light, LIGHT);
 	// The dark rule sits on the same element, so what it does not name stays light's.
