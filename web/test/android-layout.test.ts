@@ -1399,7 +1399,8 @@ test("touch: the sheets' switches and text links have press areas of 40 px", () 
 	assert.match(css, /@media \(pointer: coarse\) \{\n\t#android \.android-legal nav a \{ position: relative; display: inline-flex; justify-content: center; min-width: var\(--hit\); \}\n\t#android \.android-legal nav a::before \{ content: ""; position: absolute; inset: calc\(\(100% - var\(--hit\)\) \/ 2\) 0; \}\n\}/);
 	// About's Licences and Legal links sit in sentences and can wrap: on touch each of their lines is at least var(--hit)
 	// high from padding (an inline box's content is at least 1em), the text where it was; it outranks .sheet-body a.
-	assert.match(css, /@media \(pointer: coarse\) \{ #android #about \.sheet-body a\.about-legal \{ padding-block: calc\(\(var\(--hit\) - 1em\) \/ 2\); \} \}/);
+	// Positioned, the link paints and takes presses over its sentence's next line, which its bottom padding reaches.
+	assert.match(css, /@media \(pointer: coarse\) \{ #android #about \.sheet-body a\.about-legal \{ position: relative; padding-block: calc\(\(var\(--hit\) - 1em\) \/ 2\); \} \}/);
 	const about = tsx("AboutSheet.tsx");
 	for (const [label, href] of [["Licences", "SITE.licenses"], ["Legal", "SITE.legal"]] as const) {
 		assert.match(about, new RegExp(`<li>${label}: <a className="about-legal" href=\\{${href.replace(".", "\\.")}\\} target="_blank" rel="noopener">`), label);

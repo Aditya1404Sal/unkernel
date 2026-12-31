@@ -3142,7 +3142,7 @@ panel's rows, tiles and settings with their components.
   `NAV_H`): a key's press area is 40 px high, past its own edges, and so
   is the top bar's links' (About, Source, What's new keep their 26 px);
   About's Licences and Legal links, inside their sentences, get it from
-  padding on each of their lines (`.about-legal`). The status bar and the bottom tabs' row are 40 px high, their top line drawn
+  padding on each of their lines, positioned so the sentence's next line does not cover it (`.about-legal`). The status bar and the bottom tabs' row are 40 px high, their top line drawn
   inside them, and the legal line under the phone has 31 px for 28
   (`--status-h` and `--tabs-h` are `var(--hit)` there, `--legal-h` 31 px;
   Page.tsx reads the three and chooseBench takes them in place of
