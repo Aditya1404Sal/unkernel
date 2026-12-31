@@ -91,7 +91,8 @@
 #android :is(.b-top, .b-rail, .b-side, .b-stage, .b-bottom) { font: 400 13px/1.45 var(--font-sans); }
 :where(#android .b-side, #android .b-stage) :is(h1, h2, h3) { font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
 
-/* The top bar: the brand row at the left (the wordmark, then its links in a row), then Install APK; the chip at the right. */
+/* The top bar, wide: the brand row at the left (the wordmark, then its links in a row), then Install APK. The phone
+   layout's is below. */
 #android .b-top {
 	grid-area: top; position: relative; z-index: 25; display: flex; align-items: center; gap: 12px; min-width: 0;
 	height: var(--top-h); padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--paper);
@@ -137,8 +138,8 @@
 }
 #android .b-chip-n[aria-pressed="false"] { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
 
-/* The rail: the panels' buttons, their names under the icons; the open one raised with a bar at its left; Settings at
-   the foot. Off ones dim. Debug's red count, the AI's blue dot. */
+/* The rail: the panels' buttons, their names under the icons; the open one raised with a bar at its left; Settings
+   last, right under Internet. Off ones dim. Debug's red count, the AI's blue dot. */
 #android .b-rail { grid-area: rail; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 4px; border-right: 1px solid var(--line); background: var(--rail); }
 #android .b-rail-item {
 	position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; width: 56px; padding: 7px 0 6px; border-radius: 8px;
@@ -673,7 +674,8 @@
 	box-shadow: inset 0 1px 0 rgba(255,255,255,.18), inset 0 -2px 0 rgba(0,0,0,.35), 0 2px 5px rgba(23,33,58,.22);
 }
 #android .b-btn:disabled { opacity: .5; cursor: default; }
-/* Install APK while it installs: still the primary (not dimmed), its green fill line along the foot. */
+/* Install APK: 34 px high, bold 14 px words; while it installs still the primary (not dimmed), its green fill line
+   along the foot. */
 #android #row-apk { position: relative; height: 34px; gap: 8px; padding: 0 16px 0 13px; border-radius: 9px; font-weight: 700; font-size: 14px; }
 #android #row-apk[aria-busy="true"] { opacity: 1; cursor: default; }
 #android #row-save .b-fill { position: absolute; left: 8px; right: 8px; bottom: 3px; width: auto; height: 2px; }

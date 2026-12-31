@@ -584,6 +584,10 @@ test("rail: the names under the icons; Files, Debug and AI are dim and off befor
 	assert.deepEqual(items.map((m) => m[2]), ["phones", "files", "debug", "ai", "net", "settings"]);
 	// The nav holds the six buttons and nothing else, so Settings is directly below Internet.
 	assert.deepEqual(items.map((m) => m[1]), ["rail-phones", "row-files", "row-debug", "row-ai", "rail-net", "settings"]);
+	const nav = /<nav id="android-rail" className="b-rail" aria-label="Panels">\n([\s\S]*?)\n\t+<\/nav>/.exec(rail)?.[1] ?? "";
+	const parts = [...nav.matchAll(/<Item [\s\S]*? \/>(?=\n|$)/g)];
+	assert.equal(parts.length, 6);
+	assert.equal(nav.replace(/<Item [\s\S]*? \/>(?=\n|$)/g, "").trim(), "", "nothing in the nav but the buttons");
 	assert.match(rail, /<Item id="rail-net"[^\n]*\/>\n\t+<Item id="settings"[^\n]*\/>\n\t+<\/nav>/);
 	const off = Object.fromEntries(items.map((m) => [m[2], /\boff=\{(\w+)\}/.exec(m[0])?.[1] ?? null]));
 	assert.deepEqual(off, { phones: null, files: "filesIsOff", debug: "debugIsOff", ai: "agentIsOff", net: null, settings: null });

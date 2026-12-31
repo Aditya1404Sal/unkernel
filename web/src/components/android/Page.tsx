@@ -6,8 +6,8 @@
 // (StatusBar.tsx), in one DOM tree that bench.css lays out by #android's data-layout (setLayout, measured here: wide, the
 // workbench; stack, the phone layout), data-panel (the side panel shown), data-side (how it meets the stage) and
 // data-bottom (the bottom panel open); the side panel's width and the bottom panel's height a person set are its
-// --panel-w and --bottom-h (data-bottom-h: one is set), else bench.css's defaults; data-ended dims the keys that need the
-// machine once the session ended. In the
+// --panel-w and --bottom-h (data-bottom-h: a bottom height is set), else bench.css's defaults; data-ended dims the keys
+// that need the machine once the session ended. In the
 // phone layout the tab bar (TabBar.tsx) takes the rail's place and the panels are sheets; data-accept: the AI's accept
 // card is the one sheet (AgentBadge.tsx); data-sheet: a sheet shows (the legal line under the phone gives way). The
 // notices are the stage's (Notices.tsx). The toast and the drawer's; the questions of a CPU change, of Restart Android,
