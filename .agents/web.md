@@ -2972,7 +2972,9 @@ panel's rows, tiles and settings with their components.
     stop, as in v12). Down and Up move, Enter chooses, Esc closes it and the
     focus goes back to Power; Tab and Shift+Tab close it and go on from Power
     to the next (or the previous) control, as from a menu button (`menuKey`
-    "leave": Power takes the focus and the browser's own Tab moves it on). A
+    "leave": Power takes the focus and the browser's own Tab moves it on).
+    Once the session ended the key reads Turn on, has no menu, and its press
+    is Turn on (below). A
     file dragged over the page while the
     phone runs shows the drop targets over the stage (`DropTargets.tsx`; see
     Files below).
@@ -3446,7 +3448,12 @@ panel's rows, tiles and settings with their components.
   memory failure stay 15 s, or until a press on the phone; others go
   after 6 s. Once the session ends (a Save, Off, Stop or a failure),
   Back, Home, Apps, Install APK, Terminal, Files, Debug and AI dim, and
-  Sync disk and Stop in Advanced. About (`#about`) is a sheet for visitors
+  Sync disk and Stop in Advanced. The screen then holds Turn on
+  (`TurnOn.tsx`) with Restart's note, over the last picture: not while an
+  error notice is set, and not on a phone the AI opened, which shows why it
+  ended. Turn on, there or on the power key (`turnOn`), is Restart
+  Android's yes with no question (`reloadWith("restart")`), so a save or a
+  share that sends still holds it. About (`#about`) is a sheet for visitors
   (how to use the
   phone, the six apps and microG with their licences and F-Droid pages, APKs,
   what it needs), with no URL options or numbers; Details (`#details`)

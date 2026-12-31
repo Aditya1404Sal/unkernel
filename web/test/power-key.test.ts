@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The key pill's power key (PowerKey.tsx): its place, its menu (powerItems, menuKey), Restart's question, the one
-// #row-off, and android.ts's wiring: the person's act, Lock screen's sleep and the wake after it (screenLock).
+// #row-off, Turn on once the session ended (TurnOn.tsx and the key), and android.ts's wiring: the person's act, Lock
+// screen's sleep and the wake after it (screenLock).
 //
 //   node --test web/test/power-key.test.ts
 import test from "node:test";
@@ -9,10 +10,10 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { menuKey } from "../src/android-focus.ts";
 import { KEY_WAKEUP, SCREEN_KEY_MS, screenLock } from "../src/android-input.ts";
-import { androidUi, askRestart, powerItems, uiPower } from "../src/android-ui.ts";
-import { LOCK_SCREEN_LABEL, POWER_LABEL, RESTART_LABEL, TURN_OFF_LABEL } from "../src/wasmdroid-text.ts";
+import { androidUi, askRestart, powerItems, turnOn, turnOnShown, uiEnded, uiError, uiPower } from "../src/android-ui.ts";
+import { LOCK_SCREEN_LABEL, POWER_LABEL, RESTART_LABEL, SAVE_HOLDS, TURN_OFF_LABEL, TURN_ON_LABEL, restartNote } from "../src/wasmdroid-text.ts";
 import { loadTsx } from "./load-tsx.ts";
-import { byId, find, runHooks } from "./run-hooks.ts";
+import { byId, find, findAll, runHooks } from "./run-hooks.ts";
 
 const src = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const part = (name: string) => src(`../src/components/android/${name}`);
@@ -27,13 +28,13 @@ const slice = (s: string, from: string, to: string) => {
 const menu = () => slice(part("PowerKey.tsx"), 'id="power-menu"', "</div>");
 const running = () => ({ ...androidUi.get(), phase: "phone" as const, runningSince: 1, ended: false, saving: false });
 
-test("power: the key is the pill's last key, after a divider, and shows only while Android runs", () => {
+test("power: the key is the pill's last key, after a divider, and keeps its room before Start", () => {
 	const stage = part("Stage.tsx"), nav = slice(stage, '<nav className="b-nav"', "</nav>");
 	const keys = [...nav.matchAll(/<button id="([\w-]+)"|<i className="(b-nav-div)"|<(PowerKey) \/>/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 	assert.deepEqual(keys, ["row-back", "row-home", "row-apps", "b-nav-div", "PowerKey"]);
 	assert.match(nav, /<i className="b-nav-div" aria-hidden="true" \/>/);
 	// A key of the pill, as Back, Home and Apps: before Start the pill keeps its room, hidden and inert.
-	assert.match(part("PowerKey.tsx"), /<button ref=\{keyRef\} id="row-power" type="button" className="b-nav-key" aria-haspopup="menu" aria-expanded=\{open\} aria-controls="power-menu"/);
+	assert.match(part("PowerKey.tsx"), /<button ref=\{keyRef\} id="row-power" type="button" className="b-nav-key" aria-haspopup=\{ended \? undefined : "menu"\} aria-expanded=\{ended \? undefined : open\} aria-controls=\{ended \? undefined : "power-menu"\}/);
 	assert.match(stage, /<nav className="b-nav" aria-label="Android's keys" data-landing=\{landing \|\| undefined\} inert=\{landing\}>/);
 	const css = src("../src/bench.css");
 	assert.match(css, /#android \.b-nav\[data-landing\] \{ visibility: hidden; \}/);
@@ -146,7 +147,8 @@ test("power: #row-off is rendered once, in the power menu, and This phone's Adva
 
 test("power: a press counts as the person's act, as Back does", () => {
 	const p = page();
-	for (const id of ["row-back", "row-power", "power-lock"]) assert.match(p, new RegExp(`\\$\\("${id}"\\)\\.onclick = nav\\(`), id);
+	assert.match(p, /const power = nav\(/);
+	for (const id of ["row-back", "power-lock"]) assert.match(p, new RegExp(`\\$\\("${id}"\\)\\.onclick = nav\\(`), id);
 	// nav: nothing while a save runs; else the person's input pauses a driving AI, then the press goes on.
 	assert.match(p, /const nav = \(press: \(\) => void\) => \(\) => \{\n\t\tif \(touch\.saving\) return;\n\t\tagent\.personInput\("nav"\);\n\t\tpress\(\);/);
 });
@@ -167,7 +169,7 @@ test("power: Lock screen sends KEYCODE_SLEEP; then the power key, a touch or a k
 	assert.match(p, /^const display = screenLock\(\(k\) => inputVm && execWithin\(inputVm, SCREEN_KEY_MS, "input", \["keyevent", k\]\)\);$/m);
 	assert.ok(!slice(p, "function inputs(vm: KernelHandle) {", "\n}\n").includes("screenLock("), "inputs() keeps no screen state of its own");
 	// The key wakes a screen that is off, else it opens or closes its menu; Lock screen turns it off.
-	assert.match(p, /\$\("row-power"\)\.onclick = nav\(\(\) => \{\n\t\tif \(!display\.wake\(\)\) uiPower\(!androidUi\.get\(\)\.bench\.power\);\n\t\}\);/);
+	assert.match(p, /const power = nav\(\(\) => \{\n\t\tif \(!display\.wake\(\)\) uiPower\(!androidUi\.get\(\)\.bench\.power\);\n\t\}\);/);
 	assert.match(p, /\$\("power-lock"\)\.onclick = nav\(display\.lock\);/);
 	// A press on the screen (a finger or a right click) and a key's press wake it before they go on.
 	assert.match(p, /if \(touch\.saving\) return;\n\t\tdisplay\.wake\(\);\n\t\tif \(e\.pointerType === "mouse" && e\.button === 2\)/);
@@ -237,4 +239,88 @@ test("power: a restored phone gets Android's wake key once touchable, on the pag
 	// A key of the page's keyboard (kwinput's evdev), pressed and released: no `input` exec for it.
 	assert.match(p, /const keyTap = \(code: number\) => \{\n\tinputVm\?\.evdev\?\.key\(code, true\);\n\tsetTimeout\(\(\) => inputVm\?\.evdev\?\.key\(code, false\), 60\);\n\};/);
 	assert.ok(!p.includes("KEYCODE_WAKEUP"), "the page names no wake command; Lock screen's is screenLock's");
+});
+
+/** The page after a Turn off: the phone's session ended, with no error, on a person's phone. */
+const endedPage = (patch: Partial<ReturnType<typeof androidUi.get>> = {}) => {
+	androidUi.set({ ...running(), runningSince: null, error: null, agent: { ...androidUi.get().agent, phones: {} }, savedPhone: null, unreadableSave: null, toast: null, ...patch });
+};
+const load = async (name: string, fn: string) => (await loadTsx(new URL(`../src/components/android/${name}`, import.meta.url)))[fn] as () => null;
+const texts = (node: unknown): string => Array.isArray(node) ? node.map(texts).join("") : typeof node === "string" ? node
+	: node && typeof node === "object" ? texts((node as { props: { children?: unknown } }).props.children) : "";
+const buttons = (out: unknown) => findAll(out as never, (e) => e.type === "button");
+
+test("turn on: after the end a Turn on button stands in the phone's place with Restart's note; not beside an error, on an AI's phone or while running", async (t) => {
+	const TurnOn = await load("TurnOn.tsx", "TurnOn");
+	t.after(() => endedPage({ ended: false }));
+	const draw = () => {
+		const run = runHooks(TurnOn, {});
+		const out = run.render();
+		run.unmount();
+		return out;
+	};
+	endedPage();
+	uiEnded();
+	for (const [hasSave, patch] of [[false, { savedPhone: null }], [true, { savedPhone: {} as never }], [true, { unreadableSave: {} as never }]] as const) {
+		androidUi.set({ savedPhone: null, unreadableSave: null, ...patch });
+		const out = draw();
+		assert.equal(buttons(out).length, 1);
+		assert.equal(texts(buttons(out)[0]), TURN_ON_LABEL);
+		assert.ok(texts(out).includes(restartNote(hasSave)), String(hasSave));
+	}
+	assert.equal(TURN_ON_LABEL, "Turn on");
+	endedPage();
+	uiError("Android did not start", "made-up reason");
+	assert.equal(turnOnShown(androidUi.get()), false);
+	assert.equal(draw(), null, "an error notice has its own words");
+	endedPage({ agent: { ...androidUi.get().agent, phones: { [androidUi.get().agent.phone]: { by: "agent" } as never } } });
+	assert.equal(draw(), null, "a phone the AI opened shows its end note");
+	endedPage({ ended: false, runningSince: 1 });
+	assert.equal(draw(), null, "while running");
+	// Drawn on the screen, inside #left; with the touch height on a coarse pointer and a ring that shows on its dark fill.
+	assert.match(part("Phone.tsx"), /<TurnOn \/>\n\t+<\/div>/);
+	const css = src("../src/android.css");
+	assert.match(css, /\.turn-on \{[^}]*--ink: #ededed;/);
+	assert.match(css, /@media \(pointer: coarse\) \{ \.turn-on \.btn \{ height: var\(--hit\);/);
+});
+
+test("turn on: the power key stays after the end, is named Turn on and opens no menu", async (t) => {
+	const PowerKey = await load("PowerKey.tsx", "PowerKey");
+	const g = globalThis as { document?: unknown };
+	g.document = { activeElement: null, addEventListener() {}, removeEventListener() {} };
+	t.after(() => { delete g.document; uiPower(false); endedPage({ ended: false }); });
+	const run = runHooks(PowerKey, {});
+	endedPage({ ended: false, runningSince: 1 });
+	uiPower(true);
+	let out = run.render();
+	let key = byId(out, "row-power");
+	assert.deepEqual([texts(key), key.props["aria-haspopup"], key.props["aria-expanded"]], [POWER_LABEL, "menu", true], "running: its menu");
+	// The session ends with the menu open.
+	uiEnded();
+	out = run.render();
+	key = byId(out, "row-power");
+	assert.equal(texts(key), TURN_ON_LABEL);
+	assert.deepEqual([key.props["aria-haspopup"], key.props["aria-expanded"], key.props["aria-controls"], key.props.hidden, key.props.onClick], [undefined, undefined, undefined, undefined, undefined]);
+	assert.equal(byId(out, "power-menu").props.hidden, true);
+	run.unmount();
+	// android.ts owns the key's click: once ended it is the button's action, before nav (which a Save keeps closed).
+	assert.match(page(), /\$\("row-power"\)\.onclick = \(\) => \(androidUi\.get\(\)\.ended \? turnOn\(\) : power\(\)\);/);
+	assert.match(part("TurnOn.tsx"), /onClick=\{turnOn\}/);
+});
+
+test("turn on: the press does Restart's yes; a running save holds it", (t) => {
+	const g = globalThis as { location?: unknown; sessionStorage?: unknown; localStorage?: unknown };
+	let reloads = 0;
+	const stored: string[] = [];
+	g.location = { reload: () => { reloads++; } };
+	g.sessionStorage = { setItem: (_k: string, v: string) => { stored.push(v); } };
+	g.localStorage = { removeItem() {} };
+	t.after(() => { delete g.location; delete g.sessionStorage; delete g.localStorage; endedPage({ ended: false }); });
+	endedPage({ ended: true, saving: true });
+	turnOn();
+	assert.deepEqual([reloads, androidUi.get().toast?.msg], [0, SAVE_HOLDS]);
+	endedPage({ ended: true });
+	turnOn();
+	assert.deepEqual([reloads, stored], [1, ["restart"]]);
+	assert.match(part("RestartQuestion.tsx"), /else reloadWith\("restart"\);/);
 });

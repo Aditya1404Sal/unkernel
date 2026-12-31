@@ -3,11 +3,12 @@
 // The key pill's power key (#row-power) and its menu above it (#power-menu): Lock screen, Restart Android, Turn off.
 // android.ts wires the key, Lock screen and Turn off once: the menu is always mounted, only hidden while closed. Esc
 // closes it with the focus on the key; Tab and Shift+Tab close it and go on to the control after (before) the key.
+// Once the session ended the key is Turn on (android.ts's click) and has no menu.
 import { useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { menuKey } from "../../android-focus.ts";
 import { askRestart, powerItems, uiPower, useAndroidUi, type PowerItem as Item } from "../../android-ui.ts";
 import { useOutsidePress } from "../../hooks.ts";
-import { LOCK_SCREEN_NOTE, POWER_LABEL, TURN_OFF_NOTE, restartNote } from "../../wasmdroid-text.ts";
+import { LOCK_SCREEN_NOTE, POWER_LABEL, TURN_OFF_NOTE, TURN_ON_LABEL, restartNote } from "../../wasmdroid-text.ts";
 import { LockIcon, PowerIcon, RebootIcon } from "../icons.tsx";
 
 /** The key takes no focus from a click, as Android's other keys. */
@@ -20,7 +21,8 @@ const picked = (e: MouseEvent) => {
 };
 
 export function PowerKey() {
-	const open = useAndroidUi((s) => s.bench.power);
+	const ended = useAndroidUi((s) => s.ended);
+	const open = useAndroidUi((s) => s.bench.power && !s.ended);
 	const entries = useAndroidUi(powerItems);
 	const item = (id: Item["id"]) => entries.find((i) => i.id === id)!;
 	const hasSave = useAndroidUi((s) => !!s.savedPhone || !!s.unreadableSave);
@@ -51,8 +53,8 @@ export function PowerKey() {
 	};
 	return (
 		<div ref={boxRef} className="b-power" onKeyDown={keys}>
-			<button ref={keyRef} id="row-power" type="button" className="b-nav-key" aria-haspopup="menu" aria-expanded={open} aria-controls="power-menu"
-				onMouseDown={keepFocus}><PowerIcon size={14} stroke={1.8} />{POWER_LABEL}</button>
+			<button ref={keyRef} id="row-power" type="button" className="b-nav-key" aria-haspopup={ended ? undefined : "menu"} aria-expanded={ended ? undefined : open} aria-controls={ended ? undefined : "power-menu"}
+				onMouseDown={keepFocus}><PowerIcon size={14} stroke={1.8} />{ended ? TURN_ON_LABEL : POWER_LABEL}</button>
 			<div ref={menuRef} id="power-menu" role="menu" aria-labelledby="row-power" className="b-menu" hidden={!open} onClick={picked}>
 				<PowerItem id="power-lock" item={item("lock")} icon={<LockIcon size={14} stroke={1.8} />} note={LOCK_SCREEN_NOTE} />
 				<PowerItem id="power-restart" item={item("restart")} icon={<RebootIcon size={14} stroke={1.8} />} note={restartNote(hasSave)} onPick={askRestart} />

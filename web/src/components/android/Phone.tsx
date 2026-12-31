@@ -10,7 +10,8 @@
 // the HUD after files went in (#files-hud; FilesHud.tsx) and the AI's tap mark (TapMark); the AI's strip
 // (AgentBadge.tsx): from the mode on until off (always on a phone the AI opened) the stage keeps its strip (data-band);
 // a 2 px ring round the phone while the AI drives (data-ring); the screen dimmed under the hand-over card (data-dim).
-// When the AI closed the phone, or its program is gone, its words take the screen's place.
+// When the AI closed the phone, or its program is gone, its words take the screen's place; after any other end with
+// no error, Turn on does (TurnOn.tsx).
 // The canvas has no border or padding (a check maps taps by its content box) and stays the page's first canvas. A
 // visit that cannot run Android hides it (the card with why is a notice, Notices.tsx). A press on the phone takes a
 // toast away (uiPhonePress).
@@ -22,6 +23,7 @@ import { AgentBadge, TapMark, useBadge } from "./AgentBadge.tsx";
 import { FilesHud, FilesLive } from "./FilesHud.tsx";
 import { FilesPortal } from "./FilesPortal.tsx";
 import { StartBlock } from "./StartBlock.tsx";
+import { TurnOn } from "./TurnOn.tsx";
 
 /** The badge's strip eases the stage's top this long as it comes or goes (android.css data-strip-moving). */
 const MOVE_MS = 260;
@@ -59,6 +61,7 @@ export function Phone() {
 					<FilesHud where="phone" />
 					<TapMark />
 					{end && <div className="android-circle ai-end"><p className="android-circle-words">{end}</p></div>}
+					<TurnOn />
 				</div>
 			</div>
 			<AgentBadge />

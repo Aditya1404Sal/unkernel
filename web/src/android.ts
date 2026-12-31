@@ -187,7 +187,7 @@ import {
 	androidUi, answerReceiveRunning, askCpus, askDeleteSave, askReceiveRunning, askShare, onTheme, pageTheme, setCircle, setDownloadTotal, setHas1440, setKept, setNet, setPhase,
 	phoneDebugOf, setRan, setRes, setRunningSince, setAdbApi, setAgentApi, setAgentLinkApi, agentLinkApi, agentOf, uiAgent, uiAgentHuman, uiAgentLink, uiLinkRow, setDebugApi, setDeviceApi, setNetApi, setStatusApi, setTermApi, shareRuns, switchAndroid, switchFlow, uiAndroid, uiOtherSaves, uiPhonesWarn, uiApkBusy, uiApkPanel, uiCanSave, uiCpus, uiEnded, uiError, uiFresh, uiKind, uiLastStopped, uiLastStoppedPending, uiLoad, uiMachineRan, uiOldSave, uiPieces, uiReceive, uiRelay,
 	setFilesApi, startTransfer, uiDeletes, uiDrop, uiReport, uiSaveProgress, uiSaveRoom, uiSaved, answerSaveName, openSaveName, uiSavedCard, uiTabName, uiSavedPhone, uiSaving, uiShare, uiCopyFile, uiStatus, uiTab, uiPhoneNumber, uiTerm, uiToast, uiUnreadable, uiWelcome, uiWhat, writesSaved, type AndroidUi,
-	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan, uiPower, uiHumanAsks,
+	SWITCH_DROPS, phonesAtPhone, phonesShown, reloadWith, setPhonesApi, takeNewPick, uiNewPick, uiOpenAsk, uiPhones, uiPhonesOpen, uiPhonesToast, lanShown, uiLan, uiPower, turnOn, uiHumanAsks,
 } from "./android-ui.ts";
 import { netOfLog, toastFor } from "./android-view.ts";
 import { dialogKeyDown, pageAction, pageKeyDown, pageKeyOf } from "./commands.ts";
@@ -4079,10 +4079,12 @@ function inputs(vm: KernelHandle) {
 	$("row-back").onclick = nav(() => keyTap(KEY_BACK));
 	$("row-home").onclick = nav(() => keyTap(KEY_HOMEPAGE));
 	$("row-apps").onclick = nav(() => void vm.exec("input", ["keyevent", "KEYCODE_ALL_APPS"]).catch(() => {}));
-	// Power wakes a screen Lock screen turned off, else opens or closes its menu (PowerKey.tsx).
-	$("row-power").onclick = nav(() => {
+	// Power wakes a screen Lock screen turned off, else opens or closes its menu (PowerKey.tsx). Once the session ended
+	// it is Turn on, ahead of nav, which a finished Save keeps closed.
+	const power = nav(() => {
 		if (!display.wake()) uiPower(!androidUi.get().bench.power);
 	});
+	$("row-power").onclick = () => (androidUi.get().ended ? turnOn() : power());
 	$("power-lock").onclick = nav(display.lock);
 	// Off and Stop wait for a save that runs: the machine's end would cut the save short. The terminal's session ends
 	// with the machine at once (machineEnded: no END_SH to wait for), so Off is never held by it.

@@ -604,6 +604,8 @@ export function reloadWith(next: Next) {
 	if (shareRuns()) return uiToast({ msg: SHARE_HOLDS, stay: true });
 	flagAndReload(next, () => location.reload());
 }
+/** Turn on, once the session ended: Restart's yes, with no question, as there is no session left to lose. */
+export const turnOn = () => reloadWith("restart");
 /** reloadFor's flag and `reload`; a browser that refuses the page's storage (even its getters throw) gets NO_STORAGE. */
 function flagAndReload(next: Next, reload: () => void) {
 	let ok: boolean;
@@ -1246,6 +1248,8 @@ export const uiPhoneNumber = (n: number) => androidUi.set((s) => ({ debug: { ...
 export const uiTab = (t: TabPhone | null) => androidUi.set((s) => ({ tab: t, ...(t ? { debug: { ...s.debug, phone: t.n }, numbered: true, agent: { ...s.agent, phone: t.n } } : {}) }));
 /** Phone `phone`'s AI state (the tab's phone by default). */
 export const agentOf = (s: AndroidUi, phone = s.agent.phone): AgentUi => s.agent.phones[phone] ?? AGENT_NONE;
+/** Whether the Turn on button shows: an error notice has its own words, and an AI's phone shows why it ended. */
+export const turnOnShown = (s: AndroidUi) => s.ended && !s.error && agentOf(s).by !== "agent";
 /** Changes phone `phone`'s AI state. */
 export const uiAgent = (phone: number, f: (a: AgentUi) => Partial<AgentUi>) =>
 	androidUi.set((s) => ({ agent: { ...s.agent, phones: { ...s.agent.phones, [phone]: { ...agentOf(s, phone), ...f(agentOf(s, phone)) } } } }));

@@ -1257,6 +1257,8 @@ export const agentTileLabel = (mark: string | null) => (mark ? `${AI_LABEL}, AI 
 export const OFF_LABEL = "Off";
 /** The key pill's power key (#row-power) and its menu: Lock screen, Restart Android (RESTART_LABEL), Turn off. */
 export const POWER_LABEL = "Power";
+/** Once the session ended: the button in the phone's place (TurnOn.tsx) and the power key's name. */
+export const TURN_ON_LABEL = "Turn on";
 export const LOCK_SCREEN_LABEL = "Lock screen";
 export const LOCK_SCREEN_NOTE = "Turns Android's screen off; Power, a touch or a key on the screen wakes it";
 /** The power menu's Turn off (#row-off): the same stop as Stop. */
