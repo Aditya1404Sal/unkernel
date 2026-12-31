@@ -51,16 +51,17 @@ export type Bench = { layout: "wide" | "stack"; side: "push" | "overlay"; phone:
 
 /**
  * The layout for window `win` and the screen's native size `screen` (nativeSize: it caps the phone), with the side panel
- * (`panel`) and the bottom panel (`bottomOpen`) open or not. Wide, the side panel pushes the stage while the stage beside
- * it is still wider than the phone at the stage's height (the bottom panel closed) plus its two paddings, else it lays
- * over the stage's left edge: the panel never takes from the phone, and a tab that opens never moves the stage aside.
+ * (`panel`) and the bottom panel (`bottomOpen`) open or not. Wide, the side panel at its default width pushes the stage
+ * while the stage beside it is still wider than the phone at the stage's height (the bottom panel closed) plus its two
+ * paddings, else it lays over the stage's left edge: that panel never takes from the phone, and a tab that opens never
+ * moves the stage aside. A width a person set always pushes: the phone shrinks to the stage it leaves.
  * The phone layout draws the phone its stage holds with no sheet open (an open sheet takes from the stage's height).
  */
 /** The bars' heights as drawn where a coarse pointer makes them taller (Page.tsx measures them); else the constants. */
 export type Bars = { statusH?: number; tabsH?: number; legalH?: number };
 /**
  * `panelW`, `bottomH`: the side panel's width and the open bottom panel's height (its tab row in it) a person set,
- * clamped (clampPanelW, clampBottomH); null or left out, PANEL_W and the 2 : 1 split.
+ * clamped (clampPanelW, clampBottomH, so the stage keeps STAGE_MIN_W); null or left out, PANEL_W and the 2 : 1 split.
  */
 export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottomOpen: boolean; panelW?: number | null; bottomH?: number | null } & Bars): Bench {
 	const of = (h: number): Size => ({ w: (h * screen.w) / screen.h, h });
@@ -73,7 +74,8 @@ export function chooseBench(win: Size, screen: Size, o: { panel: boolean; bottom
 	const room = (open: boolean) => above(open) - 2 * STAGE_PAD - NAV_H - (o.legalH ?? LEGAL_H);
 	const tall = of(Math.max(0, Math.min(screen.h, room(false))));
 	const panelW = o.panelW ?? PANEL_W;
-	const side = win.w - RAIL_W - panelW > tall.w + 2 * STAGE_PAD ? "push" : "overlay";
+	// A width set always pushes; the default lies over a stage too narrow for the phone.
+	const side = o.panelW != null || win.w - RAIL_W - panelW > tall.w + 2 * STAGE_PAD ? "push" : "overlay";
 	const stageW = win.w - RAIL_W - (o.panel && side === "push" ? panelW : 0);
 	return { layout: "wide", side, phone: of(phoneHeight({ w: stageW - 2 * STAGE_PAD, h: room(o.bottomOpen) }, screen)) };
 }

@@ -19,7 +19,7 @@ import { AGENT_NONE, type AgentUi } from "../src/android-ui.ts";
 import {
 	BAR_H, STACK_LEGAL_H, STACK_PAD, nativeSize,
 	phoneHeight, portalPlace,
-	LEGAL_H, NAV_H, PANEL_W, RAIL_W, STAGE_PAD, STATUS_H, TABS_H, TOP_H, WIDE_MIN_H, WIDE_MIN_W, chooseBench,
+	LEGAL_H, NAV_H, PANEL_W, RAIL_W, STAGE_MIN_W, STAGE_PAD, STATUS_H, TABS_H, TOP_H, WIDE_MIN_H, WIDE_MIN_W, chooseBench,
 } from "../src/android-layout.ts";
 import { MOVE } from "../src/files-flow.ts";
 import { RES, RES_ORDER, resOfDisplay } from "../src/wasmdroid-visit.ts";
@@ -1649,7 +1649,7 @@ test("this phone: Share's Beta badge stays on its label's line in the phone layo
 });
 
 test("panel sizes: clampPanelW keeps the side panel within 240 to 480 px and the stage at least 360 px wide", async () => {
-	const { PANEL_W_MIN, PANEL_W_MAX, STAGE_MIN_W, clampPanelW } = await import("../src/android-layout.ts");
+	const { PANEL_W_MIN, PANEL_W_MAX, clampPanelW } = await import("../src/android-layout.ts");
 	assert.deepEqual([PANEL_W_MIN, PANEL_W_MAX, STAGE_MIN_W], [240, 480, 360]);
 	const big = { w: 1440, h: 900 };
 	assert.deepEqual([clampPanelW(200, big), clampPanelW(600, big), clampPanelW(300, big)], [240, 480, 300]);
@@ -1680,15 +1680,26 @@ test("panel sizes: chooseBench lays the stage out with the side panel's width an
 	const today = chooseBench({ w: 1440, h: 900 }, S, { panel: true, bottomOpen: true });
 	assert.deepEqual(at(1440, 900, { bottomOpen: true, panelW: null, bottomH: null }), today);
 	assert.deepEqual(today, { layout: "wide", side: "push", phone: { w: 244.49999999999997, h: 434.66666666666663 } });
-	// A 400 px panel leaves a narrower stage beside it: at 950 x 1000 the phone (438.75 px wide) and its 48 px of
-	// padding fit beside 280 px (606 px left) but not beside 400 (486 left), so the panel lies over the stage there.
-	assert.equal(at(950, 1000).side, "push");
-	assert.equal(at(950, 1000, { panelW: 400 }).side, "overlay");
-	assert.equal(950 - RAIL_W - 400, 486);
-	// Either way the panel takes nothing from the phone.
-	for (const panelW of [240, 320, 400, 480]) {
-		for (const [w, h] of [[950, 1000], [1440, 900], [1024, 700]] as const) assert.deepEqual(at(w, h, { panelW }).phone, at(w, h).phone, `${panelW} at ${w}x${h}`);
+	// A width a person set always pushes: the stage keeps the rest (360 px at least, clampPanelW) and the phone shrinks
+	// to fit it. At 960 x 940 the phone at the stage's height is 405 px wide: 448 and 480 px leave 448 and 416.
+	for (const panelW of [448, 480]) {
+		const b = at(960, 940, { panelW });
+		assert.equal(b.side, "push", `${panelW}`);
+		assert.ok(960 - RAIL_W - panelW >= STAGE_MIN_W, `${panelW}: the stage's width`);
+		assert.equal(b.phone.w, 960 - RAIL_W - panelW - 2 * STAGE_PAD, `${panelW}: the phone fills the stage left`);
 	}
+	assert.equal(at(950, 1000, { panelW: 400 }).side, "push");
+	// Set or not, the phone fits the stage beside the panel and is never larger than with the default.
+	for (const panelW of [240, 280, 320, 400, 480]) {
+		for (const [w, h] of [[950, 1000], [960, 940], [1440, 900], [1024, 700], [1000, 1400]] as const) {
+			const b = at(w, h, { panelW }), was = at(w, h);
+			assert.equal(b.side, "push", `${panelW} at ${w}x${h}`);
+			assert.ok(b.phone.w <= w - RAIL_W - panelW - 2 * STAGE_PAD + 1e-9 && b.phone.h <= was.phone.h + 1e-9, `${panelW} at ${w}x${h}`);
+		}
+	}
+	// The default (null) keeps the rule of the table above: it lies over the stage where the phone would not fit.
+	assert.deepEqual([at(950, 1000).side, at(1000, 1400).side, at(1000, 1400, { panelW: null }).side], ["push", "overlay", "overlay"]);
+	assert.deepEqual(at(1000, 1400, { panelW: null }), chooseBench({ w: 1000, h: 1400 }, S, { panel: true, bottomOpen: false }));
 	// A 400 px bottom panel leaves a shorter phone than the 2 : 1 split: 832 - 400 - 120 = 312.
 	const low = at(1440, 900, { bottomOpen: true, bottomH: 400 });
 	assert.equal(low.phone.h, 312);

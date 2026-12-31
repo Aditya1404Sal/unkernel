@@ -2832,8 +2832,9 @@ panel's rows, tiles and settings with their components.
   bars, floored to whole px. Each is kept in this browser
   (`wasmdroid.panel-w`, `wasmdroid.bottom-h`), read once at load; each
   layout pass (`setLayout`) clamps the size as set to its window and passes
-  it to `chooseBench()` (the stage, the phone and the side panel's push or
-  overlay follow the size), so a size from a bigger screen fits a small
+  it to `chooseBench()` (the stage and the phone follow the size; a width
+  set always pushes the stage, and the phone shrinks to the stage left,
+  360 px at least), so a size from a bigger screen fits a small
   window, and a window that grows back gets the size as set again; a size
   set lays the page out again with the last pass's window. A browser that
   refuses storage keeps the sizes for the visit (no NO_STORAGE card;
@@ -2976,11 +2977,12 @@ panel's rows, tiles and settings with their components.
     checkbox or a closed select passes). In the phone layout a panel's head
     also holds the bottom tabs it opens as their own sheets (Debug: Logcat
     and Crashes; AI: AI steps; Files: Transfers), with the tab row's counts
-    (`TabCount.tsx`). Wide, it pushes the stage
+    (`TabCount.tsx`). Wide, at its default width it pushes the stage
     (`data-side="push"`) while the stage beside it still holds the phone at
     the stage's height, else it lies over the stage's left edge (`overlay`),
     ending above the bottom panel's tabs (and above the open bottom panel),
-    so the panel never takes from the phone. Its last part is the handle on
+    so that panel never takes from the phone; a width a person set always
+    pushes (see Layout). Its last part is the handle on
     its right edge that sizes it (`Splitter.tsx`, see Layout).
   - The stage (`Stage.tsx`, `#android-stage`): the dot grid with `#left`
     (`Phone.tsx`: the frame, the screen `.android-screen` with `#fb`, the

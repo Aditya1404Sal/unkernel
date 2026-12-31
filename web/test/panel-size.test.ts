@@ -85,16 +85,18 @@ test("re-clamps on a smaller window", async (t) => {
 	assert.deepEqual(sizes(ui), [480, 582]);
 });
 
-test("a size set lays the page out again: the side panel's width picks push or overlay", async (t) => {
+test("a size set lays the page out again: a width set pushes the stage, the default may lie over it", async (t) => {
 	stubStorage(t, { writable: true, value: mapStorage() });
 	const ui = await freshUi("relayout");
 	ui.androidUi.set((s) => ({ bench: { ...s.bench, panel: "phones" } }));
-	ui.setLayout({ w: 950, h: 1000 }, S);
-	assert.equal(ui.androidUi.get().bench.side, "push");
+	// 1000 x 1400: the default 280 px lies over the stage (the phone would not fit beside it); a width set pushes.
+	ui.setLayout({ w: 1000, h: 1400 }, S);
+	assert.equal(ui.androidUi.get().bench.side, "overlay");
 	ui.uiPanelW(400);
-	assert.deepEqual([ui.androidUi.get().bench.panelW, ui.androidUi.get().bench.side], [400, "overlay"]);
+	assert.deepEqual([ui.androidUi.get().bench.panelW, ui.androidUi.get().bench.side], [400, "push"]);
 	ui.uiPanelW(null);
-	assert.deepEqual([ui.androidUi.get().bench.panelW, ui.androidUi.get().bench.side], [null, "push"]);
+	assert.deepEqual([ui.androidUi.get().bench.panelW, ui.androidUi.get().bench.side], [null, "overlay"]);
+	ui.setLayout({ w: 950, h: 1000 }, S);
 	// Set past a limit, it stops at the limit; the infinities are the limits (Home and End).
 	ui.uiPanelW(100);
 	ui.uiBottomH(10);
