@@ -2916,12 +2916,13 @@ panel's rows, tiles and settings with their components.
     after it, once Android runs, Install APK `#row-apk` (34 px, the download
     sign) with its file input `#apkfile` (while an install runs: its step and
     a green fill line of the bytes sent along its foot) and "?" (Will my app
-    work?, `#apk-panel` under the group, from its left; in the phone layout
-    from the bar's right). In the phone layout the wordmark
-    is 20 px, About, Source and What's new are More's, the group is drawn at
-    the bar's right with Install APK last, as its 34 px icon (its name kept
-    for screen readers), and the chip stands before it
-    in the status bar's place (`.b-chip`, in mono): its LED and what
+    work?, `#apk-panel` under the bar, its right edge on the group's). The
+    markup's order is the order shown in both layouts (no CSS `order`): the
+    two buttons are keyed, so a change of layout moves them. In the phone
+    layout the wordmark is 20 px, About, Source and What's new are More's,
+    the group stands at the bar's right with "?" first and Install APK last,
+    as its 34 px icon (its name kept for screen readers), and the chip
+    stands before it in the status bar's place (`.b-chip`, in mono): its LED and what
     runs, `chipText` ("no phone yet", "17 · saved", "17 L · not saved", "AI
     link on" while an AI's link is on; the LED is the AI's dot, blue only
     while it acts and amber while it needs the person or lost its link, else

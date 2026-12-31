@@ -645,21 +645,33 @@ test("the news sign: in the wide top bar it stands on the bar's lower edge right
 	assert.equal(benchRule("#android .b-top .android-link-tile").height, "26px");
 });
 
-test("Install APK: with its ? and file input it stands right after the brand row, the download sign on it", () => {
+test("Install APK: with its ? and file input it stands after the brand row, the download sign on it", () => {
 	const bar = tsxSrc("TopBar.tsx");
 	const at = (s: string) => { const i = bar.indexOf(s); assert.ok(i >= 0, s); return i; };
-	const [brand, group, end] = [at("<BrandRow />"), at('<div className="b-top-apk">'), at('<div className="b-top-end">')];
-	assert.ok(brand < group && group < end);
-	const own = bar.slice(group, end);
-	const parts = ['id="row-apk"', "cc-apk-q", 'id="apkfile"', "<ApkPanel />"].map((s) => own.indexOf(s));
-	assert.ok(parts.every((i) => i >= 0), String(parts));
-	assert.deepEqual(parts, [...parts].sort((a, b) => a - b));
-	assert.match(own, /<DownloadIcon size=\{18\}/);
+	// The chip's part comes first: a wide page draws nothing of it, the phone layout draws it before the group.
+	const [brand, end, group] = [at("<BrandRow />"), at('<div className="b-top-end">'), at('<div className="b-top-apk">')];
+	assert.ok(brand < end && end < group);
+	// Keyed, so a change of layout moves the two buttons instead of making new ones (android.ts holds Install APK).
+	assert.match(bar, /<button id="row-apk" key="apk"/);
+	assert.match(bar, /<button key="ask" /);
+	assert.match(bar, /<DownloadIcon size=\{18\}/);
 	assert.ok(!bar.includes("PlusIcon"));
-	// The "?" panel hangs from the group: from its left on a wide page, from the bar's right in the phone layout.
+	// The "?" panel hangs from the group's right edge in both layouts, so a narrow wide window does not cut it.
 	assert.equal(benchRule("#android .b-top-apk").position, "relative");
-	const wide = benchRule("#android .b-top .android-apk-panel"), stack = benchRule('#android[data-layout="stack"] .b-top .android-apk-panel');
-	assert.deepEqual([wide.left, wide.right, stack.left, stack.right], ["0", "auto", "auto", "0"]);
+	const panel = benchRule("#android .b-top .android-apk-panel");
+	assert.deepEqual([panel.left, panel.right], ["auto", "0"]);
+	assert.ok(!readFileSync(new URL("../src/bench.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").includes('#android[data-layout="stack"] .b-top .android-apk-panel'));
+});
+
+test("top bar: the markup's order is the order shown, in both layouts", async (t) => {
+	const ui = await phoneLayout(t, true);
+	const order = async () => [...(await draw("TopBar.tsx", "TopBar")).matchAll(/id="(row-apk|chip-save|chip-bell)"|class="[^"]*\b(cc-apk-q)\b/g)].map((m) => m[1] ?? m[2]);
+	assert.deepEqual(await order(), ["chip-save", "chip-bell", "cc-apk-q", "row-apk"]);
+	ui.androidUi.set({ layout: "wide" });
+	// The chip's part is in the markup on a wide page too, and drawn nowhere there.
+	assert.deepEqual(await order(), ["chip-save", "chip-bell", "row-apk", "cc-apk-q"]);
+	assert.equal(benchRule('#android[data-layout="wide"] .b-top-end').display, "none");
+	for (const m of readFileSync(new URL("../src/bench.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]*(?:b-top|cc-apk-q|row-apk|b-chip)[^{}]*)\{([^{}]*)\}/g)) assert.doesNotMatch(m[2]!, /(^|;)\s*order\s*:/, m[1]);
 });
 
 test("room for the mascot: while there is news What's new keeps the sign's width clear after it", async (t) => {
@@ -1214,9 +1226,8 @@ test("chip: its three texts, and a press saves while a phone runs", async (t) =>
 	assert.deepEqual([top.height, top["flex-wrap"]], ["var(--top-h)", undefined]);
 	assert.equal(benchRule('#android[data-layout="stack"] .b-top .android-landing-links').display, "none", "About, Source and What's new are More's");
 	assert.equal(benchRule('#android[data-layout="stack"] #row-apk .b-apk-t').position, "absolute", "Install APK is its icon (its name kept for screen readers)");
-	// Its group is drawn after the chip's, "?" first, so Install APK keeps the bar's right end.
-	assert.equal(benchRule('#android[data-layout="stack"] .b-top-apk').order, "1");
-	assert.equal(benchRule('#android[data-layout="stack"] .cc-apk-q').order, "-1");
+	// The chip's part takes the free room, so it and the group after it stand at the bar's right.
+	assert.equal(benchRule('#android[data-layout="stack"] .b-top-end')["margin-left"], "auto");
 	const square = benchRule('#android[data-layout="stack"] #row-apk');
 	assert.deepEqual([square.width, square.padding, benchRule("#android #row-apk").height], ["34px", "0", "34px"]);
 	assert.equal(benchRule("#android .b-chip").display, "none", "the wide page has the status bar");

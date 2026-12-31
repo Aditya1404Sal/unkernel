@@ -774,10 +774,12 @@ test("top bar: the chip's words end in an ellipsis inside it; on touch the count
 	// On a coarse pointer the save lets its press area out of its box (so its own words clip themselves).
 	assert.equal(winner(top("span.b-chip", "button#chip-save.b-chip-save"), "overflow")?.decls.overflow, "visible");
 	// The count's area reaches (var(--hit) less its 20 px) / 2 = 10 px past each side: the gaps round it are 10 px.
-	for (const el of [top("span.b-chip"), top()]) {
-		const g = winner(el, "gap");
-		assert.ok(g?.coarse && g.decls.gap === "10px", `${g?.sel} { gap: ${g?.decls.gap} } wins`);
-	}
+	const g = winner(top("span.b-chip"), "gap");
+	assert.ok(g?.coarse && g.decls.gap === "10px", `${g?.sel} { gap: ${g?.decls.gap} } wins`);
+	// To "?": the bar's 8 px and the group's 2.
+	assert.equal(decls('#android[data-layout="stack"] .b-top').gap, "8px");
+	const group = placed.filter((r) => r.coarse && r.sel === '#android[data-layout="stack"] .b-top-apk');
+	assert.deepEqual(group.map((r) => r.decls["margin-left"]), ["2px"]);
 	assert.equal(decls("#android .b-chip-n")["min-width"], "20px");
 });
 
