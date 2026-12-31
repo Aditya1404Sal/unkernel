@@ -757,6 +757,12 @@ export const TERM_NEWS = "A root terminal into your phone (Terminal, beside the 
 export type NewsEntry = { readonly date: string; readonly version?: string; readonly lines: readonly string[] };
 /** What's new (WhatsNewSheet.tsx), newest first: each release adds its entry on top, with its version. */
 export const WHATS_NEW: readonly NewsEntry[] = [
+	{ date: "2027-01-01", version: "v13.1", lines: [
+		"Panels: drag the edge of the side or bottom panel to make it wider or taller, or use the arrow keys. This browser keeps the size, and Reset panel sizes in the command list puts it back.",
+		"This phone: its controls are now a list of rows.",
+		"Settings is now right under Internet in the strip on the left.",
+		"Install APK is larger, with a download sign, right beside What's new at the top.",
+	] },
 	{ date: "2026-12-31", version: "v13", lines: [
 		"A new page, laid out as a workbench: the phone stays in the middle, a strip of panels runs down the left and a status bar along the bottom.",
 		"Panels: Phones, Files, Debug, AI, Internet and Settings open beside the phone. Logcat, Crashes, Terminal, AI steps and Transfers open under it.",

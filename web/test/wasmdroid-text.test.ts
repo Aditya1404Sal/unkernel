@@ -448,13 +448,22 @@ const V13_NEWS = [
 	"Phones saved on v12 continue here with one press.",
 ];
 
-test("WHATS_NEW: v13's entry is first, v12's second, v11.1's third, v11's fourth, v10.1's fifth, v10's sixth; only a release and its patch may share a day", () => {
-	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-31", version: "v13", lines: V13_NEWS });
-	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-25", version: "v12", lines: V12_NEWS });
-	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-21", version: "v11.1", lines: V11_1_NEWS });
-	assert.deepEqual(WHATS_NEW[3], { date: "2026-12-21", version: "v11", lines: V11_NEWS });
-	assert.deepEqual(WHATS_NEW[4], { date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS });
-	assert.deepEqual(WHATS_NEW[5], { date: "2026-12-13", version: "v10", lines: [V10_NEWS] });
+/** v13.1's entry: the page's patch. */
+const V13_1_NEWS = [
+	"Panels: drag the edge of the side or bottom panel to make it wider or taller, or use the arrow keys. This browser keeps the size, and Reset panel sizes in the command list puts it back.",
+	"This phone: its controls are now a list of rows.",
+	"Settings is now right under Internet in the strip on the left.",
+	"Install APK is larger, with a download sign, right beside What's new at the top.",
+];
+
+test("WHATS_NEW: v13.1's entry is first, v13's second, v12's third, v11.1's fourth, v11's fifth, v10.1's sixth, v10's seventh; only a release and its patch may share a day", () => {
+	assert.deepEqual(WHATS_NEW[0], { date: "2027-01-01", version: "v13.1", lines: V13_1_NEWS });
+	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-31", version: "v13", lines: V13_NEWS });
+	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-25", version: "v12", lines: V12_NEWS });
+	assert.deepEqual(WHATS_NEW[3], { date: "2026-12-21", version: "v11.1", lines: V11_1_NEWS });
+	assert.deepEqual(WHATS_NEW[4], { date: "2026-12-21", version: "v11", lines: V11_NEWS });
+	assert.deepEqual(WHATS_NEW[5], { date: "2026-12-14", version: "v10.1", lines: V10_1_NEWS });
+	assert.deepEqual(WHATS_NEW[6], { date: "2026-12-13", version: "v10", lines: [V10_NEWS] });
 	const days = WHATS_NEW.map((e) => `${e.date} ${e.version?.replace(/\.\d+$/, "") ?? ""}`);
 	assert.equal(new Set(WHATS_NEW.map((e) => e.date)).size, new Set(days).size, "two releases never share a day");
 	assert.equal(new Set(WHATS_NEW.map((e) => e.version ?? e.date)).size, WHATS_NEW.length, "each card has a key of its own");
@@ -464,18 +473,19 @@ test("WHATS_NEW: v13's entry is first, v12's second, v11.1's third, v11's fourth
 test("WHATS_NEW: the newest entry is this release's or a page-only patch of it (v11.1 keeps v11's phones), each version names one entry, newest first; Earlier holds the entries without one", () => {
 	assert.equal(WHATS_NEW[0]!.version?.replace(/\.\d+$/, ""), RELEASE);
 	const versions = WHATS_NEW.flatMap((e) => (e.version ? [e.version] : []));
-	assert.deepEqual(versions, ["v13", "v12", "v11.1", "v11", "v10.1", "v10", "v9"]);
+	assert.deepEqual(versions, ["v13.1", "v13", "v12", "v11.1", "v11", "v10.1", "v10", "v9"]);
 	assert.equal(new Set(versions).size, versions.length, "no version twice");
 	for (const v of versions) assert.match(v, /^v\d+(\.\d+)?$/);
 	// The entries with a version come first; the days before v9 have none.
 	const last = WHATS_NEW.findLastIndex((e) => e.version);
 	assert.ok(WHATS_NEW.slice(0, last + 1).every((e) => e.version));
 	assert.deepEqual(splitNews(WHATS_NEW).earlier.map((e) => e.date), ["2026-12-11", "2026-12-10", "2026-12-09", "2026-12-08", "2026-12-07", "2026-12-06"]);
-	assert.deepEqual([NEWS_NEW_TAG, NEWS_EARLIER, newsSignLabel("v13")], ["NEW", "Earlier", "What's new: new version v13"]);
+	assert.deepEqual([NEWS_NEW_TAG, NEWS_EARLIER, newsSignLabel("v13.1")], ["NEW", "Earlier", "What's new: new version v13.1"]);
 });
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
+		{ date: "2027-01-01", version: "v13.1", lines: V13_1_NEWS },
 		{ date: "2026-12-31", version: "v13", lines: V13_NEWS },
 		{ date: "2026-12-25", version: "v12", lines: V12_NEWS },
 		{ date: "2026-12-21", version: "v11.1", lines: V11_1_NEWS },

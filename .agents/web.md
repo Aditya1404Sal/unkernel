@@ -3533,7 +3533,7 @@ panel's rows, tiles and settings with their components.
   localStorage `wasmdroid.news-seen` holds that entry's date
   (`src/wasmdroid-news.ts`; a refused read shows no sign, a stored value
   that is not a date counts as unread), and the button's name says
-  "What's new: new version v13" while it shows. The sign rises once and
+  "What's new: new version v13.1" while it shows. The sign rises once and
   winks every 7 s; with reduced motion it is still. Before React draws the
   page, `#root` holds a loading line; a failure before that (a script or
   a module it imports that does not load, a first render that throws,
