@@ -1263,7 +1263,7 @@ export const LOCK_SCREEN_LABEL = "Lock screen";
 export const LOCK_SCREEN_NOTE = "Turns Android's screen off; Power, a touch or a key on the screen wakes it";
 /** The power menu's Turn off (#row-off): the same stop as Stop. */
 export const TURN_OFF_LABEL = "Turn off";
-export const TURN_OFF_NOTE = "Turns Android off and ends this session; reload the page to start it again";
+export const TURN_OFF_NOTE = "Stops Android. Turn on starts it again from your saved phone, or fresh.";
 export const AI_MODE = "Let an AI use this phone";
 export const AI_MODE_NOTE = "Turn this on to get a link for your AI. You accept each AI before it sees anything.";
 /** The note once the link shows (the layout's first state): who gets the link. */

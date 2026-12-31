@@ -402,6 +402,7 @@
    notices, the drop targets and the toast (the one just opened is on top). */
 #android .b-nav-div { flex: none; width: 1px; height: 14px; margin: 0 4px; background: var(--line); }
 #android .b-power { position: relative; display: flex; }
+#android .b-nav-div:has(+ .b-power > [hidden]) { display: none; }
 #android .b-menu {
 	position: absolute; z-index: calc(var(--z-toast) + 1); right: -4px; bottom: calc(100% + 10px); display: flex; flex-direction: column; min-width: 172px; padding: 4px;
 	border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 8px 24px rgba(23,33,58,.14), 0 1px 2px rgba(23,33,58,.06);

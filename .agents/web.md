@@ -2973,8 +2973,8 @@ panel's rows, tiles and settings with their components.
     focus goes back to Power; Tab and Shift+Tab close it and go on from Power
     to the next (or the previous) control, as from a menu button (`menuKey`
     "leave": Power takes the focus and the browser's own Tab moves it on).
-    Once the session ended the key reads Turn on, has no menu, and its press
-    is Turn on (below). A
+    Where Turn on shows (below) the key reads Turn on, has no menu, and its
+    press is Turn on; on a phone the AI opened that ended the key is hidden. A
     file dragged over the page while the
     phone runs shows the drop targets over the stage (`DropTargets.tsx`; see
     Files below).

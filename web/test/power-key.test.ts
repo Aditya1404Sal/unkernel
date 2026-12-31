@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { menuKey } from "../src/android-focus.ts";
 import { KEY_WAKEUP, SCREEN_KEY_MS, screenLock } from "../src/android-input.ts";
 import { androidUi, askRestart, powerItems, turnOn, turnOnShown, uiEnded, uiError, uiPower } from "../src/android-ui.ts";
-import { LOCK_SCREEN_LABEL, POWER_LABEL, RESTART_LABEL, SAVE_HOLDS, TURN_OFF_LABEL, TURN_ON_LABEL, restartNote } from "../src/wasmdroid-text.ts";
+import { LOCK_SCREEN_LABEL, POWER_LABEL, RESTART_LABEL, SAVE_HOLDS, TURN_OFF_LABEL, TURN_OFF_NOTE, TURN_ON_LABEL, restartNote } from "../src/wasmdroid-text.ts";
 import { loadTsx } from "./load-tsx.ts";
 import { byId, find, findAll, runHooks } from "./run-hooks.ts";
 
@@ -34,7 +34,7 @@ test("power: the key is the pill's last key, after a divider, and keeps its room
 	assert.deepEqual(keys, ["row-back", "row-home", "row-apps", "b-nav-div", "PowerKey"]);
 	assert.match(nav, /<i className="b-nav-div" aria-hidden="true" \/>/);
 	// A key of the pill, as Back, Home and Apps: before Start the pill keeps its room, hidden and inert.
-	assert.match(part("PowerKey.tsx"), /<button ref=\{keyRef\} id="row-power" type="button" className="b-nav-key" aria-haspopup=\{ended \? undefined : "menu"\} aria-expanded=\{ended \? undefined : open\} aria-controls=\{ended \? undefined : "power-menu"\}/);
+	assert.match(part("PowerKey.tsx"), /<button ref=\{keyRef\} id="row-power" type="button" className="b-nav-key" aria-haspopup=\{turnsOn \? undefined : "menu"\} aria-expanded=\{turnsOn \? undefined : open\} aria-controls=\{turnsOn \? undefined : "power-menu"\} hidden=\{gone\}/);
 	assert.match(stage, /<nav className="b-nav" aria-label="Android's keys" data-landing=\{landing \|\| undefined\} inert=\{landing\}>/);
 	const css = src("../src/bench.css");
 	assert.match(css, /#android \.b-nav\[data-landing\] \{ visibility: hidden; \}/);
@@ -46,6 +46,7 @@ test("power: the menu lists Lock screen, Restart Android and Turn off in that or
 	assert.deepEqual(powerItems(running()).map((i) => [i.id, i.label, i.enabled]), [["lock", "Lock screen", true], ["restart", "Restart Android", true], ["off", "Turn off", true]]);
 	assert.equal(powerItems(running()), powerItems({ ...running(), runningSince: 2 }), "one list per state: a selector keeps its reference");
 	assert.deepEqual([LOCK_SCREEN_LABEL, RESTART_LABEL, TURN_OFF_LABEL], ["Lock screen", "Restart Android", "Turn off"]);
+	assert.equal(TURN_OFF_NOTE, "Stops Android. Turn on starts it again from your saved phone, or fresh.");
 	// Lock screen needs a phone that takes keys: not before it is touchable, once it ended, or while a save runs.
 	for (const [why, patch] of [["starting", { runningSince: null }], ["ended", { ended: true }], ["saving", { saving: true }]] as const)
 		assert.deepEqual(powerItems({ ...running(), ...patch }).map((i) => i.enabled), [false, true, true], why);
@@ -243,7 +244,7 @@ test("power: a restored phone gets Android's wake key once touchable, on the pag
 
 /** The page after a Turn off: the phone's session ended, with no error, on a person's phone. */
 const endedPage = (patch: Partial<ReturnType<typeof androidUi.get>> = {}) => {
-	androidUi.set({ ...running(), runningSince: null, error: null, agent: { ...androidUi.get().agent, phones: {} }, savedPhone: null, unreadableSave: null, toast: null, ...patch });
+	androidUi.set({ ...running(), runningSince: null, ended: true, error: null, agent: { ...androidUi.get().agent, phones: {} }, savedPhone: null, unreadableSave: null, toast: null, ...patch });
 };
 const load = async (name: string, fn: string) => (await loadTsx(new URL(`../src/components/android/${name}`, import.meta.url)))[fn] as () => null;
 const texts = (node: unknown): string => Array.isArray(node) ? node.map(texts).join("") : typeof node === "string" ? node
@@ -300,12 +301,37 @@ test("turn on: the power key stays after the end, is named Turn on and opens no 
 	out = run.render();
 	key = byId(out, "row-power");
 	assert.equal(texts(key), TURN_ON_LABEL);
-	assert.deepEqual([key.props["aria-haspopup"], key.props["aria-expanded"], key.props["aria-controls"], key.props.hidden, key.props.onClick], [undefined, undefined, undefined, undefined, undefined]);
+	assert.deepEqual([key.props["aria-haspopup"], key.props["aria-expanded"], key.props["aria-controls"], key.props.hidden, key.props.onClick], [undefined, undefined, undefined, false, undefined]);
 	assert.equal(byId(out, "power-menu").props.hidden, true);
 	run.unmount();
 	// android.ts owns the key's click: once ended it is the button's action, before nav (which a Save keeps closed).
-	assert.match(page(), /\$\("row-power"\)\.onclick = \(\) => \(androidUi\.get\(\)\.ended \? turnOn\(\) : power\(\)\);/);
+	assert.match(page(), /\$\("row-power"\)\.onclick = \(\) => \(turnOnShown\(androidUi\.get\(\)\) \? turnOn\(\) : power\(\)\);/);
 	assert.match(part("TurnOn.tsx"), /onClick=\{turnOn\}/);
+});
+
+test("turn on: an ended phone the AI opened shows no power key and no Turn on", async (t) => {
+	const PowerKey = await load("PowerKey.tsx", "PowerKey"), TurnOn = await load("TurnOn.tsx", "TurnOn");
+	const g = globalThis as { document?: unknown };
+	g.document = { activeElement: null, addEventListener() {}, removeEventListener() {} };
+	t.after(() => { delete g.document; uiPower(false); endedPage({ ended: false }); });
+	const agent = { ...androidUi.get().agent, phones: { [androidUi.get().agent.phone]: { by: "agent" } as never } };
+	// Running, the AI's phone has the key and its menu; it ends with the menu open.
+	endedPage({ ended: false, runningSince: 1, agent });
+	uiPower(true);
+	const key = runHooks(PowerKey, {});
+	assert.equal(byId(key.render(), "row-power").props.hidden, false);
+	uiEnded();
+	const out = key.render();
+	assert.equal(byId(out, "row-power").props.hidden, true);
+	assert.equal(byId(out, "power-menu").props.hidden, true);
+	assert.equal(texts(byId(out, "row-power")), POWER_LABEL);
+	key.unmount();
+	assert.equal(turnOnShown(androidUi.get()), false);
+	const button = runHooks(TurnOn, {});
+	assert.equal(button.render(), null);
+	button.unmount();
+	// The divider before a hidden key goes with it.
+	assert.match(src("../src/bench.css"), /#android \.b-nav-div:has\(\+ \.b-power > \[hidden\]\) \{ display: none; \}/);
 });
 
 test("turn on: the press does Restart's yes; a running save holds it", (t) => {
