@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Aditya Salunkhe
 // The handles that resize the side panel and the bottom panel (Splitter.tsx, on SidePanel.tsx's right edge and
-// BottomPanel.tsx's top edge): a drag writes at most once a frame and ends on a release, a cancel or a lost capture;
-// the arrow keys, Home, End, Enter and a double-click; the store's values they show; the phone layout has none.
+// BottomPanel.tsx's top edge): a drag writes at most once a frame and ends on a release, a cancel, a lost capture or
+// a mouse move with no button held; the arrow keys, Home, End, Enter and a double-click; the store's values they
+// show; the phone layout has none.
 //
 //   node --test web/test/splitter.test.ts
 import test from "node:test";
@@ -58,8 +59,10 @@ async function handle(t: { after(f: () => void): void }, props: Partial<Props> =
 	t.after(() => run.unmount());
 	const page = { dataset: {} as Record<string, string> };
 	const el = {
-		dataset: {} as Record<string, string>, captured: [] as number[],
+		dataset: {} as Record<string, string>, captured: [] as number[], released: [] as number[],
 		setPointerCapture(id: number) { this.captured.push(id); },
+		hasPointerCapture(id: number) { return this.captured.includes(id) && !this.released.includes(id); },
+		releasePointerCapture(id: number) { this.released.push(id); },
 		closest: (sel: string) => (sel === "#android" ? page : null),
 	};
 	const h = () => find(run.render(), (e) => e.props.role === "separator").props as unknown as Handlers & Record<string, unknown>;
@@ -140,6 +143,29 @@ test("a cancelled drag ends cleanly", async (t) => {
 	h().onPointerUp!(ev(100));
 	h().onLostPointerCapture!(ev(100));
 	assert.deepEqual(changes, [], "a press that does not move writes nothing");
+});
+
+test("a mouse move with no button held ends the drag as a cancel does (its release went to another window)", async (t) => {
+	const f = frames(t);
+	const { h, ev, el, page, changes } = await handle(t);
+	const mouse = (x: number, buttons: number) => ({ ...ev(x), pointerType: "mouse", buttons });
+	h().onPointerDown!(mouse(100, 1));
+	h().onPointerMove!(mouse(140, 1));
+	f.run();
+	assert.deepEqual(changes, [320]);
+	h().onPointerMove!(mouse(160, 1));
+	h().onPointerMove!(mouse(200, 0));
+	assert.equal(f.pending, 0, "the pending frame is dropped");
+	assert.deepEqual([el.dataset.drag, page.dataset.drag], [undefined, undefined], "no drag mark left");
+	assert.deepEqual(el.released, [1], "the capture is let go, so no resize cursor sticks");
+	h().onPointerMove!(mouse(240, 1));
+	f.run();
+	assert.deepEqual(changes, [320], "the size stays where it was last set");
+	// The next press starts a drag of its own; a touch's move (a button held) keeps one going.
+	h().onPointerDown!({ ...ev(100), pointerType: "touch", buttons: 1 });
+	h().onPointerMove!({ ...ev(116), pointerType: "touch", buttons: 1 });
+	h().onPointerUp!({ ...ev(116), pointerType: "touch", buttons: 0 });
+	assert.deepEqual(changes, [320, 296]);
 });
 
 test("a drag the phone layout takes over ends, writing nothing; a press there starts none", async (t) => {

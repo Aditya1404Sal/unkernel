@@ -2,9 +2,10 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // A handle that resizes a panel (bench.css .b-split): the side panel's on its right edge (axis x), the bottom panel's on
 // its top edge (axis y, where up makes the panel taller). A drag along the axis sets the size at most once a frame
-// (onChange) and ends on the release, a cancel or a lost capture; while it runs the handle and #android carry
-// data-drag. The arrow keys move it 16 px (Shift: 64), Home and End go to the limits, and Enter or a double-click set
-// the default back (onReset). A focusable separator with its values; the phone layout, or `hidden`, hides it, inert.
+// (onChange) and ends on the release, a cancel, a lost capture or a mouse move with no button held; while it runs the
+// handle and #android carry data-drag. The arrow keys move it 16 px (Shift: 64), Home and End go to the limits, and
+// Enter or a double-click set the default back (onReset). A focusable separator with its values; the phone layout, or
+// `hidden`, hides it, inert.
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { useAndroidUi } from "../../android-ui.ts";
 
@@ -46,6 +47,12 @@ export function Splitter({ axis, value, min, max, label, hidden = false, onChang
 		if (!d || e.pointerId !== d.id) return;
 		// The page went to the phone layout mid-drag: no handle there.
 		if (off) return end(e, false);
+		// A mouse with no button held lost its release (another window took it): end as a cancel, capture let go.
+		if (e.pointerType === "mouse" && e.buttons === 0) {
+			end(e, false);
+			if (d.el.hasPointerCapture?.(d.id)) d.el.releasePointerCapture(d.id);
+			return;
+		}
 		const moved = along(e) - d.from;
 		d.next = within(d.at + (axis === "x" ? moved : -moved));
 		d.frame ??= requestAnimationFrame(() => {

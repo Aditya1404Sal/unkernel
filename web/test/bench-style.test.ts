@@ -665,6 +665,32 @@ test("touch: the bottom panel's handle leaves the bottom tabs their whole height
 	assert.equal(winnerOf(fakeAt(...wide), "position")?.decls.position, "fixed");
 });
 
+test("touch: the side panel's handle ends at the bottom row's top while it pushes, so each bottom tab keeps its whole height", () => {
+	const handle = (attrs: string) => fakeAt("html", `div#android[data-layout=wide][data-panel=phones]${attrs}`, "aside#android-side.b-side", "div.b-split[role=separator][aria-orientation=vertical]");
+	// Pushing, the side column spans the bottom row too (the grid's areas), and the zone reaches half a touch target over
+	// the stage's side: it stops at that row's top, the row's height as the grid gives it.
+	const wide = all.filter((r) => r.sel === '#android[data-layout="wide"]' && "grid-template-rows" in r.decls);
+	assert.equal(wide.length, 1);
+	assert.equal(wide[0]!.decls["grid-template-areas"], '"top top top" "rail side stage" "rail side bottom" "status status status"');
+	assert.equal(wide[0]!.decls["grid-template-rows"], "var(--top-h) minmax(0, 1fr) var(--tabs-h) var(--status-h)");
+	assert.equal(wide[0]!.decls.padding, "var(--st) var(--sr) var(--sb) var(--sl)");
+	assert.equal(decls('#android[data-layout="wide"][data-bottom="open"]')["grid-template-rows"], "var(--top-h) minmax(0, 2fr) minmax(0, 1fr) var(--status-h)");
+	assert.equal(decls('#android[data-layout="wide"][data-bottom="open"][data-bottom-h]')["grid-template-rows"], "var(--top-h) minmax(0, 1fr) var(--bottom-h) var(--status-h)");
+	const rows: Array<[string, string]> = [
+		["[data-side=push]", "var(--tabs-h)"],
+		["[data-side=push][data-bottom=open]", "calc((100dvh - var(--st) - var(--sb) - var(--top-h) - var(--status-h)) / 3)"],
+		["[data-side=push][data-bottom=open][data-bottom-h]", "var(--bottom-h)"],
+	];
+	for (const [attrs, bottom] of rows) {
+		const w = winner(handle(attrs), "bottom");
+		assert.ok(w?.coarse && w.decls.bottom === bottom, `${attrs}: ${w?.sel} { bottom: ${w?.decls.bottom} } wins`);
+		assert.equal(winner(handle(attrs), "width")?.decls.width, "var(--hit)");
+	}
+	// Over the stage the side panel ends above the bottom panel already: its handle runs its whole height.
+	for (const attrs of ["[data-side=overlay]", "[data-side=overlay][data-bottom=open][data-bottom-h]"]) assert.equal(winner(handle(attrs), "bottom")?.decls.bottom, "0", attrs);
+	assert.equal(decls('#android[data-layout="wide"][data-side="overlay"] .b-side').bottom, "calc(var(--status-h) + var(--tabs-h))");
+});
+
 test("touch: the power menu's items, and the key pill's keys whose press area reaches past them; the pill keeps its height", () => {
 	const pill = (...parts: string[]) => fakeAt("html", "div#android[data-layout=wide]", "div#android-stage.b-stage", "nav.b-nav", ...parts);
 	touchSized(pill("div.b-power", "div#power-menu.b-menu", "button#row-off.b-menu-item"), "height");

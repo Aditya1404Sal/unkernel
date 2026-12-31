@@ -585,6 +585,10 @@
 	#android .b-split[aria-orientation="horizontal"] { top: calc(var(--hit) * -1); height: var(--hit); }
 	#android .b-split[aria-orientation="horizontal"]::before { top: 100%; }
 	#android[data-layout="wide"] .b-stage .android-legal nav a { z-index: 6; }
+	/* Pushing, the side column spans the bottom row: the x handle stops at that row's top, so the tabs stay clear. */
+	#android[data-layout="wide"][data-side="push"] .b-split[aria-orientation="vertical"] { bottom: var(--tabs-h); }
+	#android[data-layout="wide"][data-side="push"][data-bottom="open"] .b-split[aria-orientation="vertical"] { bottom: calc((100dvh - var(--st) - var(--sb) - var(--top-h) - var(--status-h)) / 3); }
+	#android[data-layout="wide"][data-side="push"][data-bottom="open"][data-bottom-h] .b-split[aria-orientation="vertical"] { bottom: var(--bottom-h); }
 }
 
 /* The status bar, in mono: the phone's box (dark on light, light on dark), the facts, the relay, then saved or not, the

@@ -2846,16 +2846,19 @@ panel's rows, tiles and settings with their components.
   panel's on its top edge, before the panel in the bottom row (the panel
   clips its own box), hidden while that panel is closed. Each is an 8 px
   zone over the panel's line, the line ink on hover, focus and drag; on a
-  coarse pointer the side one is `--hit` wide and the bottom one `--hit`
+  coarse pointer the side one is `--hit` wide (while the side panel
+  pushes, it stops at the bottom row's top, the tab row's or the open
+  panel's, so no bottom tab lies under it) and the bottom one `--hit`
   high, all of it above the panel's top edge (its line stays on the edge
   and takes no tap), so the bottom tabs keep their whole height, and the
   stage's legal links lie over it (`z-index`), so each keeps its whole
   press area. A drag sets the size from the one it started at, at most
   once an animation frame and once more on the release; a cancel or a lost
   capture ends it where it was last set (a pending frame dropped), and so
-  does a crossing into the phone layout. While it runs the handle and
-  `#android` carry `data-drag`: no text is selected and the drag's cursor
-  holds over the page. The arrow keys move a handle 16 px (Shift: 64; up
+  do a crossing into the phone layout and a mouse move with no button held
+  (its release went to another window; the capture is let go). While it
+  runs the handle and `#android` carry `data-drag`: no text is selected
+  and the drag's cursor holds over the page. The arrow keys move a handle 16 px (Shift: 64; up
   makes the bottom panel taller), Home and End go to the limits, and Enter or a
   double-click forget that panel's size; each key it takes is kept from the
   page, so none scrolls. Their values are the layout pass's, never the
