@@ -449,7 +449,7 @@ const V13_NEWS = [
 ];
 
 test("WHATS_NEW: v13's entry is first, v12's second, v11.1's third, v11's fourth, v10.1's fifth, v10's sixth; only a release and its patch may share a day", () => {
-	assert.deepEqual(WHATS_NEW[0], { date: "2027-01-01", version: "v13", lines: V13_NEWS });
+	assert.deepEqual(WHATS_NEW[0], { date: "2026-12-31", version: "v13", lines: V13_NEWS });
 	assert.deepEqual(WHATS_NEW[1], { date: "2026-12-25", version: "v12", lines: V12_NEWS });
 	assert.deepEqual(WHATS_NEW[2], { date: "2026-12-21", version: "v11.1", lines: V11_1_NEWS });
 	assert.deepEqual(WHATS_NEW[3], { date: "2026-12-21", version: "v11", lines: V11_NEWS });
@@ -476,7 +476,7 @@ test("WHATS_NEW: the newest entry is this release's or a page-only patch of it (
 
 test("WHATS_NEW: the exact entries, newest first", () => {
 	assert.deepEqual(WHATS_NEW, [
-		{ date: "2027-01-01", version: "v13", lines: V13_NEWS },
+		{ date: "2026-12-31", version: "v13", lines: V13_NEWS },
 		{ date: "2026-12-25", version: "v12", lines: V12_NEWS },
 		{ date: "2026-12-21", version: "v11.1", lines: V11_1_NEWS },
 		{ date: "2026-12-21", version: "v11", lines: V11_NEWS },
