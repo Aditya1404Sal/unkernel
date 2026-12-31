@@ -1742,13 +1742,16 @@ test("ai: step 2 says how to turn the link on while the switch is off, and that 
 	assert.equal(await step2(), OFF, "the switch off again");
 });
 
+/** The AI panel's state line as drawn: its title, its hint and its LED's classes, the tags taken out. */
+async function stateLine() {
+	const m = /<span class="(b-led[^"]*)" aria-hidden="true"><\/span><div class="ai-line-text"><b>([\s\S]*?)<\/b>(?:<small>([\s\S]*?)<\/small>)?/.exec(await drawn("AgentPanel"));
+	return m ? [m[2]!.replace(/<[^>]+>/g, ""), m[3]?.replace(/<[^>]+>/g, "") ?? null, m[1]] : null;
+}
+
 test("ai: while the AI waits for the person the panel's state line says so and how to go on; while it acts, that it uses the phone", async (t) => {
 	t.after(resetAgent);
 	bigRun();
-	const line = async () => {
-		const m = /<span class="(b-led[^"]*)" aria-hidden="true"><\/span><div class="ai-line-text"><b>([\s\S]*?)<\/b>(?:<small>([\s\S]*?)<\/small>)?/.exec(await drawn("AgentPanel"));
-		return m ? [m[2]!.replace(/<[^>]+>/g, ""), m[3]?.replace(/<[^>]+>/g, "") ?? null, m[1]] : null;
-	};
+	const line = stateLine;
 	uiAgentLink(0, linkUi("connected"), "own");
 	uiAgent(0, () => ({ state: "driving" }));
 	assert.deepEqual(await line(), ["An AI uses this phone", "Touch the phone to pause it. Stop ends it.", "b-led ai"], "the AI acts");
@@ -1758,6 +1761,19 @@ test("ai: while the AI waits for the person the panel's state line says so and h
 	assert.deepEqual(await line(), ["An AI uses this phone \u00b7 waiting for you", "Hand back when you are done. Stop ends it.", "b-led"], "the person's turn");
 	uiAgent(0, () => ({ state: "driving", ask: null }));
 	assert.deepEqual((await line())?.slice(0, 2), ["An AI uses this phone", "Touch the phone to pause it. Stop ends it."], "handed back");
+});
+
+test("ai: while the hand-over card asks, the panel's state line names the AI and sends the person to the card; once it goes, today's words", async (t) => {
+	t.after(resetAgent);
+	bigRun();
+	const acts = ["\u201cmade-up-agent\u201d uses this phone", "Touch the phone to pause it. Stop ends it.", "b-led ai"];
+	uiAgentLink(0, linkUi("connected", { who: "made-up-agent" }), "own");
+	uiAgent(0, () => ({ state: "driving" }));
+	assert.deepEqual(await stateLine(), acts, "the AI acts");
+	uiAgent(0, () => ({ state: "asking", ask: { kind: "password", reason: "made-up reason" } }));
+	assert.deepEqual(await stateLine(), ["\u201cmade-up-agent\u201d asks for you", "Answer on the card over the phone. Stop ends it.", "b-led warn"], "the card asks");
+	uiAgent(0, () => ({ state: "driving", ask: null }));
+	assert.deepEqual(await stateLine(), acts, "the card gone");
 });
 
 test("ai: Copy, pressed, asks the link to copy itself and says Copied, or why not; the page shows only the link's start", async (t) => {

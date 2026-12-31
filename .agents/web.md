@@ -3223,7 +3223,10 @@ panel's rows, tiles and settings with their components.
     whose back link comes back to Debug with the focus on that link
     (`relayBack`).
   - AI (`AgentPanel.tsx`): the mode's switch, the link's start with Copy
-    (its copy icon, a check once copied), the link's state line, the folds
+    (its copy icon, a check once copied), the link's state line (while the
+    hand-over card asks, “<the AI's name>” asks for you and "Answer on the
+    card over the phone. Stop ends it.", `linkTitle` and `linkHint` with
+    `agentWait`'s "asks"; once the card goes, its words as the AI acts), the folds
     Set up your agent and What your agent sees (every fold's chevron before
     its title, nested ones' too), and where the internet goes, after a
     globe; a phone the AI opened shows its card.

@@ -1447,7 +1447,7 @@ test("setup: the command lines are the design's, with the site's origin and the 
 
 const link = (state: LinkUi["state"], o: Partial<LinkUi> = {}): LinkUi => ({ on: true, state, shown: null, words: null, who: null, path: null, ...o });
 /** The hint as one line of text, the name in its place; `w`: what the AI waits for. */
-const hintText = (l: LinkUi, w: "paused" | "turn" | null = null) => linkHint(l, w)?.map((p) => (typeof p === "string" ? p : p.who)).join("") ?? null;
+const hintText = (l: LinkUi, w: Parameters<typeof linkHint>[1] = null) => linkHint(l, w)?.map((p) => (typeof p === "string" ? p : p.who)).join("") ?? null;
 
 test("agent panel: the steps' words are the design's", () => {
 	assert.deepEqual([AI_MODE_NOTE, AI_LINK_WHO, AI_GUIDE, AI_STEP_SETUP, AI_FIRST_TIME, AI_SETUP_NOTE, AI_BY_HAND, AI_SET_UP, AI_NEEDS_COMPUTER,
@@ -1537,6 +1537,17 @@ test("link: while the AI waits for the person (paused, or the person's turn) the
 	// The link's other states keep their lines.
 	for (const s of ["waiting", "asking", "connecting", "lost", "no_path", "old", "ended"] as const) {
 		for (const w of ["paused", "turn"] as const) assert.deepEqual([linkTitle(link(s), w), linkHint(link(s), w)], [linkTitle(link(s)), linkHint(link(s))], `${s} ${w}`);
+	}
+});
+
+test("link: while the hand-over card asks, the state line names the AI and sends the person to the card", () => {
+	assert.deepEqual(linkTitle(link("connected", { who: "claude-code" }), "asks"), ["\u201c", { who: "claude-code" }, "\u201d asks for you"]);
+	assert.deepEqual(linkTitle(link("connected"), "asks"), ["An AI asks for you"]);
+	assert.equal(hintText(link("connected", { who: "claude-code" }), "asks"), "Answer on the card over the phone. Stop ends it.");
+	assert.equal(hintText(link("connected"), "asks"), "Answer on the card over the phone. Stop ends it.");
+	// The link's other states keep their lines.
+	for (const s of ["waiting", "asking", "connecting", "lost", "no_path", "old", "ended"] as const) {
+		assert.deepEqual([linkTitle(link(s), "asks"), linkHint(link(s), "asks")], [linkTitle(link(s)), linkHint(link(s))], s);
 	}
 });
 

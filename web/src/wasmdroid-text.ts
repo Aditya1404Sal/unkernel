@@ -1299,11 +1299,14 @@ const LINK_LINES: Record<Exclude<LinkUi["state"], "off">, string> = {
 export const linkLine = (l: LinkUi): string => (l.state === "off" ? "" : LINK_LINES[l.state]);
 /** A line's parts: words, and the AI's name as its client gives it, which the panel isolates (<bdi>). */
 export type HintPart = string | { who: string };
-/** What a connected AI waits for (android-ui.ts agentWait): the person's Resume, or the person's turn to end; null while it acts. */
-export type LinkWait = "paused" | "turn" | null;
-/** The state's title: a connected AI waiting for the person says so, else it names the AI; every other is the state line. */
+/** What a connected AI waits for (android-ui.ts agentWait): the person's Resume, the person's turn to end, or an answer on
+ * the hand-over card; null while it acts. */
+export type LinkWait = "paused" | "turn" | "asks" | null;
+/** The state's title: a connected AI asking on its card names itself, one waiting for the person says so, else it names
+ * the AI; every other is the state line. */
 export function linkTitle(l: LinkUi, wait: LinkWait = null): readonly HintPart[] {
 	if (l.state !== "connected") return [linkLine(l)];
+	if (wait === "asks") return l.who ? ["\u201c", { who: l.who }, "\u201d asks for you"] : ["An AI asks for you"];
 	if (wait) return ["An AI uses this phone \u00b7 waiting for you"];
 	return l.who ? ["\u201c", { who: l.who }, "\u201d uses this phone"] : [linkLine(l)];
 }
@@ -1315,6 +1318,7 @@ export function linkHint(l: LinkUi, wait: LinkWait = null): readonly HintPart[] 
 			return l.who ? ["It calls itself \u201c", { who: l.who }, "\u201d."] : null;
 		case "connected":
 			if (wait === "paused") return ["Resume gives it the phone back. Stop ends it."];
+			if (wait === "asks") return ["Answer on the card over the phone. Stop ends it."];
 			return [wait === "turn" ? "Hand back when you are done. Stop ends it." : "Touch the phone to pause it. Stop ends it."];
 		case "lost": return ["The phone has no internet until the connection is back."];
 		case "no_path": return ["The link stays on, so the AI can try again. Some networks block direct connections, such as phone networks, offices and hotels."];

@@ -1289,8 +1289,9 @@ export function agentTile(a: AgentUi): { mark: string | null; tone: "off" | "on"
 	}
 	return { mark: null, tone: "off" };
 }
-/** What the connected AI waits for, from the same state as agentTile: the person's Resume, or the end of the person's turn. */
-export const agentWait = (a: AgentUi): LinkWait => (a.state === "paused" ? "paused" : a.state === "person" ? "turn" : null);
+/** What the connected AI waits for, from the same state as agentTile: the person's Resume, the end of the person's turn, or
+ * the answer on its hand-over card. */
+export const agentWait = (a: AgentUi): LinkWait => (a.state === "paused" ? "paused" : a.state === "person" ? "turn" : a.state === "asking" ? "asks" : null);
 /** The rail's AI dot: blue while an AI acts or connects; amber only while it needs the person or lost its link; else none. */
 export const agentDot = (t: ReturnType<typeof agentTile>): "ai" | "warn" | null =>
 	(t.tone === "on" ? "ai" : t.mark === AI_MARKS.needs || t.mark === AI_MARKS.lost ? "warn" : null);
