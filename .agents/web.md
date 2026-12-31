@@ -3461,7 +3461,7 @@ panel's rows, tiles and settings with their components.
   localStorage `wasmdroid.news-seen` holds that entry's date
   (`src/wasmdroid-news.ts`; a refused read shows no sign, a stored value
   that is not a date counts as unread), and the button's name says
-  "What's new: new version v12" while it shows. The sign rises once and
+  "What's new: new version v13" while it shows. The sign rises once and
   winks every 7 s; with reduced motion it is still. Before React draws the
   page, `#root` holds a loading line; a failure before that (a script or
   a module it imports that does not load, a first render that throws,
@@ -4702,7 +4702,7 @@ deploy's assembly writes the site's `/releases.json` (kept releases, latest
 last; an entry without `memoryMiB`, v7's, reads 2048; one without `images`
 serves 17 alone; a kept release may gain a version's image, never change
 or lose one); the sets stay at
-`/lineage/` (v12's under `/lineage/v12/`, v11's under `/lineage/v11/`, which `/v11/` keeps reading, the earlier release's under `/lineage/v10/`, which
+`/lineage/` (v12's under `/lineage/v12/`, which v13, the same phone build, reads too, v11's under `/lineage/v11/`, which `/v11/` keeps reading, the earlier release's under `/lineage/v10/`, which
 `/v10/` keeps reading: a phone saved on v10 continues there). A release is one phone build per version (`releaseBuilds`,
 `pageBuilds`; a save's version is the one whose build it is,
 `versionOfImage`) and one memory, and stays runnable: a
