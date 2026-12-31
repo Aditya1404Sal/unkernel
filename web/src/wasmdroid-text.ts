@@ -726,6 +726,8 @@ export const LOG_PAUSED = "Paused";
 /** The side panel's and the bottom panel's tab row's names for screen readers (the rail is "Panels"). */
 export const SIDE_LABEL = "Side panel";
 export const BOTTOM_TABS_LABEL = "Bottom panel tabs";
+/** The handles on the side panel's right edge and the bottom panel's top edge (Splitter.tsx), and the command list's action that sets both sizes back. */
+export const RESIZE_SIDE_LABEL = "Resize the side panel", RESIZE_BOTTOM_LABEL = "Resize the bottom panel", RESET_SIZES_LABEL = "Reset panel sizes";
 /** Logcat's state while no reader runs (no app yet, or the reader stopped). */
 export const LOG_OFF = "Off";
 export const LOG_LINES_LABEL = "Log lines";

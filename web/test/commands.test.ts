@@ -15,17 +15,17 @@ import {
 	commandsOf, dialogKeyDown, keyFocus, listKey, matchCommands, modKey, pageAction, pageKey, pageKeyDown, runCommand, shortcutRows, type Command,
 } from "../src/commands.ts";
 import {
-	AGENT_NONE, TERM_NONE, androidUi, answerSaveName, openSaveName, typeSaveName, uiTheme, type AndroidUi, type BenchUi,
+	AGENT_NONE, RANGES_NONE, TERM_NONE, androidUi, answerSaveName, openSaveName, typeSaveName, uiTheme, type AndroidUi, type BenchUi,
 } from "../src/android-ui.ts";
 import {
-	APK_RUNS, KEYS_LABEL, NOT_RUNNING, SAVE_PHONE_LABEL, SAVE_RUNNING, SESSION_ENDED, STILL_STARTING, checkingText, gettingReady,
+	APK_RUNS, KEYS_LABEL, NOT_RUNNING, RESET_SIZES_LABEL, SAVE_PHONE_LABEL, SAVE_RUNNING, SESSION_ENDED, STILL_STARTING, checkingText, gettingReady,
 } from "../src/wasmdroid-text.ts";
 import { LOCAL_RUN } from "../src/wasmdroid.ts";
 import { fakeAt, fakeEl } from "./fake-element.ts";
 import { loadTsx } from "./load-tsx.ts";
 import { byId, find, findAll, runHooks } from "./run-hooks.ts";
 
-const BENCH: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", panelW: null, bottomH: null, bell: [], closed: [], palette: null, power: false };
+const BENCH: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", panelW: null, bottomH: null, ranges: RANGES_NONE, bell: [], closed: [], palette: null, power: false };
 /** Before Start, Start ready (the human check passed, Android kept here). */
 const LANDING: Partial<AndroidUi> = {
 	phase: "landing", circle: { kind: "ready" }, loading: false, receive: null, runningSince: null, ended: false, saving: false, canSave: false,
@@ -287,6 +287,25 @@ test("commands: a disabled action is listed and says why it cannot run", (t) => 
 	androidUi.set(RUNNING);
 	runCommand("save");
 	assert.equal(n.save, 1);
+});
+
+test("commands: Reset panel sizes in the wide layout only, after the Themes; it sets both panels back", (t) => {
+	t.after(reset);
+	for (const [name, state] of [["landing", LANDING], ["running", RUNNING]] as const) {
+		const wide = commandsOf({ ...now(), ...state } as AndroidUi), ids = wide.map((c) => c.id);
+		assert.deepEqual(byIdOf(wide, "reset-sizes"), { id: "reset-sizes", label: RESET_SIZES_LABEL, enabled: true }, name);
+		assert.equal(ids.indexOf("reset-sizes"), ids.indexOf("theme-light") + 1, `${name}: after the Themes`);
+		assert.equal(byIdOf(commandsOf({ ...now(), ...state, layout: "stack" } as AndroidUi), "reset-sizes"), undefined, `${name}: the phone layout has no handles`);
+	}
+	assert.equal(RESET_SIZES_LABEL, "Reset panel sizes");
+	// It runs resetPanelSizes, the function that sets both sizes back; the phone layout runs nothing.
+	androidUi.set({ ...RUNNING, bench: { ...BENCH, panelW: 400, bottomH: 300 } });
+	runCommand("reset-sizes");
+	assert.deepEqual([now().bench.panelW, now().bench.bottomH], [null, null]);
+	androidUi.set({ ...RUNNING, layout: "stack", bench: { ...BENCH, panelW: 400, bottomH: 300 } });
+	runCommand("reset-sizes");
+	assert.deepEqual([now().bench.panelW, now().bench.bottomH], [400, 300]);
+	assert.match(readFileSync(new URL("../src/commands.ts", import.meta.url), "utf8"), /\n\t"reset-sizes": resetPanelSizes,\n/);
 });
 
 test('commands: "save" finds Save my phone, "term" finds Terminal', (t) => {

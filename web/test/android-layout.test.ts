@@ -982,7 +982,8 @@ test("sheets: Logcat and Crashes from Debug, the terminal from More, the steps f
 		assert.deepEqual([b.panel, b.bottomOpen, b.bottom, ui.tabBarShown(ui.androidUi.get())], [null, true, tab, item], tab);
 		assert.equal(ui.TABBAR_OF_TAB[tab], item);
 		const bottom = await draw("BottomPanel.tsx", "BottomPanel");
-		assert.match(bottom, /^<section id="android-bottom" class="b-bottom b-sheet"/);
+		// Its handle first, hidden in the phone layout, then the panel.
+		assert.match(bottom, /^<div class="b-split" [^>]* hidden="" inert=""><\/div><section id="android-bottom" class="b-bottom b-sheet"/);
 		const top = partOf(bottom, /<div class="b-sheet-top"/, "div");
 		if (tab === "terminal") assert.match(top, /^<div class="b-sheet-top" hidden="">/, "the terminal's sheet has its own head");
 		else {

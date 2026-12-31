@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // The side panel (bench.css .b-side): every rail panel mounted, the open one data-on, the rest inert; Close or Esc
 // gives the focus to its rail button; a head may hold tools before Close. Wide, it pushes the stage or lies over it
-// (data-side). In the phone layout it is a sheet (Sheet.tsx) opened from the tab bar, whose item then takes the focus;
-// a panel's head holds the bottom tabs it opens there, and Settings is More, with its own rows first and the legal line.
+// (data-side), and the handle on its right edge (Splitter.tsx) sizes it. In the phone layout it is a sheet (Sheet.tsx)
+// opened from the tab bar, whose item then takes the focus; a panel's head holds the bottom tabs it opens there, and
+// Settings is More, with its own rows first and the legal line.
 import type { KeyboardEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { PANEL_W_MIN } from "../../android-layout.ts";
 import {
-	androidUi, moreClosed, openNews, panelShown, phoneDebugOf, termOff, uiPanel, useAndroidUi, TABBAR_IDS, TABBAR_OF_PANEL, type BottomTab, type TabBarItem,
+	androidUi, moreClosed, openNews, panelShown, phoneDebugOf, termOff, uiPanel, uiPanelW, useAndroidUi, TABBAR_IDS, TABBAR_OF_PANEL, type BottomTab, type TabBarItem,
 } from "../../android-ui.ts";
 import { transfersRunning } from "../../android-transfers.ts";
 import { showTab, toggleTerm } from "../../commands.ts";
@@ -15,7 +17,7 @@ import { isField, isToggle } from "../../focus.ts";
 import { SITE } from "../../wasmdroid.ts";
 import { newsSign } from "../../wasmdroid-news.ts";
 import {
-	BOTTOM_TABS, CLOSE_LABEL, MORE_LABEL, NEWS_LABEL, RAIL_NAMES, SIDE_LABEL, SOURCE_LABEL, THIS_PHONE, WHATS_NEW, crashTabLabel, transfersTabLabel,
+	BOTTOM_TABS, CLOSE_LABEL, MORE_LABEL, NEWS_LABEL, RAIL_NAMES, RESIZE_SIDE_LABEL, SIDE_LABEL, SOURCE_LABEL, THIS_PHONE, WHATS_NEW, crashTabLabel, transfersTabLabel,
 } from "../../wasmdroid-text.ts";
 import { ChevronIcon, CodeIcon, GlobeIcon, InfoIcon, PromptIcon, SparkIcon } from "../icons.tsx";
 import { AgentPanel } from "./AgentPanel.tsx";
@@ -28,6 +30,7 @@ import type { RailPanel } from "./Rail.tsx";
 import { SettingsPanel } from "./SettingsPanel.tsx";
 import { focusOpener, SheetGrab, useSheetDrag } from "./Sheet.tsx";
 import { openedBy } from "./sheet-focus.ts";
+import { Splitter } from "./Splitter.tsx";
 import { TabCount } from "./TabCount.tsx";
 
 /** Closes the open panel, then focuses what opens it: rail button `back`, or tab bar item `item` (flushSync: the panel is inert first). */
@@ -124,6 +127,7 @@ function MoreRows({ stack }: { stack: boolean }) {
 export function SidePanel() {
 	const running = useAndroidUi((s) => s.phase === "phone");
 	const stack = useAndroidUi((s) => s.layout === "stack");
+	const range = useAndroidUi((s) => s.bench.ranges.side);
 	return (
 		<aside id="android-side" className="b-side b-sheet" aria-label={SIDE_LABEL}>
 			<SheetGrab onClose={dragClosed} />
@@ -136,6 +140,7 @@ export function SidePanel() {
 			<Panel id="android-settings" back="settings" p="settings" name={stack ? MORE_LABEL : RAIL_NAMES.settings}>
 				<MoreRows stack={stack} /><SettingsPanel /><LegalFoot />
 			</Panel>
+			<Splitter axis="x" value={range.now} min={PANEL_W_MIN} max={range.max} label={RESIZE_SIDE_LABEL} onChange={uiPanelW} onReset={() => uiPanelW(null)} />
 		</aside>
 	);
 }

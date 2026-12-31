@@ -88,6 +88,21 @@ export function clampBottomH(h: number, win: Size, bars: Bars = {}): number {
 	return Math.max(BOTTOM_MIN_H, Math.min(Math.round(h), Math.floor(between * BOTTOM_MAX_SHARE)));
 }
 
+/** A panel's size as drawn (a default's too) and the most the window lets it take, in whole px: its handle's values. */
+export type PanelRange = { now: number; max: number };
+export type PanelRanges = { side: PanelRange; bottom: PanelRange };
+/**
+ * The side panel's and the open bottom panel's ranges in window `win` for `panelW` and `bottomH` as clamped (null: the
+ * defaults, 280 px and the bottom row of the 2 : 1 split). The least of each is its floor, PANEL_W_MIN and BOTTOM_MIN_H.
+ */
+export function panelRanges(win: Size, bars: Bars, panelW: number | null, bottomH: number | null): PanelRanges {
+	const between = win.h - TOP_H - (bars.statusH ?? STATUS_H);
+	return {
+		side: { now: panelW ?? PANEL_W, max: clampPanelW(Infinity, win) },
+		bottom: { now: bottomH ?? Math.round(between / 3), max: clampBottomH(Infinity, win, bars) },
+	};
+}
+
 /**
  * An open sheet in the phone layout (bench.css --sheet-max): at most half the window, less where the phone would get
  * under PHONE_MIN_H, never under SHEET_MIN_H (on a window too short for both the phone gets the rest). The room for

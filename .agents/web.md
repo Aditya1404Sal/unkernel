@@ -2837,7 +2837,32 @@ panel's rows, tiles and settings with their components.
   window, and a window that grows back gets the size as set again; a size
   set lays the page out again with the last pass's window. A browser that
   refuses storage keeps the sizes for the visit (no NO_STORAGE card;
-  `web/test/panel-size.test.ts`). The phone layout's rows are the top bar
+  `web/test/panel-size.test.ts`); a size that is not a number (NaN) changes
+  nothing, and the infinities give the limits. Two handles size them on a
+  wide page (`Splitter.tsx`, `.b-split`: a focusable `role="separator"`
+  with its name and values; `web/test/splitter.test.ts`): the side panel's
+  in it, on its right edge, pushing or over the stage, and the open bottom
+  panel's on its top edge, before the panel in the bottom row (the panel
+  clips its own box), hidden while that panel is closed. Each is an 8 px
+  zone over the panel's line, the line ink on hover, focus and drag; on a
+  coarse pointer the side one is `--hit` wide and the bottom one `--hit`
+  high, reaching up over the stage's foot so the bottom tabs keep their
+  height. A drag sets the size from the one it started at, at most once an
+  animation frame and once more on the release; a cancel or a lost capture
+  ends it where it was last set (a pending frame dropped), and so does a
+  crossing into the phone layout. While it runs the handle and `#android`
+  carry `data-drag`: no text is selected and the drag's cursor holds over
+  the page. The arrow keys move a handle 16 px (Shift: 64; up makes the
+  bottom panel taller), Home and End go to the limits, and Enter or a
+  double-click forget that panel's size; each key it takes is kept from the
+  page, so none scrolls. Their values are the layout pass's, never the
+  DOM's: `bench.ranges` (`panelRanges`: each size as drawn, the default
+  280 px and the 2 : 1 split's bottom row in whole px too, and the largest
+  the window allows), from each wide pass, so a window that moves only the
+  limits still updates them; the phone layout keeps the last wide values
+  and has no handle (both stay rendered, hidden and inert). The command
+  list's Reset panel sizes (`resetPanelSizes`, both back) is a wide page's
+  only. The phone layout's rows are the top bar
   (44 px, one row at 390 px), the stage, the open sheet's row and the tab bar (`--bar-h`, 56 px,
   `BAR_H`, with the window's safe bottom edge); the rail and the status bar
   are not shown. Its panels are sheets (`Sheet.tsx`, `.b-sheet`): the side
@@ -2948,7 +2973,8 @@ panel's rows, tiles and settings with their components.
     (`data-side="push"`) while the stage beside it still holds the phone at
     the stage's height, else it lies over the stage's left edge (`overlay`),
     ending above the bottom panel's tabs (and above the open bottom panel),
-    so the panel never takes from the phone.
+    so the panel never takes from the phone. Its last part is the handle on
+    its right edge that sizes it (`Splitter.tsx`, see Layout).
   - The stage (`Stage.tsx`, `#android-stage`): the dot grid with `#left`
     (`Phone.tsx`: the frame, the screen `.android-screen` with `#fb`, the
     AI's strip over the phone (its pill and its cards, `AgentBadge.tsx`; in
@@ -3001,8 +3027,10 @@ panel's rows, tiles and settings with their components.
     AI steps `#tab-steps` and Transfers `#tab-transfers`, one Tab stop:
     Left, Right, Home and End move along the tabs that are on (`rovingStep`)
     and show the reached one while the panel is open; a press on the shown
-    tab closes the panel. AI steps lists the AI's steps newest first, the
-    newest tinted and the person's own acts green. Transfers
+    tab closes the panel. Open on a wide page, the handle on its top edge
+    sizes it (`Splitter.tsx`, before it; see Layout). AI steps lists the
+    AI's steps newest first, the newest tinted and the person's own acts
+    green. Transfers
     (`src/android-transfers.ts`, the store's `transfers`) lists this tab's
     file transfers (in, Get, Get as .zip) and APK installs, newest first, at
     most 50, in memory only: each row its direction, its name (plain text,
@@ -3125,9 +3153,10 @@ panel's rows, tiles and settings with their components.
   Settings' rule: `matchCommands`) over the page's actions (`commandsOf`):
   Start or Continue before Android runs; Save my phone, Install APK and Add
   files once it runs; each panel and each bottom tab (opened, as their
-  control's first press opens them); Theme Auto, Dark and Light; Full screen
-  and Restart Android once it runs; Keyboard shortcuts, What's new and
-  About. Each runs the function its own control calls (`runCommand`;
+  control's first press opens them); Theme Auto, Dark and Light; Reset
+  panel sizes on a wide page; Full screen and Restart Android once it runs;
+  Keyboard shortcuts, What's new and About. Each runs the function its own
+  control calls (`runCommand`;
   `src/android.ts` gives Start's, Save my phone's and Install APK's through
   `pageAction`), never a click on that control; one that takes no press now
   is listed dimmed with why, in the page's words for that state where it has

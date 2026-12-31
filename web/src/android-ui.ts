@@ -48,7 +48,9 @@ import type { NetApi } from "./android-net.ts";
 import type { DeviceApi } from "./android-device.ts";
 import type { DropUi } from "./android-drop.ts";
 import type { FolderCount, SharedFile } from "./android-files.ts";
-import { BOTTOM_H_KEY, PANEL_W_KEY, chooseBench, clampBottomH, clampPanelW, type Bars, type Size } from "./android-layout.ts";
+import {
+	BOTTOM_H_KEY, BOTTOM_MIN_H, PANEL_W, PANEL_W_KEY, chooseBench, clampBottomH, clampPanelW, panelRanges, type Bars, type PanelRange, type PanelRanges, type Size,
+} from "./android-layout.ts";
 import type { PrefetchOutcome } from "./android-prefetch-version.ts";
 import type { StatusApi } from "./android-status.ts";
 import type { TermApi } from "./android-term.ts";
@@ -242,7 +244,8 @@ export type NoticeId = "relay-down" | "android-error" | "fresh" | "saved" | "las
  * and those closed, each until its cause comes again, the command list or the shortcuts list over the page, and the
  * power key's menu (PowerKey.tsx). `panelW`, `bottomH`: the side panel's width and the open bottom panel's height a
  * person set (or kept from a visit before), clamped to the window at the last layout pass (setLayout); null: the
- * defaults (280 px, the 2 : 1 split), also before the first pass.
+ * defaults (280 px, the 2 : 1 split), also before the first pass. `ranges`: their handles' values (Splitter.tsx), the
+ * last wide pass's (panelRanges).
  */
 export interface BenchUi {
 	panel: BenchPanel | null;
@@ -251,11 +254,14 @@ export interface BenchUi {
 	side: "push" | "overlay";
 	panelW: number | null;
 	bottomH: number | null;
+	ranges: PanelRanges;
 	bell: readonly NoticeId[];
 	closed: readonly NoticeId[];
 	palette: "commands" | "keys" | null;
 	power: boolean;
 }
+/** The handles' values before the first wide layout pass: no window yet (the page starts in the phone layout, with no handle). */
+export const RANGES_NONE: PanelRanges = { side: { now: PANEL_W, max: PANEL_W }, bottom: { now: BOTTOM_MIN_H, max: BOTTOM_MIN_H } };
 
 export interface AndroidUi {
 	/** The status lines, a copy of android.ts's state (uiStatus: at most one a frame). */
@@ -470,7 +476,7 @@ export const androidUi = createStore<AndroidUi>({
 	status: {}, toast: null, sheet: null, aboutAt: null, relayBack: null, relayPick: null, news: hasNews(() => localStorage.getItem(NEWS_SEEN_KEY), WHATS_NEW[0]!.date), advanced: false, apkBusy: null, error: null, saved: null, fresh: null,
 	what: "", cpus: null, cpusOffered: [], cpuAsk: null, restartAsk: null, ended: false, theme: "dark", look: "auto",
 	circle: { kind: "checking" }, kept: null, res: "1080", ran: null, has1440: false, phase: "landing", apkPanel: false, confirmDelete: null, noStorage: false, report: null, lastStopped: null, lastStoppedPending: false, phonesWarn: null, humanAsks: false,
-	copyText: null, layout: "stack", full: false, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", panelW: null, bottomH: null, bell: [], closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
+	copyText: null, layout: "stack", full: false, bench: { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", panelW: null, bottomH: null, ranges: RANGES_NONE, bell: [], closed: [], palette: null, power: false }, net: null, lan: null, relay: null, runningSince: null, downloadTotal: null, pieces: null,
 	canSave: false, saving: false, saveProgress: null, savedCard: null, saveRoom: null, copyFile: null, savedPhone: null, unreadableSave: null, deletes: null, downloads: {}, welcome: null, oldSave: null, deleteSaveAsk: null,
 	canLoad: false, loading: false, loadNote: null, loadRelease: null,
 	share: null, receive: null, shareAsk: null, receiveAsk: null, term: TERM_NONE,
@@ -567,6 +573,7 @@ let lastPass: { win: Size; screen: Size; bars: Bars } | null = null;
  * view shows that end and New shell. The phone layout shows one sheet: a wide page's open bottom tab keeps its place
  * there and the side panel closes (a wide page opens Phones by itself, a bottom tab only by a press); the crossing back
  * opens that panel again while the bottom tab's sheet still shows, no panel is open there, and the panel is on.
+ * A wide pass also gives the handles' values (ranges), so a window that moves only the limits still reaches them.
  */
 export function setLayout(win: Size, screen: Size, bars: Bars = {}) {
 	lastPass = { win, screen, bars };
@@ -574,18 +581,24 @@ export function setLayout(win: Size, screen: Size, bars: Bars = {}) {
 	const panelW = sizes.panelW === null ? null : clampPanelW(sizes.panelW, win);
 	const bottomH = sizes.bottomH === null ? null : clampBottomH(sizes.bottomH, win, bars);
 	const { layout, side } = chooseBench(win, screen, { panel: b.panel !== null, bottomOpen: b.bottomOpen, panelW, bottomH, ...bars });
+	const ranges = layout === "wide" ? sameRanges(b.ranges, panelRanges(win, bars, panelW, bottomH)) : b.ranges;
 	const load = !measured;
 	measured = true;
 	const crossed = now.layout !== layout;
-	if (!crossed && b.side === side && b.panelW === panelW && b.bottomH === bottomH && !(load && layout === "wide")) return;
+	if (!crossed && b.side === side && b.panelW === panelW && b.bottomH === bottomH && b.ranges === ranges && !(load && layout === "wide")) return;
 	let panel = crossed && b.panel ? panelFor(b.panel, layout) : b.panel;
 	const back = crossed && layout === "wide" ? dropped : null;
 	if (crossed) dropped = null;
 	if (crossed && layout === "stack" && b.bottomOpen) [dropped, panel] = [b.panel, null];
 	if (back && panel === null && b.bottomOpen && railOn(now, back)) panel = panelFor(back, layout);
 	if (load && layout === "wide") panel ??= "phones";
-	androidUi.set({ layout, bench: { ...b, panel, side, panelW, bottomH }, ...(panel === null && b.panel !== null ? { relayBack: null } : {}) });
+	androidUi.set({ layout, bench: { ...b, panel, side, panelW, bottomH, ranges }, ...(panel === null && b.panel !== null ? { relayBack: null } : {}) });
 	if (crossed) termApi()?.layoutChanged(layout);
+}
+/** `was` while `next` holds the same values (a component reads the record by reference), else `next`. */
+function sameRanges(was: PanelRanges, next: PanelRanges): PanelRanges {
+	const same = (a: PanelRange, b: PanelRange) => a.now === b.now && a.max === b.max;
+	return same(was.side, next.side) && same(was.bottom, next.bottom) ? was : next;
 }
 /** The last layout pass again, with the sizes as now set. */
 function relayout(): void {
@@ -593,17 +606,18 @@ function relayout(): void {
 }
 /**
  * The side panel's width (null: the default): clamped to the window of the last layout pass, kept in localStorage (null
- * forgets it), and the page laid out again. Before the first pass there is no window and no panel to size: nothing.
+ * forgets it), and the page laid out again. Before the first pass there is no window and no panel to size: nothing;
+ * NaN is no size: nothing either.
  */
 export function uiPanelW(w: number | null): void {
-	if (!lastPass) return;
+	if (!lastPass || Number.isNaN(w)) return;
 	sizes.panelW = w === null ? null : clampPanelW(w, lastPass.win);
 	keepSize(PANEL_W_KEY, sizes.panelW);
 	relayout();
 }
 /** The open bottom panel's height, its tab row in it (null: the 2 : 1 split), as uiPanelW. */
 export function uiBottomH(h: number | null): void {
-	if (!lastPass) return;
+	if (!lastPass || Number.isNaN(h)) return;
 	sizes.bottomH = h === null ? null : clampBottomH(h, lastPass.win, lastPass.bars);
 	keepSize(BOTTOM_H_KEY, sizes.bottomH);
 	relayout();

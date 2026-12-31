@@ -72,11 +72,11 @@ const agentShown = (s: AndroidUi) => s.bench.panel === "ai" && !agentOff(s);
 
 import {
 	crashTabShown, filesShown, noticeCause, termShown, uiBottom, uiBottomToggle, uiError, uiFresh, uiLastStopped, uiNoticeClose, uiPalette, uiPanel, uiPanelToggle,
-	type BenchUi, type NoticeId,
+	RANGES_NONE, type BenchUi, type NoticeId,
 } from "../src/android-ui.ts";
 
 /** The workbench as the store makes it: nothing open, the bottom panel closed on Logcat. */
-const BENCH_START: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", panelW: null, bottomH: null, bell: [], closed: [], palette: null, power: false };
+const BENCH_START: BenchUi = { panel: null, bottom: "logcat", bottomOpen: false, side: "overlay", panelW: null, bottomH: null, ranges: RANGES_NONE, bell: [], closed: [], palette: null, power: false };
 const resetBench = () => {
 	setTermApi(null);
 	androidUi.set({ bench: BENCH_START, layout: "stack", runningSince: null, ended: false, term: TERM_NONE, receive: null, phase: "landing", debug: DEBUG_START, agent: AGENT_START });

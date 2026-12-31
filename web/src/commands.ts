@@ -11,7 +11,7 @@
 import { flushSync } from "react-dom";
 import type { ThemePref } from "./android-theme.ts";
 import {
-	agentOff, androidUi, answerSaveName, askRestart, debugOff, filesApi, filesOff, hideTerm, openNews, pageTheme, shareArrives, showTerm, stageContinues,
+	agentOff, androidUi, answerSaveName, askRestart, debugOff, filesApi, filesOff, hideTerm, openNews, pageTheme, resetPanelSizes, shareArrives, showTerm, stageContinues,
 	termApi, termOff, termShapeFor, termShown, termStartNeeded, uiAgentPanel, uiBottom, uiDebugOpen, uiFiles, uiPalette, uiPanel, type AndroidUi,
 	type BenchPanel, type BottomTab,
 } from "./android-ui.ts";
@@ -21,7 +21,7 @@ import { settingsMatch } from "./settings-search.ts";
 import { sharedCircle } from "./shared-circle.ts";
 import {
 	ABOUT_LABEL, ADD_FILES_LABEL, APK_RUNS, BOTTOM_TABS, FULL_SCREEN_LABEL, INSTALL_APK_LABEL, KEYS_LABEL, KEYS_ROWS, NEWS_LABEL, NOT_RUNNING, RAIL_NAMES,
-	RESTART_LABEL, SAVE_PHONE_LABEL, SAVE_RUNNING, SESSION_ENDED, START_WAITS, STILL_STARTING, THEME_CHOICES, circleWords, gettingReady, sharedCircleWords,
+	RESET_SIZES_LABEL, RESTART_LABEL, SAVE_PHONE_LABEL, SAVE_RUNNING, SESSION_ENDED, START_WAITS, STILL_STARTING, THEME_CHOICES, circleWords, gettingReady, sharedCircleWords,
 	startLabel, themeCommand,
 } from "./wasmdroid-text.ts";
 
@@ -159,7 +159,8 @@ export function showTab(t: BottomTab) {
 
 type SidePanel = Exclude<BenchPanel, "more">;
 export type CommandId =
-	| "start" | "save" | "apk" | "files-add" | `panel-${SidePanel}` | `tab-${BottomTab}` | `theme-${ThemePref}` | "full" | "restart" | "keys" | "news" | "about";
+	| "start" | "save" | "apk" | "files-add" | `panel-${SidePanel}` | `tab-${BottomTab}` | `theme-${ThemePref}` | "reset-sizes" | "full" | "restart" | "keys" | "news"
+	| "about";
 /** An action of the command list: its name, its keys, whether it takes a press now, and if not, why. */
 export type Command = { id: CommandId; label: string; keys?: string; enabled: boolean; why?: string };
 
@@ -191,8 +192,9 @@ const TABS: ReadonlyArray<[BottomTab, (s: AndroidUi) => boolean]> = [["logcat", 
 
 /**
  * The page's actions now, in order: Start before Android runs; Save my phone, Install APK and Add files once it runs;
- * each panel, each bottom tab and each Theme; Full screen and Restart Android once it runs; the shortcuts list, What's
- * new and About. An action whose control is on the page but takes no press now is listed with why.
+ * each panel, each bottom tab and each Theme; Reset panel sizes on a wide page (the phone layout has no handles); Full
+ * screen and Restart Android once it runs; the shortcuts list, What's new and About. An action whose control is on the
+ * page but takes no press now is listed with why.
  */
 export function commandsOf(s: AndroidUi, apple = APPLE): readonly Command[] {
 	const phone = s.phase === "phone";
@@ -208,6 +210,7 @@ export function commandsOf(s: AndroidUi, apple = APPLE): readonly Command[] {
 	for (const [p, is] of SIDE) add(`panel-${p}`, RAIL_NAMES[p], off(is(s)));
 	for (const [t, is] of TABS) add(`tab-${t}`, BOTTOM_TABS[t], off(is(s)));
 	for (const [p, name] of Object.entries(THEME_CHOICES) as Array<[ThemePref, string]>) add(`theme-${p}`, themeCommand(name), null);
+	if (s.layout === "wide") add("reset-sizes", RESET_SIZES_LABEL, null);
 	if (phone) {
 		add("full", FULL_SCREEN_LABEL, null);
 		add("restart", RESTART_LABEL, null);
@@ -241,6 +244,7 @@ const RUN: Record<CommandId, () => void> = {
 	"theme-auto": () => pageTheme.set("auto"),
 	"theme-dark": () => pageTheme.set("dark"),
 	"theme-light": () => pageTheme.set("light"),
+	"reset-sizes": resetPanelSizes,
 	full: toggleFullScreen,
 	restart: askRestart,
 	keys: () => uiPalette("keys"),

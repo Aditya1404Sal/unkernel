@@ -2,13 +2,14 @@
 // Copyright (C) 2026 Aditya Salunkhe
 // Unit tests for the side and bottom panels' sizes in the android page's store (src/android-ui.ts): the sizes kept in
 // localStorage, read once at load and clamped to the window at each layout pass (setLayout), set by uiPanelW and
-// uiBottomH, forgotten by resetPanelSizes, and a browser that refuses storage. Each test loads its own store (the
-// module at its own URL), with the storage it stubs in place first.
+// uiBottomH, forgotten by resetPanelSizes, and a browser that refuses storage; the handles' values each layout pass
+// gives (panelRanges, bench.ranges). Each test loads its own store (the module at its own URL), with the storage it
+// stubs in place first.
 //
 //   node --test web/test/panel-size.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BOTTOM_H_KEY, LEGAL_H, NAV_H, PANEL_W_KEY, RAIL_W, STAGE_MIN_W, STAGE_PAD, STATUS_H, TOP_H, chooseBench } from "../src/android-layout.ts";
+import { BOTTOM_H_KEY, LEGAL_H, NAV_H, PANEL_W_KEY, RAIL_W, STAGE_MIN_W, STAGE_PAD, STATUS_H, TOP_H, chooseBench, panelRanges } from "../src/android-layout.ts";
 
 type Ui = typeof import("../src/android-ui.ts");
 const S = { w: 1080, h: 1920 };
@@ -34,6 +35,7 @@ function stubStorage(t: { after(f: () => void): void }, desc: PropertyDescriptor
 /** A store of its own: android-ui.ts loaded again at its own URL, so it reads the stubbed storage at its load. */
 const freshUi = (name: string): Promise<Ui> => import(new URL(`../src/android-ui.ts?${name}`, import.meta.url).href) as Promise<Ui>;
 const sizes = (ui: Ui) => [ui.androidUi.get().bench.panelW, ui.androidUi.get().bench.bottomH];
+const ranges = (ui: Ui) => ui.androidUi.get().bench.ranges;
 const open = (ui: Ui) => ui.androidUi.set((s) => ({ bench: { ...s.bench, panel: "phones", bottomOpen: true } }));
 
 test("clamps a remembered size to a small window", async (t) => {
@@ -160,4 +162,61 @@ test("the keys: Delete everything forgets the sizes with the other choices", asy
 	const { CHOICE_KEYS } = await import("../src/wasmdroid-delete.ts");
 	assert.deepEqual([PANEL_W_KEY, BOTTOM_H_KEY], ["wasmdroid.panel-w", "wasmdroid.bottom-h"]);
 	assert.ok(CHOICE_KEYS.includes(PANEL_W_KEY) && CHOICE_KEYS.includes(BOTTOM_H_KEY));
+});
+
+test("the handles' values: each panel's size as drawn, a default's too, and its largest, from the layout pass", async (t) => {
+	stubStorage(t, { writable: true, value: mapStorage() });
+	const ui = await freshUi("ranges");
+	assert.deepEqual(ranges(ui), ui.RANGES_NONE, "no window before the first layout pass");
+	ui.setLayout({ w: 1440, h: 900 }, S);
+	// The defaults: 280 px, and the 2 : 1 split's bottom row, a third of the 832 px between the bars in whole px.
+	assert.deepEqual(ranges(ui), { side: { now: 280, max: 480 }, bottom: { now: 277, max: 582 } });
+	assert.deepEqual(ranges(ui), panelRanges({ w: 1440, h: 900 }, {}, null, null));
+	ui.uiPanelW(400);
+	ui.uiBottomH(300);
+	assert.deepEqual(ranges(ui), { side: { now: 400, max: 480 }, bottom: { now: 300, max: 582 } });
+	// A window that changes only the limits: the sizes, the side and the layout stay, and the store still follows.
+	const before = ui.androidUi.get().bench;
+	ui.setLayout({ w: 1440, h: 800 }, S);
+	const after = ui.androidUi.get().bench;
+	assert.deepEqual([after.panelW, after.bottomH, after.side, ui.androidUi.get().layout], [before.panelW, before.bottomH, before.side, "wide"]);
+	assert.deepEqual(after.ranges, { side: { now: 400, max: 480 }, bottom: { now: 300, max: Math.floor((800 - 44 - 24) * 0.7) } });
+	ui.setLayout({ w: 900, h: 800 }, S);
+	assert.deepEqual(ranges(ui).side, { now: 400, max: 900 - RAIL_W - STAGE_MIN_W });
+	// The default bottom row follows the window too.
+	ui.uiBottomH(null);
+	assert.deepEqual(ranges(ui).bottom, { now: Math.round((800 - 44 - 24) / 3), max: 512 });
+	// A pass that changes nothing keeps the record (a component reads it by reference); the phone layout, which has no
+	// handle, keeps the wide page's.
+	const kept = ranges(ui);
+	ui.setLayout({ w: 900, h: 800 }, S);
+	assert.equal(ranges(ui), kept);
+	ui.setLayout({ w: 390, h: 844 }, S);
+	assert.deepEqual([ui.androidUi.get().layout, ranges(ui)], ["stack", kept]);
+	// The bars as drawn (a coarse pointer's status bar) count: 816 px between them.
+	ui.setLayout({ w: 1440, h: 900 }, S, { statusH: 40 });
+	assert.deepEqual(ranges(ui).bottom, { now: 272, max: 571 });
+});
+
+test("a size that is not a number changes nothing", async (t) => {
+	const local = mapStorage();
+	stubStorage(t, { writable: true, value: local });
+	const ui = await freshUi("nan");
+	open(ui);
+	ui.setLayout({ w: 1440, h: 900 }, S);
+	ui.uiPanelW(320);
+	ui.uiBottomH(200);
+	local.calls.length = 0;
+	const before = ui.androidUi.get().bench;
+	ui.uiPanelW(NaN);
+	ui.uiBottomH(NaN);
+	assert.equal(ui.androidUi.get().bench, before, "the store as it was, so the CSS variables too");
+	assert.deepEqual(local.calls, [], "nothing kept");
+	assert.deepEqual(Object.fromEntries(local.m), { [PANEL_W_KEY]: "320", [BOTTOM_H_KEY]: "200" });
+	ui.setLayout({ w: 1440, h: 900 }, S);
+	assert.deepEqual(sizes(ui), [320, 200], "the next pass keeps the sizes as set");
+	// The infinities are still the limits (Home and End).
+	ui.uiPanelW(Infinity);
+	ui.uiBottomH(-Infinity);
+	assert.deepEqual(sizes(ui), [480, 120]);
 });

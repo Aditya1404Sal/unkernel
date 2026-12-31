@@ -543,6 +543,28 @@
 /* On the phone layout the wide terminal stays laid out, hidden, in a box of its own: its shell keeps its grid. */
 #android[data-layout="stack"] #term-panel { position: fixed; inset: auto 0 0; height: 40dvh; }
 
+/* The handles (Splitter.tsx), wide only: the side panel's in it, on its right edge, pushing or over the stage; the open
+   bottom panel's in the bottom row (the panel clips its own box), on its top edge. Each is an 8 px zone over the panel's
+   line, drawn in ink on hover, focus and drag. While a drag runs (data-drag) no text is selected and its cursor holds
+   over the whole page, whatever a part's own. */
+#android[data-layout="wide"] .b-side { position: relative; }
+#android .b-split { position: absolute; z-index: 5; touch-action: none; user-select: none; -webkit-user-select: none; }
+#android .b-split::before { content: ""; position: absolute; }
+#android .b-split:is(:hover, :focus-visible, [data-drag])::before { background: var(--ink); }
+#android .b-split[aria-orientation="vertical"] { top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; }
+#android .b-split[aria-orientation="vertical"]::before { top: 0; bottom: 0; left: 50%; width: 1px; }
+#android .b-split[aria-orientation="horizontal"] { grid-area: bottom; top: -4px; left: 0; right: 0; height: 8px; cursor: row-resize; }
+#android .b-split[aria-orientation="horizontal"]::before { left: 0; right: 0; top: calc(100% - 4px); height: 1px; }
+#android[data-drag] { user-select: none; -webkit-user-select: none; }
+#android[data-drag="x"] * { cursor: col-resize !important; }
+#android[data-drag="y"] * { cursor: row-resize !important; }
+/* Touch: the x handle a touch target wide over its line; the y handle as high, reaching up over the stage's foot, so
+   the bottom tabs keep their whole height. */
+@media (pointer: coarse) {
+	#android .b-split[aria-orientation="vertical"] { right: calc(var(--hit) / -2); width: var(--hit); }
+	#android .b-split[aria-orientation="horizontal"] { top: calc(4px - var(--hit)); height: var(--hit); }
+}
+
 /* The status bar, in mono: the phone's box (dark on light, light on dark), the facts, the relay, then saved or not, the
    bell and the command list's key at its right end. Not in the phone layout. */
 #android .b-status {
