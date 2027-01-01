@@ -7,7 +7,8 @@
 # own (tag distros-v<version>). The workflow
 # .github/workflows/release.yml runs each step; so can a developer.
 #
-#   distros/release.sh --build [OUT]      build the images, check them
+#   distros/release.sh --build [OUT]      build the images (erofs only, the
+#                                         released format), check them
 #                                         (tools/distros-check.mjs) and pack
 #                                         them into OUT (default
 #                                         $build/distros-release/out, made anew)
@@ -88,7 +89,7 @@ case "$mode" in
 	fi
 	[ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || echo "distros/release.sh: warning: the tree has uncommitted changes; build.json names $commit" >&2
 	rm -rf "$work/distro"
-	"$distros/build.sh" distro
+	KW_DISTRO_FORMATS=erofs "$distros/build.sh" distro
 	node "$distros/tools/distros-check.mjs" "$work/distro"
 	rm -rf "$out"
 	mkdir -p "$out"
@@ -104,8 +105,8 @@ case "$mode" in
 	jq -r '.distros[] | "  \(.file)\t\(.size)\t\(.sha256)\t\(.image)"' "$out/distros.json"
 	;;
 
-# Only the released format, erofs: the ids and the index do not depend on
-# the ext4 images.
+# As --build, only the released format, erofs: the ids and the index do not
+# depend on the ext4 images.
 --again)
 	rm -rf "$again"
 	KW_DISTRO_OUT="$again" KW_DISTRO_FORMATS=erofs "$distros/build.sh" distro
