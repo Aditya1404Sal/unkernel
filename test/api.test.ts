@@ -1263,6 +1263,28 @@ console.log(r.stdout + r.stderr);
 		}
 	});
 
+	// ext4 can journal the new size of a growing file before its data is written (data-disk.md, Known limits). Here the
+	// fsync of another file commits that journal, with the guest's own writeback slowed down, and stop() is the kill.
+	test("data disk: a file being appended to does not end in zeros after a kill", async (t) => {
+		const dir = mkdtempSync(path.join(tmpdir(), "unkernel-api-"));
+		t.after(() => rmSync(dir, { recursive: true, force: true }));
+		const module = await compileTestKernel();
+		const file = path.join(dir, "data.img");
+		await createImageFromKwsparse(file, bundledBoot(module).datadisk!);
+		const run = async (cmd: string) => {
+			const vm = await boot(t, { kernel: module, vsock: false, disks: [{ kind: "file", path: file }], log: () => {} });
+			const a = screen(vm);
+			await a.waitFor(PROMPT);
+			const out = await shell(vm, a)(cmd);
+			await vm.stop({ reason: "killed" });
+			return out;
+		};
+		await run("echo 360000 > /proc/sys/vm/dirty_expire_centisecs; echo 360000 > /proc/sys/vm/dirty_writeback_centisecs; mount -o remount,commit=600 /data; " +
+			"echo first > /data/log; sync; echo second >> /data/log; echo done | dd of=/data/other conv=fsync 2>/dev/null");
+		// "second" may be lost, as anything not synced.
+		assert.match(await run("cat /data/other; tr '\\000' 0 < /data/log"), /^done\nfirst\n(second\n)?$/);
+	});
+
 	for (const { worker, name } of MODES) test(`data disk from the bundled template: sync() saves what the guest has not written back (${name}${worker ? ", a file disk spec" : ""})`, async (t) => {
 		const dir = mkdtempSync(path.join(tmpdir(), "unkernel-api-"));
 		try {

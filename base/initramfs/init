@@ -152,12 +152,16 @@ bylabel() {
 }
 
 # The data disk: noatime, commit=1, discard if the device has it, 1 s dirty
-# expiry.
+# expiry. buffered_iomap: a file's new size is journaled only once its data is
+# written. Without it a file being appended to can end in zeros after a kill.
 if bylabel kwdata; then
 	d=$found
 	o=noatime,commit=1
 	[ "$(cat /sys/class/block/${d#/dev/}/queue/discard_max_bytes 2>/dev/null)" -gt 0 ] 2>/dev/null && o=$o,discard
-	if mount -t ext4 -o $o "$d" /data; then
+	# A kernel that does not know buffered_iomap refuses the mount: the disk
+	# then mounts without it, so that the user's files stay reachable.
+	if mount -t ext4 -o $o,buffered_iomap "$d" /data 2>/dev/null ||
+		{ say "kw-data: $d does not mount with buffered_iomap, mounting it without"; mount -t ext4 -o $o "$d" /data; }; then
 		data=1
 		[ "$(stat -c %u:%g /data)" = 0:0 ] || chown 0:0 /data
 		# A disk the host made larger (the page's Disk size): the file system fills it.

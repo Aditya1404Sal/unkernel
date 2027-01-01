@@ -18,8 +18,10 @@ template if missing).
 
 - The base's `/init` (`base/initramfs/init`, its header has the
   sequence) mounts the data disk (ext4 labelled `kwdata`, found by its
-  label, never by device name) at `/data` with `noatime,commit=1`,
-  `discard` if the device has it, and 1 s dirty expiry; then the distro
+  label, never by device name) at `/data` with
+  `noatime,commit=1,buffered_iomap`, `discard` if the device has it, and
+  1 s dirty expiry (a mount that fails is tried again without
+  `buffered_iomap`, with a `kw-data:` line on the console); then the distro
   image (label `kwroot`) read-only at `/kw/distro`, named by its
   `/usr/lib/kw-distro`. The root is the overlay
   `lowerdir=/kw/layer:/kw/distro` (the kw layer on top) with the upper
@@ -304,7 +306,12 @@ http); `?datastore=idb|opfs` overrides it for one load (`web/src/config.ts`).
   hides the new image's until the package manager upgrades (above).
 - Set-aside directories (`discarded-*`) are never deleted automatically.
 - There is no e2fsck in the base. After an unclean stop, the journal is
-  replayed on the next mount.
+  replayed on the next mount. Writes of about the last second are lost. A
+  file that was growing keeps a size whose data is on the disk only through
+  `buffered_iomap`: ext4's other write path journals the new size first,
+  and the file then ends in zeros. ext4 uses that other path, without a
+  word, for a disk with inline data, encryption or fs-verity turned on; the
+  template has none of them.
 - An export or import of the data disk is held in memory as a whole.
 - Without a data disk the changes are in RAM (a tmpfs upper), so `apk
   add` must fit in it.
