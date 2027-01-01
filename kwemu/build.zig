@@ -97,6 +97,19 @@ pub fn build(b: *std.Build) void {
     // first seed. Both reach the tests through the environment.
     const x64_jit_fuzz = b.option(u32, "kwemu-x64-jit-fuzz", "kwemu: programs in each run of the x86 JIT-vs-reference fuzz of zig build test-x64-unit and test-x64-jit-fuzz (default: 0 = 400)") orelse 0;
     const x64_jit_fuzz_seed = b.option(u64, "kwemu-x64-jit-fuzz-seed", "kwemu: first seed of the x86 JIT fuzz (default: 1)") orelse 1;
+    // The module formats zig build test-x64-jit (so test-x64-unit and
+    // test-x64) runs the x86 JIT unit tests in: "all", or a comma list of
+    // plain (no chaining), chain, loop, v2 and v2-notail. The hosts the SDK
+    // ships use chain (with Wasm tail calls) and loop (without).
+    const x64_formats = b.option([]const u8, "kwemu-x64-formats", "kwemu: module formats of the x86 JIT unit tests: all (default), or a comma list of plain, chain, loop, v2, v2-notail") orelse "all";
+    {
+        var it = std.mem.tokenizeScalar(u8, x64_formats, ',');
+        while (it.next()) |name| {
+            for ([_][]const u8{ "all", "plain", "chain", "loop", "v2", "v2-notail" }) |known| {
+                if (std.mem.eql(u8, name, known)) break;
+            } else std.debug.panic("-Dkwemu-x64-formats: unknown format \"{s}\"", .{name});
+        }
+    }
     // The x86 front end (kwemu/x64, the kw_x64_* exports): off leaves it out
     // of libkwemu and its objects, for a kernel without CONFIG_WASM_X86.
     // The x86 harnesses need it, so install-x64 and test-x64 then fail.
@@ -349,6 +362,8 @@ pub fn build(b: *std.Build) void {
     const test_x64_step = b.step("test-x64", "Run the x86 unit tests (native, and wasm64 with the JIT) and the x86-64/i386 guests against this x86 machine's CPU");
     const test_x64_units = b.step("test-x64-unit", "Run the native and Wasm x86 unit tests, with and without host SIMD");
     test_x64_step.dependOn(test_x64_units);
+    const test_x64_jit = b.step("test-x64-jit", "Run the Wasm x86 unit tests, with and without host SIMD, in the module formats of -Dkwemu-x64-formats");
+    test_x64_units.dependOn(test_x64_jit);
     {
         const unit_x64 = b.addTest(.{
             .name = "x64-unit",
@@ -385,6 +400,16 @@ pub fn build(b: *std.Build) void {
         fuzz_x64_wasm.rdynamic = true;
         fuzz_x64_wasm.export_table = true;
         const fuzz_x64_step = b.step("test-x64-jit-fuzz", "Run the x86 JIT-vs-reference fuzz in every host variant (-Dkwemu-x64-jit-fuzz=N programs each, -Dkwemu-x64-jit-fuzz-seed=S)");
+        // The runs are independent, so they run side by side: each one's
+        // output is captured (a step that inherits stdio runs alone) and
+        // printed once all of its step passed. A failed run prints its FAIL
+        // lines on stderr (KWEMU_UNIT_CAPTURED), which the build shows.
+        const unit_x64_print = b.addSystemCommand(&.{"cat"});
+        unit_x64_print.has_side_effects = true;
+        const fuzz_x64_print = b.addSystemCommand(&.{"cat"});
+        fuzz_x64_print.has_side_effects = true;
+        fuzz_x64_step.dependOn(&fuzz_x64_print.step);
+        test_x64_jit.dependOn(&unit_x64_print.step);
         for ([_][]const u8{ "", "chain", "loop", "v2", "v2-notail" }) |format| {
             for ([_][]const u8{ "", "nosimd", "nofma" }) |without| {
                 for ([_]bool{ false, true }) |fuzz| {
@@ -402,9 +427,15 @@ pub fn build(b: *std.Build) void {
                     if (nofma) run.setEnvironmentVariable("KWEMU_JIT_FMA", "0");
                     run.setEnvironmentVariable("KWEMU_X64_JIT_FUZZ", b.fmt("{d}", .{x64_jit_fuzz}));
                     run.setEnvironmentVariable("KWEMU_X64_JIT_FUZZ_SEED", b.fmt("{d}", .{x64_jit_fuzz_seed}));
+                    run.setEnvironmentVariable("KWEMU_UNIT_CAPTURED", "1");
                     run.has_side_effects = true;
-                    if (fuzz) fuzz_x64_step.dependOn(&run.step);
-                    if (!fuzz or nofma) test_x64_units.dependOn(&run.step);
+                    run.stdio = .{ .check = .empty };
+                    run.expectExitCode(0);
+                    const out = run.captureStdOut(.{});
+                    if (fuzz) fuzz_x64_print.addFileArg(out);
+                    // The FMA3 fuzz is a second of work: with every choice.
+                    const picked = nofma or x64FormatPicked(x64_formats, if (format.len != 0) format else "plain");
+                    if ((!fuzz or nofma) and picked) unit_x64_print.addFileArg(out);
                 }
             }
         }
@@ -423,6 +454,14 @@ pub fn build(b: *std.Build) void {
         b.step("test-x64-fuzz", "Run the x86 random-instruction fuzz with safety checks (-Dkwemu-x64-fuzz=N, -Dkwemu-x64-fuzz-seed=S)").dependOn(&b.addRunArtifact(fuzz_x64).step);
         test_x64_step.dependOn(&x64_e2e.step);
     }
+}
+
+fn x64FormatPicked(list: []const u8, format: []const u8) bool {
+    var it = std.mem.tokenizeScalar(u8, list, ',');
+    while (it.next()) |name| {
+        if (std.mem.eql(u8, name, "all") or std.mem.eql(u8, name, format)) return true;
+    }
+    return false;
 }
 
 fn kwOptions(b: *std.Build, stats: bool, jit: bool, jit_threshold: u32, jit_grow: u32, jit_chain_grow_shift: u32, cache_grow_after: u32, a64_ref: bool, a64_fuzz: u32, a64_fuzz_seed: u64, x64_fuzz: u32, x64_fuzz_seed: u64, x86: bool) *std.Build.Module {

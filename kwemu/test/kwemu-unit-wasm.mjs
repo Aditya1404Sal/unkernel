@@ -11,10 +11,19 @@
 //   --name: the label in the output (default a64)
 // KWEMU_X64_JIT_FUZZ=N, KWEMU_X64_JIT_FUZZ_SEED=S: programs of the x86 JIT
 //   fuzz (kwemu/x64/jit/fuzz.zig) and the first one's seed (default 1)
+// KWEMU_UNIT_CAPTURED=1: stdout is captured (zig build test-x64-jit runs
+//   these side by side and prints them once all passed), so a failure's
+//   lines go to stderr too, which the build shows for a failed run
 import { readFile } from "node:fs/promises";
 import { createJitHost } from "./kwemu-jit-host.mjs";
 
 const dec = new TextDecoder();
+const captured = process.env.KWEMU_UNIT_CAPTURED === "1";
+/** Print a line; one of a failure also where a captured run shows it. */
+const say = (line, failure = line.startsWith("FAIL")) => {
+  console.log(line);
+  if (captured && failure) console.error(line);
+};
 const name = process.argv.includes("--name") ? process.argv[process.argv.indexOf("--name") + 1] : "a64";
 const programs = Number(process.env.KWEMU_X64_JIT_FUZZ || 0);
 const wasm = await WebAssembly.compile(await readFile(process.argv[2]));
@@ -71,24 +80,27 @@ try {
 } catch (e) {
   const last = host.out.split("\n").pop().split("\t")[0];
   const seed = last.includes("jit fuzz") ? host.exports.kwemu_test_fuzz_seed() : undefined;
-  console.log(`FAIL ${name} unit (wasm64+jit): trapped in "${last}"${seed === undefined ? "" : ` (seed ${seed})`}: ${e.message}`);
+  say(`FAIL ${name} unit (wasm64+jit): trapped in "${last}"${seed === undefined ? "" : ` (seed ${seed})`}: ${e.message}`);
   if (seed !== undefined) {
-    console.log(e.stack);
+    say(e.stack, true);
     await reduceTrap(seed, host.exports.kwemu_test_fuzz_insns());
   }
   process.exit(1);
 }
 const { out } = host;
 const lines = out.trim().split("\n").map((l) => l.split("\t"));
-for (const [test, st] of lines) console.log(`${(st.startsWith("FAIL") ? st : st.padEnd(4))} wasm64+jit ${test}`);
+for (const [test, st] of lines) say(`${(st.startsWith("FAIL") ? st : st.padEnd(4))} wasm64+jit ${test}`);
 const n = (p) => lines.filter(([, st]) => st?.startsWith(p)).length;
 const s = jit.stats;
-console.log(`${name} unit (wasm64+jit): ${n("ok")} passed, ${n("skip")} skipped, ${failed} failed; ` +
+say(`${name} unit (wasm64+jit): ${n("ok")} passed, ${n("skip")} skipped, ${failed} failed; ` +
   `host: ${s.compiles} compiles, ${s.frees} frees, ${s.failures} compile failures, ${jit.installed()} left installed, ` +
   `${(Number(s.compileNs) / 1e6).toFixed(0)} ms compiling ${(s.bytes / 1024).toFixed(0)} KiB with ${s.hints} branch hints`);
-for (const e of s.errors) console.log(`FAIL jit host: ${e}`);
-if (jit.installed()) console.log("FAIL jit host: slots left installed");
+for (const e of s.errors) say(`FAIL jit host: ${e}`);
+if (jit.installed()) say("FAIL jit host: slots left installed");
 // (A few programs of the fuzz alone may have none.)
 const idle = !programs && (s.compiles === 0 || s.hints === 0);
-if (idle) console.log("FAIL jit host: no module has branch hints");
-if (failed || s.errors.length || jit.installed() || idle) process.exit(1);
+if (idle) say("FAIL jit host: no module has branch hints");
+if (failed || s.errors.length || jit.installed() || idle) {
+  if (captured) console.error(`${name} unit (wasm64+jit): ${n("ok")} passed, ${n("skip")} skipped, ${failed} failed`);
+  process.exit(1);
+}

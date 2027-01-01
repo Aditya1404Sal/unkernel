@@ -34,9 +34,14 @@ zig build test-x64    # x86 unit tests and guests against this x86 machine's CPU
 
 `../kernel/build.sh kernel` builds kwemu itself and links it into the
 kernel. ../.agents/testing.md has the checks per area.
+`zig build test-x64-jit` runs the Wasm x86 unit tests alone, side by side,
+in the module formats of `-Dkwemu-x64-formats` (`all`, or a comma list of
+`plain`, `chain`, `loop`, `v2`, `v2-notail`).
 `../.github/workflows/kwemu.yml` runs `zig build test`, also with
 `-Dkwemu-atomics=true` and with `-Dkwemu-x86=false`, and `zig build
-test-x64` for a kwemu release and by hand, not on pushes or pull requests.
+test-x64` with one job per format, for a kwemu release (the formats the
+SDK's hosts use, chain and loop) and by hand (all of them), not on pushes
+or pull requests.
 
 `release.sh` builds the libraries a kernel links, compares a second build,
 and publishes them as the GitHub release `kwemu-v<version>` (a

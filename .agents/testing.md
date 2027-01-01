@@ -227,8 +227,12 @@ the JIT on 2 CPUs, the api tests with `UNKERNEL_TEST_CPUS=2`, the block and net 
 
 `.github/workflows/kwemu.yml` tests kwemu: `zig build test`, also with
 `-Dkwemu-atomics=true` and with `-Dkwemu-x86=false`, and `zig build
-test-x64`. No push or pull request starts it: the kwemu release calls it,
-and it runs by hand on any ref.
+test-x64` split by the JIT's module format (`-Dkwemu-x64-formats`): a job
+with the native unit tests, the guests and the format chain, and one job of
+`zig build test-x64-jit` per other format. No push or pull request starts
+it: the kwemu release calls it, with the formats the SDK's hosts use (chain
+and loop), and it runs by hand on any ref, with all five unless `full` is
+unchecked.
 
 `kwemu-release.yml` runs kwemu.yml's tests, which must pass
 before it publishes, and `kwemu/release.sh --build`, which builds
