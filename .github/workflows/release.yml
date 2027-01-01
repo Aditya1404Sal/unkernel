@@ -4,17 +4,19 @@
 # Release: the one hand-run release workflow (Actions > Release > Run workflow,
 # from main). It builds, tests and, with "release" checked, publishes
 #   - the components, parts of unkernel with GitHub releases of their own:
-#     kwemu-v*, kernel-v*, graphics-v* and distros-v*. Nothing but these
-#     workflows and the pins downloads them yet;
+#     kwemu-v*, kernel-v*, base-v*, graphics-v* and distros-v*. Nothing
+#     but these workflows and the pins downloads them yet;
 #   - with "sdk" checked, the product: the npm package and the GitHub release
 #     v* marked latest, which the SDK and the page download from. It is built
 #     from source, not from the components' releases.
 # Without "release" it is a dry run: nothing is tagged or published.
 #
-#   plan --+--> kwemu ------+--> kernel --+    kwemu-release.yml, kernel-release.yml
-#          +--> toolchain --+             +--> sdk    sdk-release.yml
-#          +--> graphics -----> distros --+    graphics-release.yml, distros-release.yml
+#   plan --+--> kwemu ------+--> kernel --> base --+
+#          +--> toolchain --+                      +--> sdk
+#          +--> graphics -----> distros -----------+
 #   summary, after all of them
+#
+# Each but plan, toolchain and summary is a workflow of its own, <name>-release.yml.
 #
 # - plan (tools/release-plan.sh) refuses any ref but main (or a v* tag on it,
 #   below), makes the one version <package.json version>-<YYMMDD>-<commit>,
@@ -24,11 +26,12 @@
 #   input picks the SDK.
 # - toolchain makes sure the patched wasm-ld is in the cache. The kernel and
 #   the SDK's build link with it.
-# - kernel links the kwemu libraries released from this commit, and distros
-#   takes the guest files of the graphics release of this commit, when there
-#   is one: the one this run published, or an earlier run's. Each writes it
-#   into the pin file of its own checkout (kernel/kwemu.pin,
-#   distros/graphics.pin); nothing is committed. Without one (always so for
+# - kernel links the kwemu libraries released from this commit, base bundles
+#   the kernels of the kernel release of this commit, and distros takes the
+#   guest files of its graphics release, when there is one: the one this run
+#   published, or an earlier run's. Each writes it into the pin file of its
+#   own checkout (kernel/kwemu.pin, base/kernel.pin, distros/graphics.pin);
+#   nothing is committed. Without one (always so for
 #   a component this run only builds: a dry run) they use the committed pins.
 # - sdk is last, so v<version> is a run's last tag. A failed component stops it.
 # - summary says what was released, and prints the pins to commit.
@@ -51,7 +54,7 @@ on:
   workflow_dispatch:
     inputs:
       components:
-        description: auto (what changed since its last release), all, none, or a list of kwemu, kernel, graphics, distros; what consumes a listed one comes too
+        description: auto (what changed since its last release), all, none, or a list of kwemu, kernel, base, graphics, distros; what consumes a listed one comes too
         type: string
         default: auto
       sdk:
@@ -83,10 +86,12 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       kwemu: ${{ steps.plan.outputs.kwemu }}
       kernel: ${{ steps.plan.outputs.kernel }}
+      base: ${{ steps.plan.outputs.base }}
       graphics: ${{ steps.plan.outputs.graphics }}
       distros: ${{ steps.plan.outputs.distros }}
       reasons: ${{ steps.plan.outputs.reasons }}
       kwemu-tag: ${{ steps.plan.outputs.kwemu-tag }}
+      kernel-tag: ${{ steps.plan.outputs.kernel-tag }}
       graphics-tag: ${{ steps.plan.outputs.graphics-tag }}
       sdk: ${{ steps.plan.outputs.sdk }}
       release: ${{ steps.plan.outputs.release }}
@@ -180,6 +185,18 @@ jobs:
       release: ${{ needs.plan.outputs.release == 'true' }}
       kwemu-tag: ${{ needs.plan.outputs.kwemu-tag }}
 
+  base:
+    name: base
+    needs: [plan, kernel]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.base == 'true' }}
+    permissions:
+      contents: write # publish
+    uses: ./.github/workflows/base-release.yml
+    with:
+      version: ${{ needs.plan.outputs.version }}
+      release: ${{ needs.plan.outputs.release == 'true' }}
+      kernel-tag: ${{ needs.plan.outputs.kernel-tag }}
+
   distros:
     name: distros
     needs: [plan, graphics]
@@ -194,7 +211,7 @@ jobs:
 
   sdk:
     name: sdk
-    needs: [plan, toolchain, kwemu, graphics, kernel, distros]
+    needs: [plan, toolchain, kwemu, graphics, kernel, base, distros]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.sdk == 'true' }}
     permissions:
       contents: write # the tag and the GitHub release
@@ -208,7 +225,7 @@ jobs:
   # still wants its pin.
   summary:
     name: Summary
-    needs: [plan, toolchain, kwemu, graphics, kernel, distros, sdk]
+    needs: [plan, toolchain, kwemu, graphics, kernel, base, distros, sdk]
     if: ${{ always() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

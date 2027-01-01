@@ -167,7 +167,7 @@ URL options (`?auto=`, `?configs=`, `?probes=`, `?scale=`). With the fix
 `.github/workflows/release.yml` is the one release workflow; the maintainer
 runs it by hand from main. Its `release` input (off by default) publishes what
 it builds, else it builds and tests only. It releases the parts that have
-GitHub releases of their own, kwemu, the kernels, the graphics layer's
+GitHub releases of their own, kwemu, the kernels, the base bundle, the graphics layer's
 artifacts and the distro images, and, only with its `sdk` input checked, the
 SDK: npm and the release `v<version>`, the last tag of a run. A pushed tag
 `v*` on main releases the SDK alone.
@@ -178,9 +178,9 @@ locally. Each part is a workflow of its own that only this one calls. A
 component's runs its `release.sh` and then `publish-component.yml`: a GitHub
 release tagged `<component>-v<version>`, not marked latest. kwemu, graphics
 and the patched wasm-ld (when the kernel or the SDK is picked) run in
-parallel, kernel after kwemu and the linker, distros after graphics, the SDK
-after all. kernel and distros are built with the
-kwemu and graphics releases of the same commit when there are any (this run's,
+parallel, kernel after kwemu and the linker, base after kernel, distros after
+graphics, the SDK after all. kernel, base and distros are built with the
+kwemu, kernel and graphics releases of the same commit when there are any (this run's,
 or an earlier one's), written into the checkout's pin file (`--pin`), else
 with the pinned ones; the run's summary prints the pins to commit. The steps
 the parts share (clang, Zig and Node, the wasm-ld, kernel tree and
@@ -251,8 +251,18 @@ release, refusing a kernel tree that is not what
 (version, commit, ABI, Linux release, banner, tool versions, kwemu release, each file's size
 and sha256), and `--test` runs sdk-release.yml's kwtest and abitest steps on them.
 It warns when the pin is not the newest kwemu release (`--check`).
-Nothing downloads it yet: sdk-release.yml
+`base/release.sh` bundles the one pinned in `base/kernel.pin`; sdk-release.yml
 builds the bundle's kernels, and their kwemu, from source.
+
+`base-release.yml` runs `base/release.sh`: `--build` (the base bundle with the
+kernels of the pinned kernel release, no kernel build; it must have the data
+disk template, the SMP patch and this checkout's ABI) packs `unkernel.wasm`,
+the page's `unkernel-up.wasm` and `unkernel-smp.wasm`, each also gzipped
+(`web/scripts/page-assets.ts --base`), and the index `base.json` (`page.json`'s
+entries of the kernel, version, commit, kernel release, each file's size and
+sha256), and `--test` boots them to the base shell, on 1 and 2 CPUs, with a
+data disk. It warns when the pin is not the newest kernel release
+(`--check`). Nothing downloads it yet.
 
 `graphics-release.yml` runs `graphics/release.sh --build`,
 which builds every artifact of `graphics/artifacts.ts` and the guest side

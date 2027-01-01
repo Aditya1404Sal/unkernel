@@ -3,7 +3,7 @@
 // The page's files of a release, for a page that loads them from a mirror of
 // the release's assets (CORS) instead of copying them into its own output.
 //
-//   node web/scripts/page-assets.ts <dir> [--tag <tag>]
+//   node web/scripts/page-assets.ts <dir> [--tag <tag> | --base]
 //
 // <dir> holds the release's assets (the release workflow's out/):
 // unkernel.wasm and distros.json, optionally the graphics layer's artifacts
@@ -26,6 +26,9 @@
 //                      kernelSmp, gl, vk; null where there is none), each
 //                      with its name, size and sha256 and those of its .gz
 //                      (`gz`, where there is one), and distros.json's entries
+// With --base <dir> needs unkernel.wasm only, and instead of page.json gets
+// base.json, the base bundle's part of it (abi, base, linux, kernel,
+// kernelSmp), which base/release.sh adds to.
 // The images stay as they are: the page reads them with Range requests, and
 // erofs compresses inside. virgl.mjs too: the page imports it as a module,
 // which finds virgl.wasm next to itself.
@@ -44,9 +47,11 @@ const exists = async (f: string) => { try { return (await stat(f)).isFile(); } c
 const die = (msg: string): never => { console.error(`page-assets: ${msg}`); process.exit(1); };
 
 const args = process.argv.slice(2);
+const baseOnly = args.includes("--base");
+if (baseOnly) args.splice(args.indexOf("--base"), 1);
 const t = args.indexOf("--tag");
 const tag = t >= 0 ? args.splice(t, 2)[1] : undefined;
-if (args.length !== 1 || (t >= 0 && !tag)) die("usage: page-assets.ts <dir> [--tag <tag>]");
+if (args.length !== 1 || (t >= 0 && (!tag || baseOnly))) die("usage: page-assets.ts <dir> [--tag <tag> | --base]");
 const dir = path.resolve(args[0]!);
 
 /** The .gz of each .wasm (gzipAll()), by the .wasm's name. */
@@ -71,7 +76,7 @@ async function gzipAll(): Promise<void> {
 
 const bundlePath = path.join(dir, "unkernel.wasm");
 const bundle = new Uint8Array(await readFile(bundlePath));
-const index = JSON.parse(await readFile(path.join(dir, "distros.json"), "utf8")) as { distros: unknown[] };
+const index = baseOnly ? null : JSON.parse(await readFile(path.join(dir, "distros.json"), "utf8")) as { distros: unknown[] };
 const info = await bundleInfo(bundle);
 if (info.abi === null || !info.base) die(`unkernel.wasm is no base bundle: kwemu ABI ${info.abi ?? "unknown"}, base ${info.base ?? "unknown"}`);
 const linux = banner(bundle);
@@ -83,6 +88,16 @@ if (smp) await writeFile(path.join(dir, "unkernel-smp.wasm"), smp);
 await gzipAll();
 const kernel = await entry("unkernel-up.wasm", up);
 const kernelSmp = smp ? await entry("unkernel-smp.wasm", smp) : null;
+const parts = { abi: info.abi, base: info.base, linux, kernel, kernelSmp };
+const done = `Linux ${linux}, ABI ${info.abi}, base ${info.base}: ` +
+	`${kernel.file} ${kernel.size} bytes, ${kernelSmp ? `${kernelSmp.file} ${kernelSmp.size} bytes` : "no SMP kernel"}`;
+const gzips = `gzipped: ${[...gzipped].map(([f, g]) => `${f} ${g.size} bytes`).join(", ")}`;
+
+if (!index) {
+	await writeFile(path.join(dir, "base.json"), `${JSON.stringify(parts, null, "\t")}\n`);
+	console.log(`page-assets: ${done}; ${gzips}`);
+	process.exit(0);
+}
 
 // The graphics layer's artifacts, by their keys: a list of files, or the one file.
 const gx: Record<string, FileEntry | FileEntry[] | null> = {};
@@ -93,9 +108,6 @@ for (const a of GX_ARTIFACTS) {
 	gx[a.key] = files && files.length === 1 ? files[0]! : files;
 }
 
-const page = { tag: tag ?? null, abi: info.abi, base: info.base, linux, kernel, kernelSmp, ...gx, distros: index.distros };
+const page = { tag: tag ?? null, ...parts, ...gx, distros: index.distros };
 await writeFile(path.join(dir, "page.json"), `${JSON.stringify(page, null, "\t")}\n`);
-console.log(`page-assets: ${tag ?? "(no tag)"}, Linux ${linux}, ABI ${info.abi}, base ${info.base}: ` +
-	`${kernel.file} ${kernel.size} bytes, ${kernelSmp ? `${kernelSmp.file} ${kernelSmp.size} bytes` : "no SMP kernel"}, ` +
-	`${GX_ARTIFACTS.map((a) => `${a.what}: ${gx[a.key] ? "yes" : "none"}`).join(", ")}; ` +
-	`gzipped: ${[...gzipped].map(([f, g]) => `${f} ${g.size} bytes`).join(", ")}`);
+console.log(`page-assets: ${tag ?? "(no tag)"}, ${done}, ${GX_ARTIFACTS.map((a) => `${a.what}: ${gx[a.key] ? "yes" : "none"}`).join(", ")}; ${gzips}`);
