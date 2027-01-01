@@ -22,6 +22,11 @@
 # page takes the GL renderer for its GL option and the translator for its
 # Vulkan option).
 #
+# The distro images users get are built here, on this run's bundle and with
+# its graphics files.
+# distros.yml builds them without a kernel build, on a pinned release, for
+# pull requests and for releases of their own, which nothing downloads yet.
+#
 # Runs:
 #   - by hand from main (Actions > Release > Run workflow): a release with
 #     a generated version <package.json version>-<YYMMDD>-<commit>, e.g.
@@ -46,7 +51,7 @@
 #   downloads   Binaryen, the base's busybox, the Alpine and Debian root file
 #               systems, erofs-utils, lz4 and zstd (checksums are verified
 #               anyway); key: tools/env.sh, kernel/build.sh and the pins
-#               (guest/**/pins.sh, graphics/**/pins.sh)
+#               (base/pins.sh, distros/**/pins.sh, graphics/**/pins.sh)
 #   zig, pnpm   by their setup actions
 name: Release
 
@@ -216,7 +221,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor/downloads
-          key: downloads-${{ hashFiles('tools/env.sh', 'kernel/build.sh', 'guest/**/pins.sh', 'graphics/**/pins.sh') }}
+          key: downloads-${{ hashFiles('tools/env.sh', 'kernel/build.sh', 'base/pins.sh', 'distros/**/pins.sh', 'graphics/**/pins.sh') }}
           restore-keys: downloads-
 
       # Exact key only: build.sh never re-applies the series on an existing
@@ -278,8 +283,8 @@ jobs:
             vendor/build/kernel-smp
           key: ${{ steps.kernel-out.outputs.cache-primary-key }}
 
-      # The distro images' build runs the SDK from source (the Debian image
-      # boots on the base bundle at build time: guest/tools/vm-run.ts).
+      # The distro images' build runs the SDK from source (the images boot
+      # on the base bundle at build time: distros/tools/vm-run.ts).
       - name: Install npm dependencies
         run: pnpm install --frozen-lockfile
 
@@ -292,38 +297,31 @@ jobs:
           kernel/build.sh base
           ls -l vendor/build/bundle/unkernel.wasm vendor/build/initramfs/base.cpio vendor/build/initramfs/base-test.cpio
           sha256sum vendor/build/bundle/unkernel.wasm
+          # The bundle is this checkout's: its kwemu ABI and a base id.
+          # shellcheck disable=SC2016 # JavaScript, not shell
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import { bundleInfo } from "./kernel/tools/bundle.mjs";
+            const { abi, base } = bundleInfo(fs.readFileSync("vendor/build/bundle/unkernel.wasm"));
+            const want = Number(/^#define KW_ABI_VERSION (\d+)$/m.exec(fs.readFileSync("include/kw_emu.h", "utf8"))[1]);
+            if (abi !== want || !base) { console.log(`::error::unkernel.wasm: abi ${abi} (include/kw_emu.h has ${want}), base ${base}`); process.exit(1); }
+            console.log(`ok: abi ${abi}, ${base}`);
+          '
 
       # alpine.erofs and debian.erofs (and .ext4, not released), their ids
-      # and distros.json, after the base bundle: the Debian image boots on it
-      # to make apt's source cache, and distros.json takes its ABI and base
-      # id from it. Network only for the pinned downloads.
+      # and distros.json, after the base bundle: the images boot on it to
+      # install packages and make apt's source cache (KW_RELEASE=1: an image
+      # without these is an error). kernel/build.sh distro gives them the
+      # graphics layer's guest files (the Vulkan ICDs) of this checkout, not
+      # of the release distros/graphics.pin names. Network only for the
+      # pinned downloads.
       - name: Build the distro images
+        env:
+          KW_KERNEL: vendor/build/bundle/unkernel.wasm # never the pinned release's (distros/base.pin)
         run: |
-          kernel/build.sh distro 2>&1 | tee distro.log
-          if grep -q "has no apt cache" distro.log; then
-            echo "::error::the Debian image was built without apt's cache"
-            exit 1
-          fi
+          kernel/build.sh distro
           cat vendor/build/distro/distros.json
-          # shellcheck disable=SC2016 # JavaScript, not shell
-          node -e '
-            const fs = require("node:fs"), crypto = require("node:crypto");
-            const j = JSON.parse(fs.readFileSync("vendor/build/distro/distros.json", "utf8"));
-            const want = Number(/^#define KW_ABI_VERSION (\d+)$/m.exec(fs.readFileSync("include/kw_emu.h", "utf8"))[1]);
-            const fail = (m) => { console.log(`::error::distros.json: ${m}`); process.exit(1); };
-            if (j.abi !== want) fail(`abi ${j.abi}, include/kw_emu.h has ${want}`);
-            if (!j.base) fail("no base id");
-            const names = j.distros.map((d) => d.name).sort().join(",");
-            if (names !== "alpine,debian") fail(`distros ${names}, expected alpine,debian`);
-            for (const d of j.distros) {
-              if (!/^[a-z0-9]+\.erofs$/.test(d.file)) fail(`${d.name}: ${d.file} is not an erofs image`);
-              const b = fs.readFileSync(`vendor/build/distro/${d.file}`);
-              const sum = crypto.createHash("sha256").update(b).digest("hex");
-              if (b.length !== d.size || sum !== d.sha256) fail(`${d.file}: ${b.length} bytes, ${sum}`);
-              if (!d.image) fail(`${d.name}: no image id`);
-            }
-            console.log(`ok: abi ${j.abi}, ${j.base}, ${j.distros.map((d) => `${d.file} ${d.image}`).join(", ")}`);
-          '
+          node distros/tools/distros-check.mjs vendor/build/distro
 
       # The guest GL renderer the package carries (dist/virgl.mjs and
       # virgl.wasm): emscripten and virglrenderer, both pinned (graphics/virgl/wasm/pins.sh;
@@ -335,9 +333,10 @@ jobs:
 
       # The guest Vulkan renderer's SPIR-V to WGSL translator the package
       # carries (dist/kwvk-naga.wasm): naga for wasm32, its crates pinned by
-      # graphics/kwvk/naga/Cargo.lock (the runner's rustup). The base above carries the
-      # ICD (graphics/kwvk/icd/build.sh: zig and the Vulkan headers pinned in
-      # graphics/kwvk/pins.sh, which go into the downloads cache).
+      # graphics/kwvk/naga/Cargo.lock (the runner's rustup). The Debian image
+      # above carries the ICD (graphics/kwvk/icd/build.sh: zig and the Vulkan
+      # headers pinned in graphics/kwvk/pins.sh, which go into the downloads
+      # cache).
       - name: Build the Vulkan translator
         run: |
           rustup target add wasm32-unknown-unknown
@@ -370,7 +369,7 @@ jobs:
             --append "console=hvc0 rdinit=/usr/bin/kwtest" </dev/null | tee kwtest.log
           grep -q 'kwtest: 0 failure(s)' kwtest.log
 
-      # The arm64 user ABI without a libc (guest/src/test/abitest.c), on the
+      # The arm64 user ABI without a libc (base/src/test/abitest.c), on the
       # UP kernel and on the SMP kernel with 2 CPUs.
       - name: abitest (UP, SMP)
         run: |

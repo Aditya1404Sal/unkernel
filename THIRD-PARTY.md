@@ -18,7 +18,7 @@ built, is at <https://github.com/pithings/unkernel>.
   whose `arch/wasm` grew from [linux-wasm](https://github.com/joelseverin/linux-wasm)
   by Joel Severin.
 - **BusyBox** 1.37.0, GPL-2.0: Alpine Linux's `busybox-static` package
-  (pinned in [guest/base/pins.sh](guest/base/pins.sh)), in the base
+  (pinned in [base/pins.sh](base/pins.sh)), in the base
   initramfs. Its source is at <https://busybox.net> and in Alpine's
   [aports](https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/busybox).
 
@@ -114,7 +114,7 @@ where a crate offers a choice, it is used under MIT.
   The proc-macro crates (proc-macro2, quote, syn, thiserror-impl,
   zerocopy-derive, unicode-ident) run only at build time.
 
-The guest's Vulkan ICD (`libvulkan_kw.so`, in the kernel bundle's base) is
+The guest's Vulkan ICD (`libvulkan_kw.so`, in the Debian image) is
 unkernel's own ([graphics/kwvk/icd](graphics/kwvk/icd), GPL-2.0-or-later), built against the
 Khronos Vulkan headers (Apache-2.0 OR MIT). It speaks wland's
 `wland_external_buffer_manager_v1` from an interface description written
@@ -140,7 +140,7 @@ source in that repository and its npm package),
 (SIL Open Font License 1.1).
 
 It also has unkernel's Windows test programs (`wine-programs.bin`,
-made by [guest/wine/programs.sh](guest/wine/programs.sh); sources in [test/wine/apps](test/wine/apps)), built with llvm-mingw, whose
+made by [web/wine/programs.sh](web/wine/programs.sh); sources in [test/wine/apps](test/wine/apps)), built with llvm-mingw, whose
 mingw-w64 and LLVM runtimes are linked in, and with them an example of
 [Dear ImGui](https://github.com/ocornut/imgui) 1.93.1 (MIT, Copyright (c)
 2014-2026 Omar Cornut; its license text is in that archive as

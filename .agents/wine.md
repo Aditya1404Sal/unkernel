@@ -21,7 +21,7 @@ with DXVK 1.10.3, 2.7.1 and 3.2.1 (`dxvk-1` to `dxvk-3`) and vkd3d-proton 3.2.
 
 ```sh
 kernel/build.sh kernel && kernel/build.sh base && kernel/build.sh distro debian
-graphics/kwvk/icd/build.sh x86_64 && graphics/kwvk/icd/build.sh i386  # also done by kernel/build.sh base
+graphics/kwvk/icd/build.sh x86_64 && graphics/kwvk/icd/build.sh i386  # also done by kernel/build.sh distro
 graphics/virgl/wasm/build.sh      # needs meson, ninja and python3-pyyaml
 test/wine/pe/build.sh             # the probes, vendor/build/wine/pe/
 test/wine/opt-disk.sh             # wine-opt.ext4, label kwwine: the Wines and DXVKs
@@ -101,7 +101,7 @@ same run: give a plain `d3d11` before the `@` ones, and one layer per run. Logs 
 ## On the page
 
 The launcher's Windows folder (web.md) runs `proton-arm64` in the default
-Debian guest, from a tree that `guest/wine/recipe.sh` defines: GE-Proton11-20
+Debian guest, from a tree that `web/wine/recipe.sh` defines: GE-Proton11-20
 without its x86-64 half (its arm64 DLLs are ARM64X, x86-64 programs load
 them), Gecko, Mono, media and DLLs that nothing kept imports, with DXVK
 1.10.3 and a prefix ready made, against 683 MB for the GE-Proton archive and
@@ -113,7 +113,7 @@ and is copied to `~/.kw-wine/proton-arm64` (6.6 MB, 0.3 s).
   theirs is hosted: by `web/src/apps/wine/recipe.json` the page fetches 196
   byte ranges (133.3 of 691.6 MB) of the archives through the release mirror,
   takes the files out, puts in the FEX fixes of `pins.sh`, and checks every
-  file (`web/src/picked.ts`, web.md). `guest/wine/recipe.sh` makes the recipe
+  file (`web/src/picked.ts`, web.md). `web/wine/recipe.sh` makes the recipe
   and `id.ts`, a lock file for the pins, so both are in git (it needs the 692
   MB of archives): run it after a change to a pin, a fix, `DROP`, `kw-wine`,
   `kw-wine-env` or `kw-dxvk`, or the page keeps the old ones
@@ -121,7 +121,7 @@ and is copied to `~/.kw-wine/proton-arm64` (6.6 MB, 0.3 s).
 - **Our programs** (the sanity programs and cubes for three architectures,
   Dear ImGui's Direct3D 11 example for x86-64) are not in git, a release or
   the recipe: the page's build makes them from source with
-  `guest/wine/programs.sh` (1.4 MB; when, where and what it needs: web.md,
+  `web/wine/programs.sh` (1.4 MB; when, where and what it needs: web.md,
   The page's kernel and distro images) and serves them itself, and the page
   unpacks them into the tree as `/opt/wine/apps`. A page without them has
   Wine and Doom, and the eight other apps are dimmed. The programs come out
@@ -143,7 +143,7 @@ downloads while it unpacks, so on a slower line the download is what counts
 keeps the ranges (128 MiB more of its storage).
 
 ```sh
-graphics/kwvk/build.sh && kernel/build.sh base # the page's Vulkan drivers
+graphics/kwvk/build.sh naga && kernel/build.sh distro debian # the page's translator and Vulkan drivers
 node test/wine/page-check.mjs --gpu --port N --shots DIR   # the real page, every tile
 node test/wine/page-check.mjs --gpu --defaults             # with the CPUs and memory a visitor gets
 node test/wine/page-check.mjs --gpu --defaults --interrupt --again   # and a cancelled install, a second start
@@ -167,9 +167,9 @@ pnpm build:web && node test/wine/page-check.mjs --built --gpu --defaults       #
   then fails on DXVK's dxgi (`D3D12CreateDevice`: 0x80004002).
 - In shells, source `kw-wine-env` from bash: dash gives a sourced file no
   arguments.
-- The page takes its Vulkan driver from the base initramfs, `run-set.mjs` and
+- The page takes its Vulkan driver from the Debian image, `run-set.mjs` and
   `browser-check.mjs` from `vendor/build/vk`: after a change to `graphics/kwvk/icd`
-  rebuild the base, or DXVK on the page has the old one's limits (`Requested
+  rebuild the image, or DXVK on the page has the old one's limits (`Requested
   feature level not supported`, 0x80070057, a black window).
 
 `page-check.mjs` clicks each app of the folder, compares the window's pixels

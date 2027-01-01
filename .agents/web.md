@@ -187,7 +187,7 @@ programs, which it fetches: below).
   size, sha256}` or null; Wine itself is the apps' `tree`, below) are made by
   the page's build and by the dev server when it starts, from source and
   with any kernel, a release's too: no release has them. Both run
-  `guest/wine/programs.sh`, which does nothing when its output is of these
+  `web/wine/programs.sh`, which does nothing when its output is of these
   sources (0.05 s), else takes about 15 s, and the first time downloads 87
   MB (llvm-mingw, Dear ImGui, Vulkan headers, all from github.com) into
   `vendor/`, where the toolchain takes 620 MB. It needs an x86-64 Linux with
@@ -726,7 +726,7 @@ programs, which it fetches: below).
   data]`); worker mode passes the URL. The image is the read-only
   `/dev/wda`, the data disk `/dev/wdb`. The bundle's own command line is
   used unless `?append=` gives one (`?root=` appends `kw.root=`). Once
-  user space runs, boot.ts reads `/run/kw-base` (guest/base/initramfs/init)
+  user space runs, boot.ts reads `/run/kw-base` (base/initramfs/init)
   for the Distro and Root rows, About (the image id) and diagnostics'
   config line (`distro=`, `image=`). Where a feature or text is Alpine's
   (apk, wget), it is gated on `cfg.guest === "alpine"` (Rules,
@@ -1154,7 +1154,7 @@ out, so the guest has the vtest link alone, for comparison.
   option was set, `cfg.glAsked`, information where it is the default,
   as on Alpine).
 - With GL on the page appends `kw.gl=1` to the command line;
-  `/etc/profile.d/kw-gl.sh` (the base's kw layer, kernel/guest.md) then
+  `/etc/profile.d/kw-gl.sh` (in the image, kernel/guest.md) then
   exports `GALLIUM_DRIVER=virpipe LIBGL_ALWAYS_SOFTWARE=1` in every login
   and interactive shell (the console, terminal windows, `bash -l`) where
   there is no DRM render node (`?gpu=0`, or a kernel without kwvirtio), so
@@ -1219,7 +1219,7 @@ out, so the guest has the vtest link alone, for comparison.
   3<>/tmp/h; kmscube <&3`, `glmark2-es2-drm --visual-config
   red=8:green=8:blue=8:alpha=0 <&3`); X with glamor on the device: `sudo
   apt-get install xserver-xorg-core xserver-xorg-input-evdev
-  libgl1-mesa-dri libglx-mesa0`, then the kw layer's
+  libgl1-mesa-dri libglx-mesa0`, then the image's
   `/etc/X11/kw-kms.conf` (kernel/guest.md), `sudo
   Xorg :0 -config kw-kms.conf -nolisten tcp &`, then `DISPLAY=:0
   glxgears`; after the page resized, `xrandr; xrandr --output Virtual-1
@@ -1248,7 +1248,7 @@ out, so the guest has the vtest link alone, for comparison.
 
 The Guest Vulkan option (`?vk=`, the `#opt-vk` box in Settings' Display
 and sound, under Guest GL; on by default, saved only as `vk=0`) boots with
-the SDK's `createKernel({ vk: true })` (graphics/.agents/vk.md): the base's ICD
+the SDK's `createKernel({ vk: true })` (graphics/.agents/vk.md): the image's ICD
 (`/usr/lib/kw/libvulkan_kw.so`) talks over vsock port 1018 to a renderer on
 the page thread's WebGPU, in worker mode too. Nothing of it (the
 renderer's chunks and `kwvk-naga.wasm`) is fetched before the guest's
@@ -1532,7 +1532,7 @@ external buffer), else as wl_shm windows (frames read back).
   says so when the download fails. `ue.sh` runs the game as the user: an
   x86-64 one with amd64 libraries from multiarch, on the kernel's x86 front
   end (x64.md; a box64 entry of
-  binfmt_misc off while it runs, the kw layer's x86-64 ICD
+  binfmt_misc off while it runs, the image's x86-64 ICD
   `/usr/lib/kw/x86_64` named with `VK_DRIVER_FILES`) where both are there,
   else on box64 (`KW_X86=auto|native|box64`); SDL on Wayland, or X through
   `xwl.sh` (`WSI=x11`; Chrono Leap's SDL has no Wayland driver). IslandScene
@@ -1543,9 +1543,8 @@ external buffer), else as wl_shm windows (frames read back).
   the SPIR-V its package lacks, taken from DDNet's x86-64 release (42 MiB,
   the guest's curl) on its first start, on a loopback server as Teeworlds.
   None of the three has been run on the page (2026-12-15).
-- The page needs a base bundle with the ICD (graphics/.agents/vk.md). `graphics/test/kwvk/page-check.mjs`:
-  the dev server on a free port with `KW_KERNEL=$KW_BUILD/vk/base/unkernel.wasm`
-  where it exists (`--kernel FILE`; `--built`: web/.output, whose kernel
+- The page needs a Debian image with the ICD (graphics/.agents/vk.md). `graphics/test/kwvk/page-check.mjs`:
+  the dev server on a free port (`--kernel FILE`: another bundle; `--built`: web/.output, whose kernel
   the build took), the Playwright Chromium with the WebGPU flags (graphics/.agents/vk.md,
   Testing), the prepared disk `$KW_BUILD/vk/debian-vk.img` imported (as the
   `.kwsparse.gz` next to it, made once; `--fresh`: apt instead), the
@@ -1854,7 +1853,7 @@ answered at the kernel's next yield.
   `GSK_RENDERER=vulkan` uses guest Vulkan, graphics/.agents/vk.md), which needed renderer
   patch 14 (graphics/.agents/gl.md, Patches).
 - One wland release on both sides: the npm version in `web/package.json`
-  and the relay's `WLANDR_VERSION` (guest/distro/debian/pins.sh) change
+  and the relay's `WLANDR_VERSION` (distros/debian/pins.sh) change
   together (the link protocol is theirs). The relay comes with the Debian
   image, so it matches the page only where the image is the same
   release's (the page's own images are); nothing checks the link's
@@ -1874,7 +1873,7 @@ answered at the kernel's next yield.
   (and the lockfile), then `kernel/build.sh distro debian`
   without `KW_WLANDR`. To try a local wland build:
   `KW_WLANDR=<wland>/zig-out/release/wlandr-link-linux-arm64 kernel/build.sh
-  distro debian` (guest/distro/debian/build.sh; refused with
+  distro debian` (distros/debian/build.sh; refused with
   `KW_RELEASE=1`), and for the
   page a build against that checkout's package: copy its `package.json`,
   `LICENSE`, `README.md` and `dist/` to a directory of their own, then

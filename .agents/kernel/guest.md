@@ -1,28 +1,29 @@
 # Guest images
 
-What goes into the guest (`guest/`, layout and conventions in
-`guest/README.md`): the bundle `unkernel.wasm` (the kernel and a small base
+What goes into the guest (`base/` and `distros/`, layout and conventions in
+their README.md): the bundle `unkernel.wasm` (the kernel and a small base
 initramfs; the default of the SDK, the CLI and the npm package) boots a
 distro image, a read-only erofs or ext4 file system the host attaches,
 under an overlay root, or the base shell without one. Below: base
 initramfs, kw layer, distro images, guest tools. The data disk and
 overlay root are in data-disk.md.
 
-## Base initramfs (`kernel/build.sh base`, `guest/base/`)
+## Base initramfs (`kernel/build.sh base`, `base/`)
 
-`guest/build.sh base` writes `vendor/build/initramfs/base.cpio` and
+`base/build.sh` writes `vendor/build/initramfs/base.cpio` and
 `base-test.cpio`; `kernel/build.sh base` also bundles it as
 `vendor/build/bundle/unkernel.wasm` (command line `console=hvc0
 rdinit=/init`, the data disk template, the SMP patch) and copies that to
 `web/kernel/`. `KW_BASE_OUT=dir` puts all three in dir and copies nothing.
-1508 KiB (844 KiB gzipped), bundle 11.0 MiB with base.cpio uncompressed (2026-11-22); 1607 KiB (885 KiB gzipped) with guest Vulkan's ICD (2026-11-24).
+base.cpio is 1509 KiB (837 KiB gzipped) without the test programs, the
+bundle with them 15.8 MiB, base.cpio uncompressed (2026-12-31).
 
 - Alpine's static busybox (`busybox-static`, pinned in `base/pins.sh`
   with its own Alpine release), every applet linked in `/bin` (names from
   the binary's applet table), `/init` (`base/initramfs/init`: the boot
   sequence and the state on `/data`, data-disk.md), the base shell
   (`/etc/inittab`, `/kw/lib/sysinit`), and the kw layer at `/kw/layer`.
-- The kernel tests and benchmark (`guest/src/test/`: kwtest, abitest,
+- The kernel tests and benchmark (`base/src/test/`: kwtest, abitest,
   kwbench, and the x86-64 builds kwtest-x86_64 and abitest-x86_64;
   tests.md) are a second cpio archive after the image's, which the
   kernel unpacks after the first: in `base-test.cpio` always, in
@@ -30,7 +31,7 @@ rdinit=/init`, the data disk template, the SMP patch) and copies that to
   bundles, the npm package and the deployed page have none; boot a release
   bundle with `--initrd base-test` (a checkout's
   `vendor/build/initramfs/base-test.cpio`) to run them. The choice is in
-  `guest/base/build.sh`, not `kernel/build.sh`, because `kernel/build.sh`
+  `base/build.sh`, not `kernel/build.sh`, because `kernel/build.sh`
   is part of CI's kernel cache key.
 - `/kw/layer/usr/lib/kw-base` is the base's id (`base-<hash of the
   tree>`).
@@ -79,14 +80,14 @@ rdinit=/init`, the data disk template, the SMP patch) and copies that to
   V8 reservations 0.1-0.24 M per node-work run, against 0.01-0.1 M of
   other pairs at 128 MiB.
 
-## The kw layer (`guest/base/rootfs/`)
+## The kw layer (`base/rootfs/`)
 
 The top lower layer of every distro's root (`/kw/layer` in the base, so
 RAM-resident: keep it small). Everything in it is `kw-*`, `kw_*` or under
 `/usr/lib/kw/`, so it never shadows a distro's file, except the VA driver's
-`virtio_gpu_drv_video.so` link (below). The graphics files (the ICDs, the
-VA driver, `kw-gl.sh`, `kw-kms.conf`, kwbox's forwarder) come from `graphics/guest/build.sh`,
-which `guest/base/build.sh` runs. The layer's scripts run the
+`virtio_gpu_drv_video.so` link (below). Its graphics files (the
+VA driver, kwbox's forwarder) come from `graphics/guest/build.sh --base`,
+which `base/build.sh` runs; the others are in the images (Distro images, below). The layer's scripts run the
 base's busybox (`#!/run/kw-lower/bin/busybox sh`) and only gain features,
 with one floor: an image from before kwbox does not boot on a base with it
 (Guest tools, below).
@@ -96,23 +97,15 @@ with one floor: an image from before kwbox does not boot on a base with it
   below), with `/usr/lib/kw/kwwasi` (binfmt_misc's interpreter, a link to
   it). The image must not carry them:
   kwtty's protocol belongs to the SDK shipped with the kernel. `glimmer` is not in the layer: every distro
-  build compiles it into its image (`install_common`, guest/lib/stage.sh),
+  build compiles it into its image (`install_common`, distros/lib/stage.sh),
   so the base shell has none.
 - `kwbox vtest` (Guest tools, below): the guest GL forwarder, in
   the layer for the same reason (its link protocol belongs to the SDK's
   `gl` option).
-- `/usr/lib/kw/libvulkan_kw.so` and `/usr/share/vulkan/icd.d/kw_icd.json`:
-  guest Vulkan's ICD (`graphics/kwvk/icd/build.sh`, aarch64 glibc; graphics/.agents/vk.md), in the
-  layer for the same reason (its link protocol belongs to the SDK's `vk`
-  option); the manifest is in the loader's default search path, so
-  Debian's `libvulkan1` finds it with no environment variables. Alpine's
-  musl loader cannot load it. The x86-64 and i386 builds are in
-  `/usr/lib/kw/x86_64` and `/usr/lib/kw/i386`, each with its `kw_icd.json`,
-  outside that path (graphics/.agents/vk.md, Parts). `KW_VK=0` builds the base without all three.
 - `/usr/lib/aarch64-linux-gnu/dri/kw_drv_video.so` and the link
   `virtio_gpu_drv_video.so` to it: guest VA-API's libva driver
   (`graphics/kwva/build.sh`; graphics/.agents/va.md), in the layer for the same reason (its link
-  protocol belongs to the SDK's `va` option). libva names a DRM device's
+  protocol belongs to the SDK's `va` option, one version of it). libva names a DRM device's
   driver after its kernel driver, `virtio_gpu`, so Debian's `libva2` loads
   it with no environment variables (`LIBVA_DRIVER_NAME=kw` names it
   directly). The link shadows mesa-va-drivers' file of that name, which the
@@ -124,7 +117,7 @@ with one floor: an image from before kwbox does not boot on a base with it
   Wayland desktop) through wland's relay `/usr/lib/kw/wlandr`
   (https://github.com/pithings/wland, MPL-2.0 and MIT), which only the
   Debian image carries (Distro images, below), not the layer: the static
-  aarch64 release binary pinned in `guest/distro/debian/pins.sh`
+  aarch64 release binary pinned in `distros/debian/pins.sh`
   (`WLANDR_*`; the `--link`-only build, 341 KB; `KW_WLANDR=<file>` builds
   the image with a local one instead, web.md, Wayland desktop). Without it
   (Alpine, the base shell, a Debian image older than the base) `wland
@@ -176,7 +169,7 @@ with one floor: an image from before kwbox does not boot on a base with it
   make them at boot; kwusb's nodes, `/dev/bus/usb/*/*` and
   `/dev/ttyUSB*`, come later, and kwhotplug, which rc starts, gives them
   0666 and `/dev/ttyUSB*` the group dialout: `kwbox hotplug`,
-  `guest/src/kwhotplug.c`, a daemon on the kernel's uevent socket that
+  `base/src/kwhotplug.c`, a daemon on the kernel's uevent socket that
   sets a node's mode on its "add" and scans `/dev` when it starts),
   udev's links `/dev/fd`, `/dev/stdin`, `/dev/stdout` and `/dev/stderr`,
   the camera's udev database entry (`/run/udev/data/c81:0` for kwcam's
@@ -190,7 +183,7 @@ with one floor: an image from before kwbox does not boot on a base with it
   stays absent, 2026-11-29), `drm.vblankoffdelay` 100 ms (kernel/devices.md, kwvirtio), and with
   `kw.wayland=1` wland's relay (`wland --boot`, above).
 - The image's user: every distro image has `user` (uid and gid 1000,
-  `/home/user` mode 700, `install_user` in guest/lib/stage.sh; bash on
+  `/home/user` mode 700, `install_user` in distros/lib/stage.sh; bash on
   Debian, `/bin/sh` on Alpine) in audio, video, input and users, plus sudo
   (Debian) or wheel (Alpine), with sudo without a password and without a
   tty (Debian's sudo, `/etc/sudoers.d/kw-user`; Alpine's doas with
@@ -198,7 +191,7 @@ with one floor: an image from before kwbox does not boot on a base with it
   (`kwtty login`) and sessions run as it (Guest tools, below); the base
   shell, which has no such account, stays root's. `poweroff`, `halt` and
   `reboot` in `/usr/local/sbin` go through `sudo -n` for another user than
-  root. Its home has the README (`guest/common/README`, rendered per distro
+  root. Its home has the README (`distros/common/README`, rendered per distro
   by `install_readme`: `@KEY@` values and `@if DISTRO` blocks; root's
   home and the base shell have none).
 - `/usr/lib/kw/welcome`: `Welcome to PRETTY_NAME on unkernel (aarch64)`,
@@ -226,11 +219,7 @@ with one floor: an image from before kwbox does not boot on a base with it
 - `/usr/sbin/kw-overlay` (data-disk.md), `/etc/profile.d/kw-path.sh`
   (`/run/kw/bin`, then `~/.local/bin` first on PATH, the sbin directories
   where the distro leaves them out for users (Debian), `/usr/lib/kw/bin`
-  last, below), `/etc/profile.d/kw-gl.sh` (with `kw.gl=1` on the command
-  line, which the page's GL option adds, and no DRM render node:
-  `GALLIUM_DRIVER=virpipe LIBGL_ALWAYS_SOFTWARE=1`, so Mesa renders
-  through the host's WebGL2 over vtest; with `/dev/dri` it sets nothing;
-  graphics/.agents/gl.md), `/etc/profile.d/kw-wayland.sh` (a shell gets `XDG_RUNTIME_DIR`
+  last, below), `/etc/profile.d/kw-wayland.sh` (a shell gets `XDG_RUNTIME_DIR`
   and `WAYLAND_DISPLAY=wayland-0` for its user's `/run/user/UID` where the
   relay's socket is there, or, with `kw.wayland=1`, wherever that
   directory exists (made at boot for the image's user); root's shells
@@ -379,16 +368,16 @@ upstream when the mirror fails; elsewhere from the upstreams only.
   tarball in 4 s through the default Wisp server from a server host,
   2026-11-18).
 
-## Distro images (`kernel/build.sh distro`, `guest/distro/`)
+## Distro images (`kernel/build.sh distro`, `distros/`)
 
-`guest/build.sh distro [NAME...]` writes `vendor/build/distro/NAME.erofs`
+`distros/build.sh distro [NAME...]` writes `vendor/build/distro/NAME.erofs`
 and `NAME.ext4` (`KW_DISTRO_OUT` elsewhere, `KW_DISTRO_FORMATS` picks),
-`NAME.id` (the image id) and then the index `distros.json` (guest/README.md),
+`NAME.id` (the image id) and then the index `distros.json` (distros/README.md),
 which a release publishes with the `.erofs` images for `fetchDistro()`
 (js.md).
-Both formats come from one tar stream (`guest/tools/mktree.py`) with the
+Both formats come from one tar stream (`distros/tools/mktree.py`) with the
 upstream tarball's owners, modes and hard links and fixed times, so no
-step needs root and a rebuild is byte-identical. `guest/lib/image.sh` has
+step needs root and a rebuild is byte-identical. `distros/lib/image.sh` has
 the erofs choices (zstd level 15, 128 KiB clusters with fragments; not
 lz4, not ztailpacking with fragments) and the ext4 one (`mke2fs -d`, then
 debugfs from the stream). Each image has label `kwroot`,
@@ -397,7 +386,26 @@ debugfs from the stream). Each image has label `kwroot`,
 layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
 `createKernel()` (Node, 2026-11-19).
 
-- **Alpine** (`distro/alpine/`): the minirootfs as Alpine builds it
+- **The graphics layer's files** (`install_graphics`, distros/lib/stage.sh;
+  the tree they come from: distros/README.md):
+  - both images: `/etc/profile.d/kw-gl.sh` (`LIBGL_KOPPER_DISABLE=1`; with
+    `kw.gl=1` on the command line, which the page's GL option adds, and no
+    DRM render node `GALLIUM_DRIVER=virpipe LIBGL_ALWAYS_SOFTWARE=1`, so
+    Mesa renders through the host's WebGL2 over vtest; graphics/.agents/gl.md)
+    and `/etc/X11/kw-kms.conf` (X.Org on the framebuffer, below);
+  - Debian: guest Vulkan's ICD `/usr/lib/kw/libvulkan_kw.so` with
+    `/usr/share/vulkan/icd.d/kw_icd.json`, in the loader's default search
+    path, so `libvulkan1` finds it with no environment variables, and its
+    x86-64 and i386 builds in `/usr/lib/kw/x86_64` and `/usr/lib/kw/i386`,
+    each with its `kw_icd.json`, outside that path (graphics/.agents/vk.md,
+    Parts). They link glibc, so Alpine has none.
+
+  The host serves an image's older ICD (graphics/kwvk/PROTOCOL.md,
+  "Versions"). The kw layer is above the image, so on a base whose layer
+  has these files too they hide the image's; an image without them on a
+  base without them has no guest Vulkan and does not point Mesa at the
+  vtest link: update the image.
+- **Alpine** (`distros/alpine/`): the minirootfs as Alpine builds it
   (stock busybox, zlib, openssl and apk-tools), busybox init with `etc/inittab` (the layer's rc,
   welcome and net, `/etc/kw-binfmt.sh` for qemu-user (riscv64, arm), `kwtty login` on hvc0,
   `kwtty serve`, the layer's shutdown), and what "In the Alpine image"
@@ -407,11 +415,11 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   doas-sudo-shim (pinned in `pins.sh`, from main: 21 KB to download
   against 0.75 MB for the real sudo, which is in community), installed by
   the image's apk in a boot of the tree on the base bundle
-  (`guest/tools/vm-run.ts`; the changes to the overlay's upper layer are
+  (`distros/tools/vm-run.ts`; the changes to the overlay's upper layer are
   copied back into the tree, and `/etc/apk/world` keeps plain names);
   without the bundle or node the image has no doas and no user. What else
   a program needs comes from apk on first use (the shim's libgcc, above).
-- **Debian** (`distro/debian/`): debian:trixie-slim (pinned in
+- **Debian** (`distros/debian/`): debian:trixie-slim (pinned in
   `pins.sh`), Debian's own builds in full. `/sbin/init` ->
   `/usr/local/sbin/kw-init`, a bash PID 1: the layer's rc, welcome and
   net, the console's login shell on hvc0 (`kwtty login`) and `kwtty
@@ -439,13 +447,13 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   Noninteractive, the package lists of the image's date baked in
   (`DEBIAN_LISTS`, compressed by `tools/apt-lz4` as apt does) and apt's
   source cache made by the image's own apt at build time
-  (`guest/tools/vm-run.ts` on the base bundle), so `apt-get install`
+  (`distros/tools/vm-run.ts` on the base bundle), so `apt-get install`
   works with no `apt-get update` first. The image's `policy-rc.d`
   (docker's `exit 101`) is removed after the build's own install.
   wland's relay `/usr/lib/kw/wlandr` (the kw layer, above) is in this
   image only; the page's boot (`kw.wayland=1`) reads it, and the build's
   traced boots boot as the page does (`KW_TRACE_BOOT` in
-  `guest/lib/image.sh`), so it is in the boot set.
+  `distros/lib/image.sh`), so it is in the boot set.
   `/usr/lib/kw/xwayland-satellite` (pins.sh `XWS_*`: Fedora 43's
   aarch64 build, newest glibc symbol 2.34, taken out of the RPM by
   `tools/rpmfile.py`) is for the relay's X display; Xwayland is not in
@@ -540,7 +548,7 @@ bundle and goes on with a warning without mke2fs.
 
 ## In the Alpine image
 
-The files are in `guest/distro/alpine/rootfs/`.
+The files are in `distros/alpine/rootfs/`.
 
 - **Network setup**: the kw layer's net (above). The guest clock is host
   wall time, so TLS works.
@@ -617,7 +625,7 @@ The files are in `guest/distro/alpine/rootfs/`.
   and `20-kw-input.conf` (the kw layer) name the fbdev
   driver and the evdev keyboard, mouse and tablet; `apk add xorg-server
   xf86-video-fbdev xf86-input-evdev` and `X :0` use them.
-  `/etc/X11/kw-kms.conf`, not read by default, names the modesetting
+  The image's `/etc/X11/kw-kms.conf`, not read by default, names the modesetting
   driver with glamor on `/dev/dri/card0` instead (graphics/.agents/gl.md, The DRM path):
   `Xorg :0 -config kw-kms.conf`.
 - **Data disk**: the base mounts a `kwdata` disk at `/data` and keeps the
@@ -635,11 +643,11 @@ The files are in `guest/distro/alpine/rootfs/`.
   `qemu-aarch64` does not reproduce it, because qemu-user runs vfork as a
   plain fork.
 
-## Guest tools (`guest/src/*.c`)
+## Guest tools (`base/src/*.c`)
 
-Built static by `guest/base/build.sh` with `zig cc -target
+Built static by `base/build.sh` with `zig cc -target
 aarch64-linux-musl -mcpu=generic` (ARMv8.0) into the kw layer; the test
-programs (`guest/src/test/`) into the second archive. New code must stay
+programs (`base/src/test/`) into the second archive. New code must stay
 within what kwemu implements: check it with the coverage classifier
 (a64/isa.md).
 
