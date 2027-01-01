@@ -11,8 +11,14 @@
 #                                         (tools/distros-check.mjs) and pack
 #                                         them into OUT (default
 #                                         $build/distros-release/out, made anew)
-#   distros/release.sh --reproduce [OUT]  build them a second time and fail if
-#                                         an image or its id is not OUT's
+#   distros/release.sh --reproduce [OUT [AGAIN]]
+#                                         build them a second time and fail if
+#                                         an image or its id is not OUT's;
+#                                         with AGAIN, compare with that second
+#                                         build instead of making one
+#   distros/release.sh --again [AGAIN]    the second build alone, into AGAIN
+#                                         (default $build/distros-release/again,
+#                                         made anew), for a --reproduce elsewhere
 #   distros/release.sh --test [OUT]       boot each image of OUT on the pinned
 #                                         release's bundle and SDK
 #   distros/release.sh --publish [OUT]    publish a packed OUT with gh
@@ -44,13 +50,18 @@ umask 022
 
 die() { echo "distros/release.sh: $*" >&2; exit 1; }
 need() { local t; for t; do command -v "$t" >/dev/null || die "$t not found"; done; }
-usage() { echo "usage: distros/release.sh --build | --reproduce | --test | --publish [OUT]" >&2; exit 2; }
+usage() { echo "usage: distros/release.sh --build | --test | --publish [OUT] | --reproduce [OUT [AGAIN]] | --again [AGAIN]" >&2; exit 2; }
 
 mode="${1:-}"
-case "$mode" in --build | --reproduce | --test | --publish) ;; *) usage ;; esac
-[ $# -le 2 ] || usage
+case "$mode" in --build | --reproduce | --again | --test | --publish) ;; *) usage ;; esac
+[ $# -le 2 ] || { [ "$mode" = --reproduce ] && [ $# = 3 ]; } || usage
 work="$build/distros-release"
 out="$(realpath -m "${2:-$work/out}")"
+# The second build: --again's argument, --reproduce's third.
+case "$mode" in
+--again) again="$(realpath -m "${2:-$work/again}")" ;;
+*) again="${3:+$(realpath -m "$3")}" ;;
+esac
 
 # The pinned release and nothing of the caller's (see the top).
 unset "${!KW_@}"
@@ -95,14 +106,25 @@ case "$mode" in
 
 # Only the released format, erofs: the ids and the index do not depend on
 # the ext4 images.
+--again)
+	rm -rf "$again"
+	KW_DISTRO_OUT="$again" KW_DISTRO_FORMATS=erofs "$distros/build.sh" distro
+	;;
+
 --reproduce)
 	packed
-	rm -rf "$work/again"
-	KW_DISTRO_OUT="$work/again" KW_DISTRO_FORMATS=erofs "$distros/build.sh" distro
-	diff -u "$out/distros.json" "$work/again/distros.json" ||
-		die "the second build ($work/again) differs from $out: the images are not reproducible"
+	if [ -z "$again" ]; then
+		rm -rf "$work/again"
+		KW_DISTRO_OUT="$work/again" KW_DISTRO_FORMATS=erofs "$distros/build.sh" distro
+		diff -u "$out/distros.json" "$work/again/distros.json" ||
+			die "the second build ($work/again) differs from $out: the images are not reproducible"
+		rm -rf "$work/again"
+	else
+		[ -f "$again/distros.json" ] || die "$again/distros.json is missing: build first (distros/release.sh --again $again)"
+		diff -u "$out/distros.json" "$again/distros.json" ||
+			die "the second build ($again) differs from $out: the images are not reproducible"
+	fi
 	echo "ok: a second build made the same images"
-	rm -rf "$work/again"
 	;;
 
 # On the bundle and with the SDK the images were built on. Not `pnpm

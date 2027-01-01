@@ -265,7 +265,9 @@ build, on the release pinned in `distros/base.pin` and with the files of the
 pinned graphics release (`distros/graphics.pin`); nothing
 downloads them yet. It runs `distros/release.sh`: `--build` (with the check of
 `distros.json`), `--test` (boots each image on the pinned release: its id,
-the user, sudo) and `--reproduce` (a second build must give the same images).
+the user, sudo) and `--reproduce` (a second build must give the same images;
+that build, `--again`, is a job of its own beside the first, on another
+runner, and a third job compares the two).
 Before the build it lists the pinned graphics guest tree
 (`distros/build.sh graphics`) and warns when that is not the newest graphics
 release (`graphics --check`). It does not run `pnpm test:distro`, which needs a bundle of
