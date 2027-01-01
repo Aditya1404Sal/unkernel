@@ -33,6 +33,8 @@
 #   graphics_latest
 #               sets latest_tag, latest_size and latest_sha256: the newest
 #               graphics-v* release and its graphics-guest.tar.gz
+#   graphics_index TAG
+#               sets latest_size and latest_sha256 for the release TAG
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tools/env.sh"
 distros="$root/distros"
 dl="$vendor/downloads"
@@ -140,7 +142,7 @@ need_graphics() {
 # These releases are not marked latest (that is the kernel's), so GitHub's
 # "latest release" is never one: go through the list.
 graphics_latest() {
-	local releases="${GRAPHICS_URL%/*}" repo list='' page n index
+	local releases="${GRAPHICS_URL%/*}" repo list='' page n
 	repo="${releases#https://github.com/}" repo="${repo%/releases/download}"
 	for ((n = 1; ; n++)); do
 		page="$(github_api "repos/$repo/releases?per_page=100&page=$n")" ||
@@ -150,9 +152,15 @@ graphics_latest() {
 		list+="$page"$'\n'
 	done
 	latest_tag="$(python3 -I "$distros/tools/graphics-release.py" latest <<< "$list")" || return 1
-	index="$(curl -fsSL --retry 3 "$releases/$latest_tag/graphics.json")" ||
-		{ echo "distros: no graphics.json in $latest_tag" >&2; return 1; }
-	index="$(python3 -I "$distros/tools/graphics-release.py" guest "$latest_tag" <<< "$index")" || return 1
+	graphics_index "$latest_tag"
+}
+
+# Retried: a release just published may not be served yet.
+graphics_index() {
+	local index
+	index="$(curl -fsSL --retry 5 --retry-all-errors "${GRAPHICS_URL%/*}/$1/graphics.json")" ||
+		{ echo "distros: no graphics.json in $1" >&2; return 1; }
+	index="$(python3 -I "$distros/tools/graphics-release.py" guest "$1" <<< "$index")" || return 1
 	read -r latest_size latest_sha256 <<< "$index"
 }
 

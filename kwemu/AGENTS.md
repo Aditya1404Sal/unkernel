@@ -40,4 +40,4 @@ test-x64` for a kwemu release and by hand, not on pushes or pull requests.
 
 `release.sh` builds the libraries a kernel links, compares a second build,
 and publishes them as the GitHub release `kwemu-v<version>` (a
-kernel release links the one in `../kernel/kwemu.pin`); `../.github/workflows/kwemu-release.yml` runs it by hand.
+kernel release links the one in `../kernel/kwemu.pin`); `../.github/workflows/release.yml` runs it, by hand from main.

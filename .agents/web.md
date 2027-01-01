@@ -151,7 +151,7 @@ programs, which it fetches: below).
      base`) and at least one image in `vendor/build/distro/`
      (`kernel/build.sh distro`; both from `kernel/build.sh all`).
   3. Else the newest non-draft release of `pithings/unkernel`
-     (`.github/workflows/release.yml`; `KW_KERNEL_RELEASE=<tag>` picks
+     marked latest (`.github/workflows/sdk-release.yml`; `KW_KERNEL_RELEASE=<tag>` picks
      one), which must carry `page.json` (`web/scripts/page-assets.ts`, which
      the workflow runs). A release without it (every one before
      v0.2.0-261127-3b71fa5) fails the build with what to do: build locally
@@ -178,7 +178,8 @@ programs, which it fetches: below).
   not `KW_ABI_VERSION` only gets a warning, a release is refused (above).
   The page's texts and apps (the Ubuntu app's arm64 tarball, the
   launcher's aarch64 packages) are written for this checkout's guest.
-  Order after an ABI or guest change: merge, cut a release (the workflow),
+  Order after an ABI or guest change: merge, cut a release (the workflow
+  Release, `.github/workflows/release.yml`, with `sdk` and `release` checked),
   then deploy the page; a page build that takes the newest release before
   then (CI, Vercel, `KW_LOCAL=0`) fails (or give `KW_KERNEL` and
   `KW_DISTROS`, `KW_LOCAL=1` or a matching `KW_KERNEL_RELEASE`). A

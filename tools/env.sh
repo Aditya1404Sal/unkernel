@@ -15,7 +15,8 @@
 #                       build directory in the output
 #   cc_guest_x86        the same for x86-64 programs (x86-64-v3, what kwemu's
 #                       x86 front end runs): the kernel tests' x86 builds
-# and provides real_bin, use_real_host_tools, fetch_verified and need_zig.
+# and provides real_bin, use_real_host_tools, fetch_verified, release_version,
+# write_pins and need_zig.
 #
 # The guest's pins are next to their builders (base/pins.sh,
 # distros/*/pins.sh), the kernel's and the toolchain's in kernel/build.sh,
@@ -76,6 +77,27 @@ fetch_verified() {
 		return 1
 	fi
 	mv "$file.part" "$file"
+}
+
+# release_version COMMIT: the version a release of COMMIT gets, <package.json's
+# version>-<YYMMDD>-<commit> (the commit's UTC date and short hash), the scheme
+# of .github/workflows/release.yml.
+release_version() {
+	local base date
+	base="$(jq -er .version "$root/package.json")" || return 1
+	date="$(TZ=UTC git -C "$root" show -s --date=format-local:%y%m%d --format=%cd "$1")" || return 1
+	echo "$base-$date-${1::7}"
+}
+
+# write_pins FILE LINES: put LINES (NAME=value, one each) in place of FILE's
+# lines of the same names, which must be there (a *.pin file).
+write_pins() {
+	local file="$1" line
+	while IFS= read -r line; do
+		[[ $line =~ ^[A-Z0-9_]+=[0-9A-Za-z._-]+$ ]] && grep -q "^${line%%=*}=" "$file" ||
+			{ echo "write_pins: cannot put '$line' into $file" >&2; return 1; }
+		sed -i "s/^${line%%=*}=.*/$line/" "$file"
+	done <<< "$2"
 }
 
 # Zig: the version the build needs, and the release fetched into

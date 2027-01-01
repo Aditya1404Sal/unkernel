@@ -18,6 +18,8 @@
 #                                       graphics release: exit 0; 1 if not,
 #                                       with the lines to put there on stdout;
 #                                       2 if that cannot be told
+#   distros/build.sh graphics --pin TAG  pin the graphics release TAG: write
+#                                       its lines into graphics.pin
 #
 # A distro is a directory NAME/ here with build.sh and pins.sh; nothing
 # lists them. The images boot on a base bundle at build time, by default the
@@ -87,6 +89,17 @@ graphics_check() {
 	)
 }
 
+graphics_pin() {
+	(
+		. "$here/lib/env.sh"   # graphics_index, write_pins
+		graphics_index "$1" || exit 1
+		lines="GRAPHICS_TAG=$1"$'\n'"GRAPHICS_GUEST_SHA256=$latest_sha256"
+		write_pins "$here/graphics.pin" "$lines"
+		echo "distros/graphics.pin has $1 now:"
+		echo "$lines"
+	)
+}
+
 case $what in
 distro)
 	[ $# -gt 0 ] || set -- $(distros)
@@ -101,14 +114,15 @@ list)
 	done
 	;;
 graphics)
-	case "$*" in
-	"") graphics ;;
-	--check) graphics_check ;;
-	*) echo "usage: distros/build.sh graphics [--check]" >&2; exit 2 ;;
+	case "$#:${1:-}" in
+	0:) graphics ;;
+	1:--check) graphics_check ;;
+	2:--pin) graphics_pin "$2" ;;
+	*) echo "usage: distros/build.sh graphics [--check | --pin TAG]" >&2; exit 2 ;;
 	esac
 	;;
 *)
-	echo "usage: distros/build.sh distro [NAME...] | index | list | graphics [--check]" >&2
+	echo "usage: distros/build.sh distro [NAME...] | index | list | graphics [--check | --pin TAG]" >&2
 	exit 2
 	;;
 esac

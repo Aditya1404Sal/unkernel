@@ -4,8 +4,8 @@
 # Builds the distro images on the pinned unkernel release (base.pin) with the
 # files of the pinned graphics release (graphics.pin), with no kernel build,
 # tests them, and publishes them as a GitHub release of their
-# own (tag distros-v<version>). The workflow .github/workflows/distros.yml
-# runs each step; so can a developer.
+# own (tag distros-v<version>). The workflow
+# .github/workflows/release.yml runs each step; so can a developer.
 #
 #   distros/release.sh --build [OUT]      build the images, check them
 #                                         (tools/distros-check.mjs) and pack
@@ -39,7 +39,7 @@
 # $GH_REPO or the checkout's origin names the repository.
 set -euo pipefail
 
-. "$(cd "$(dirname "$0")/.." && pwd)/tools/env.sh"   # root, build
+. "$(cd "$(dirname "$0")/.." && pwd)/tools/env.sh"   # root, build, release_version
 umask 022
 
 die() { echo "distros/release.sh: $*" >&2; exit 1; }
@@ -73,7 +73,7 @@ case "$mode" in
 	need node jq git
 	commit="$(git -C "$root" rev-parse HEAD)"
 	if [ -z "${DISTROS_VERSION:-}" ]; then
-		DISTROS_VERSION="$(jq -er .version "$root/package.json")-$(TZ=UTC git -C "$root" show -s --date=format-local:%y%m%d --format=%cd "$commit")-${commit::7}"
+		DISTROS_VERSION="$(release_version "$commit")"
 	fi
 	[ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || echo "distros/release.sh: warning: the tree has uncommitted changes; build.json names $commit" >&2
 	rm -rf "$work/distro"
@@ -108,7 +108,7 @@ case "$mode" in
 # On the bundle and with the SDK the images were built on. Not `pnpm
 # test:distro`: that suite pairs this checkout's SDK and tests with the
 # bundle, and some of its tests need kernel features newer than the pinned
-# release's. release.yml runs it, on the bundle of the same commit.
+# release's. sdk-release.yml runs it, on the bundle of the same commit.
 --test)
 	need jq
 	packed

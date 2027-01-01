@@ -8,7 +8,7 @@
 //
 //   node distros/tools/distros-check.mjs DIR
 //
-// The release workflow (.github/workflows/release.yml) and
+// The SDK's release (.github/workflows/sdk-release.yml) and
 // distros/release.sh run it. A new distro is added to EXPECTED.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";

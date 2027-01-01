@@ -1183,7 +1183,7 @@ otherwise the option is disabled with the reason. `?gpu=0` (this load
 only; also `?display=0`) leaves the device out: the vtest link alone, for
 comparison; `?glload=eager` loads the renderer before the boot. The page builds with `virgl.mjs` and `virgl.wasm` from
 `../vendor/build/gl-wasm/` (with a local kernel), `KW_GL=<dir>`, or the
-release's assets of those names (release.yml attaches them); the dev
+release's assets of those names (sdk-release.yml attaches them); the dev
 server answers `/_gl/virgl.*`, a build emits both into
 `/assets/virgl-<hash>/`; only the guest's first GL use fetches them. With GL on
 the page adds `kw.gl=1` to the command line, for which the image's

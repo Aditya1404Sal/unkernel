@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 # Builds the kwemu libraries a kernel links into one directory, and publishes
 # that directory as a GitHub release of their own (tag kwemu-v<version>).
-# The workflow .github/workflows/kwemu-release.yml runs it by hand; so can a
+# The workflow .github/workflows/release.yml runs it; so can a
 # developer. It needs Zig only (tools/env.sh, need_zig), and runs no tests.
 #
 #   kwemu/release.sh --build [OUT]      build and pack into OUT (default
@@ -38,7 +38,7 @@
 # $GH_REPO or the checkout's origin names the repository.
 set -euo pipefail
 
-. "$(cd "$(dirname "$0")/.." && pwd)/tools/env.sh"   # root, build, zig, need_zig
+. "$(cd "$(dirname "$0")/.." && pwd)/tools/env.sh"   # root, build, zig, need_zig, release_version
 umask 022
 
 die() { echo "kwemu/release.sh: $*" >&2; exit 1; }
@@ -100,7 +100,7 @@ case "$mode" in
 	need_zig
 	commit="$(git -C "$root" rev-parse HEAD)"
 	if [ -z "${KWEMU_VERSION:-}" ]; then
-		KWEMU_VERSION="$(jq -er .version "$root/package.json")-$(TZ=UTC git -C "$root" show -s --date=format-local:%y%m%d --format=%cd "$commit")-${commit::7}"
+		KWEMU_VERSION="$(release_version "$commit")"
 	fi
 	abi="$(sed -nE 's/^#define KW_ABI_VERSION ([0-9]+)$/\1/p' "$root/kwemu/include/kw_emu.h")"
 	[ -n "$abi" ] || die "no KW_ABI_VERSION in kwemu/include/kw_emu.h"

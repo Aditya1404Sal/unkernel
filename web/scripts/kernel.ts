@@ -386,7 +386,7 @@ const notThisLayout = (tag: string, missing: string, why: string) => new Error(
 	`release ${tag} of ${REPO} has no ${missing}: it predates the page loading its files from the release mirror ` +
 	`(every release before v0.2.0-261127-3b71fa5), or is incomplete. Build locally (kernel/build.sh all; ` +
 	`a page build then uses vendor/build, or point KW_KERNEL and KW_DISTROS at a build) or cut a release ` +
-	`(.github/workflows/release.yml), or pick a release that has it (KW_KERNEL_RELEASE=<tag>). ` +
+	`(.github/workflows/release.yml with sdk and release checked), or pick a release that has it (KW_KERNEL_RELEASE=<tag>). ` +
 	`No local build was used (${why})`);
 
 /** Download `name` of release `r` (its API URL, else the usual download URL); check the API's digest. */
@@ -406,7 +406,7 @@ async function download(r: Resolved, name: string, why: string): Promise<Uint8Ar
 function checkPage(j: PageJson, tag: string, want: number): IndexEntry[] {
 	if (j.abi !== want) {
 		throw new Error(`release ${tag}: ${PAGE_ASSET} says kwemu ABI ${j.abi ?? "unknown"}, this checkout's kwemu/include/kw_emu.h has ${want}: ` +
-			`the release was built for another guest CPU or kernel contract. Cut a release from this checkout first (.github/workflows/release.yml), ` +
+			`the release was built for another guest CPU or kernel contract. Cut a release from this checkout first (.github/workflows/release.yml with sdk and release checked), ` +
 			`build from a local build (KW_LOCAL=1, or KW_KERNEL and KW_DISTROS) or pick a matching release (KW_KERNEL_RELEASE=<tag>)`);
 	}
 	if (!Array.isArray(j.distros) || !j.distros.length) throw new Error(`release ${tag}: ${PAGE_ASSET} lists no images`);

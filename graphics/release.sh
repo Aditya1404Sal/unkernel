@@ -3,8 +3,8 @@
 # Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 # Packs the graphics layer's artifacts into one directory, and publishes
 # that directory as a GitHub release of their own (tag
-# graphics-v<version>). The workflow .github/workflows/graphics-release.yml
-# runs it by hand; so can a developer.
+# graphics-v<version>). The workflow
+# .github/workflows/release.yml runs it; so can a developer.
 #
 #   graphics/release.sh [--build] [OUT]   pack into OUT (default
 #                                         $build/graphics-release, made anew)
@@ -34,7 +34,7 @@
 # the checkout's origin names the repository.
 set -euo pipefail
 
-. "$(cd "$(dirname "$0")/.." && pwd)/tools/env.sh"   # root, build
+. "$(cd "$(dirname "$0")/.." && pwd)/tools/env.sh"   # root, build, release_version
 umask 022
 
 do_build=0 publish=0 out=
@@ -73,7 +73,7 @@ fi
 need node jq sha256sum tar gzip git
 commit="$(git -C "$root" rev-parse HEAD)"
 if [ -z "${GX_VERSION:-}" ]; then
-	GX_VERSION="$(jq -er .version "$root/package.json")-$(TZ=UTC git -C "$root" show -s --date=format-local:%y%m%d --format=%cd "$commit")-${commit::7}"
+	GX_VERSION="$(release_version "$commit")"
 fi
 [ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || echo "graphics/release.sh: warning: the tree has uncommitted changes; graphics.json names $commit" >&2
 

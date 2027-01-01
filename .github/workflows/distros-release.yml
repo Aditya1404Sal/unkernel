@@ -1,0 +1,131 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+#
+# Distros release, a part of release.yml: build the distro images
+# with no kernel build, on the unkernel release pinned in distros/base.pin and
+# with the guest files of a graphics release, boot each on that release, build
+# them a second time to compare (distros/release.sh), and publish them, tagged
+# distros-v<version>. The packed files are the run's artifact
+# "distros-release".
+#
+# The graphics release is the input graphics-tag's, which the job writes into
+# its checkout's distros/graphics.pin, else the one pinned there. It lists
+# that guest tree and warns when a newer release exists.
+#
+# Cache: the pinned downloads (Alpine's and Debian's root file systems and
+# packages, the sources of erofs-utils, lz4 and zstd, the pinned releases),
+# under a key of their own; a run without one starts from sdk-release.yml's
+# downloads, which hold nearly all of it. zig cc's outputs (erofs-utils,
+# apt-lz4, the guest programs) are in setup-zig's cache.
+name: Distros release
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version to build, without the tag's prefix
+        type: string
+        required: true
+      release:
+        description: Publish it (else build and test only)
+        type: boolean
+        required: true
+      graphics-tag:
+        description: The graphics release to take the guest files of (empty = the one distros/graphics.pin has)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build, check and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Before the downloads cache, whose key hashes the pin.
+      - name: Pin this commit's graphics release
+        if: inputs.graphics-tag != ''
+        env:
+          GRAPHICS_TAG: ${{ inputs.graphics-tag }}
+        run: distros/build.sh graphics --pin "$GRAPHICS_TAG"
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends e2fsprogs patch xz-utils zstd
+
+      - uses: ./.github/actions/setup-zig-node
+
+      # Debian's packages follow the list in its build.sh.
+      - name: Restore downloads
+        id: downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendor/downloads
+          key: distros-downloads-${{ hashFiles('tools/env.sh', 'distros/**/pins.sh', 'distros/base.pin', 'distros/graphics.pin', 'distros/debian/build.sh') }}
+          restore-keys: |
+            distros-downloads-
+            downloads-
+
+      - name: Fetch the graphics layer's guest tree
+        run: distros/build.sh graphics
+
+      - name: Compare the graphics pin with the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=0
+          pin="$(distros/build.sh graphics --check)" || status=$?
+          case $status in
+          0) ;;
+          1) echo "::warning file=distros/graphics.pin::a newer graphics release exists; to pin it:%0A${pin//$'\n'/%0A}" ;;
+          *) echo "::warning file=distros/graphics.pin::cannot tell whether a newer graphics release exists (see the log)" ;;
+          esac
+
+      - name: Build and pack the images
+        env:
+          DISTROS_VERSION: ${{ inputs.version }}
+        run: |
+          distros/release.sh --build out
+          [ "$(jq -r .commit out/build.json)" = "$GITHUB_SHA" ]
+
+      - name: Save downloads
+        if: steps.downloads.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendor/downloads
+          key: ${{ steps.downloads.outputs.cache-primary-key }}
+
+      # A few checks in each booted image, on the pinned release. Not `pnpm
+      # test:distro`: it needs a bundle of this commit (distros/release.sh).
+      - name: Smoke-test the images
+        run: distros/release.sh --test out
+
+      - name: Build again and compare
+        run: distros/release.sh --reproduce out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distros-release
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [build]
+    if: ${{ !cancelled() && inputs.release && needs.build.result == 'success' }}
+    permissions:
+      contents: write # the tag and the GitHub release
+    uses: ./.github/workflows/publish-component.yml
+    with:
+      component: distros

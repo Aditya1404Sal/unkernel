@@ -11,7 +11,7 @@ reference for changing anything here is in `.agents/` (start at
 | Path | What |
 | --- | --- |
 | `build.sh` | every kernel-side build step (below) |
-| `release.sh` | builds both kernels on their own, with the kwemu libraries of `kwemu.pin`, tests them (kwtest, abitest) and publishes them as the GitHub release `kernel-v<version>` (nothing downloads it yet); `.github/workflows/kernel-release.yml` runs it, by hand from main |
+| `release.sh` | builds both kernels on their own, with the kwemu libraries of `kwemu.pin`, tests them (kwtest, abitest) and publishes them as the GitHub release `kernel-v<version>` (nothing downloads it yet); `.github/workflows/release.yml` runs it, by hand from main |
 | `kwemu.pin` | the kwemu release `release.sh` links: its tag and the checksums of its `libkwemu.a`, `libkwemu-smp.a` and `kw_emu.h` (`build.sh` builds kwemu from source) |
 | `patches/linux/` | the kernel series on Linux v7.4 (`87b69755cfd`), applied as branch `kw-arm64-user` in `vendor/src/linux-wasm-kernel` (.agents/kernel.md, Tree and patch workflow); `arch-wasm/` in it has `arch/wasm`, one patch per area |
 | `patches/llvm/` | the wasm-ld patches (../.agents/toolchain.md) |

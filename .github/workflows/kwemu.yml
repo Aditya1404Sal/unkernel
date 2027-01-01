@@ -38,10 +38,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: kwemu-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
 defaults:
   run:
     shell: bash
@@ -73,15 +69,9 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends qemu-user
           qemu-aarch64 --version
 
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - uses: ./.github/actions/setup-zig-node
         with:
-          version: 0.16.0
-          cache-key: ${{ matrix.name }}
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          package-manager-cache: false
+          zig-cache-key: ${{ matrix.name }}
 
       - name: Fetch Binaryen
         run: kernel/build.sh binaryen
