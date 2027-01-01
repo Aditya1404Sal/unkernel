@@ -25,9 +25,8 @@
 #   graphics.json        {"version", "commit", "files": [{"file", "size",
 #                        "sha256"}]}: what a consumer pins
 #
-# The version is $GX_VERSION, else <package.json's version>-<YYMMDD>-<commit>
-# of HEAD (the commit's UTC date and short hash), the scheme of the kernel's
-# releases. --publish reads version and commit from OUT/graphics.json, checks
+# The version is $GX_VERSION, else <YYMMDD>-<commit> of HEAD (the commit's
+# UTC date and short hash), the scheme of every component's releases. --publish reads version and commit from OUT/graphics.json, checks
 # every file against it, and makes the release graphics-v<version> at that
 # commit: not marked latest (the latest release is the kernel's, which the SDK
 # and the page download from), and refused when the tag exists. $GH_REPO or

@@ -29,9 +29,9 @@
 # their archives are written again: Zig names the members by their paths in
 # its caches, which differ per checkout, and here they have their file names.
 #
-# The version is $KWEMU_VERSION, else <package.json's version>-<YYMMDD>-
-# <commit> of HEAD (the commit's UTC date and short hash), the scheme of the
-# kernel's releases. --publish reads version and commit from OUT/kwemu.json,
+# The version is $KWEMU_VERSION, else <YYMMDD>-<commit> of HEAD (the
+# commit's UTC date and short hash), the scheme of every component's
+# releases. --publish reads version and commit from OUT/kwemu.json,
 # checks every file against it, and makes the release kwemu-v<version> at that
 # commit: not marked latest (the latest release is the kernel's, which the SDK
 # and the page download from), and refused when the tag has a release.

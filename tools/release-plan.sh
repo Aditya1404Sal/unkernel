@@ -3,8 +3,8 @@
 # Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 # What .github/workflows/release.yml decides and reports: which of
 # the components with a GitHub release of their own (kwemu, graphics, kernel,
-# base, distros: DIR/release.sh, tag DIR-v<version>) to release from HEAD, and
-# whether the SDK (npm and the release v<version>, sdk-release.yml).
+# base, distros: DIR/release.sh, tag DIR-v<YYMMDD>-<commit>) to release from
+# HEAD, and whether the SDK (npm and the release v<version>, sdk-release.yml).
 #
 #   tools/release-plan.sh --plan [auto|all|none|COMPONENT[,COMPONENT...]]
 #   tools/release-plan.sh --summary
@@ -15,7 +15,8 @@
 # (the default) picks a component
 #   - without a release;
 #   - with a change in its inputs (component_paths) between its newest
-#     release's commit and HEAD, or in package.json's version;
+#     release's commit and HEAD (package.json is none: its version is the
+#     SDK's, and only names a component's release);
 #   - whose pin file names another upstream release than its newest release
 #     was built with (kernel: kwemu, base: kernel, distros: graphics);
 #   - whose upstream has a release of this commit, which it has not.
@@ -29,7 +30,9 @@
 # version, whatever the arguments. Otherwise an SDK release whose tag exists
 # is refused: "Re-run failed jobs" of its run finishes one that broke.
 #
-# Outputs ($GITHUB_OUTPUT): version; release; true or false under sdk and each
+# Outputs ($GITHUB_OUTPUT): version, the SDK's (<package.json's version>-
+# <YYMMDD>-<commit>), and component-version, the components' (without the
+# first part); release; true or false under sdk and each
 # component's name; reasons, JSON of why, by component; kwemu-tag, kernel-tag
 # and graphics-tag, the release of this commit that kernel, base and distros
 # are to be built with (made in this run, or there already), empty for the
@@ -119,10 +122,6 @@ why() {
 	[ -n "$tag" ] || { echo "no $1 release yet"; return; }
 	# Released from this commit, or from a later one (an old run started again).
 	! git merge-base --is-ancestor HEAD "$tag" || return 0
-	if [ "$(git show "$tag:package.json" | jq -r .version)" != "$(jq -r .version package.json)" ]; then
-		echo "package.json's version changed since $tag"
-		return
-	fi
 	mapfile -t paths < <(component_paths "$1")
 	files="$(git diff --name-only --no-renames "$tag" HEAD -- "${paths[@]}")"
 	if [ -n "$files" ]; then
@@ -139,12 +138,14 @@ why() {
 }
 
 plan() {
-	local selection="${1:-auto}" release="${RELEASE:-false}" sdk="${SDK:-false}" version c up tag reason list
+	local selection="${1:-auto}" release="${RELEASE:-false}" sdk="${SDK:-false}" version cversion c up tag reason list
 	local -A selected=() reasons=() tags=()
+	# The components' version, and the SDK's: package.json's before it.
+	cversion="$(release_version "$(git rev-parse HEAD)")"
 	case "${GITHUB_REF:-}" in
 	refs/tags/v*) version="${GITHUB_REF#refs/tags/v}" selection=none sdk=true release=true ;;
 	*)
-		version="$(release_version "$(git rev-parse HEAD)")"
+		version="$(jq -er .version "$root/package.json")-$cversion"
 		[ "$sdk$release" != truetrue ] || ! has_tag "v$version" ||
 			die "tag v$version exists already: this commit's SDK has been released (or its release broke: re-run that run's failed jobs)"
 		;;
@@ -178,22 +179,22 @@ plan() {
 		if [ -z "$reason" ] && [ -n "$up" ]; then
 			if [ "${selected[$up]}" = true ]; then
 				reason="consumes $up, which is picked"
-			elif [ -z "$list" ] && [ -n "${tags[$up]}" ] && ! has_tag "$c-v$version"; then
+			elif [ -z "$list" ] && [ -n "${tags[$up]}" ] && ! has_tag "$c-v$cversion"; then
 				reason="has no release with ${tags[$up]}"
 			fi
 		fi
 		if [ -z "$reason" ]; then
 			[ -n "$list" ] && reason="not asked for" || reason="no change since $(newest_tag "$c")"
-		elif [ "$release" = true ] && has_tag "$c-v$version"; then
-			reason="released already as $c-v$version"
+		elif [ "$release" = true ] && has_tag "$c-v$cversion"; then
+			reason="released already as $c-v$cversion"
 		else
 			selected[$c]=true
 		fi
 		reasons[$c]="$reason"
 		# This commit's release of it, for what consumes it.
 		tags[$c]=''
-		if has_tag "$c-v$version" || { [ "$release" = true ] && [ "${selected[$c]}" = true ]; }; then
-			tags[$c]="$c-v$version"
+		if has_tag "$c-v$cversion" || { [ "$release" = true ] && [ "${selected[$c]}" = true ]; }; then
+			tags[$c]="$c-v$cversion"
 		fi
 	done
 
@@ -201,7 +202,7 @@ plan() {
 	case "${GITHUB_REF:-}" in refs/tags/v*) reasons[sdk]="the tag v$version was pushed" ;; esac
 
 	{
-		echo "### Plan: $([ "$release" = true ] && echo release || echo "dry run") of $version ($selection)"
+		echo "### Plan: $([ "$release" = true ] && echo release || echo "dry run") of $cversion ($selection)"
 		echo
 		echo "| Component | Run | Why |"
 		echo "| --- | --- | --- |"
@@ -218,6 +219,7 @@ plan() {
 
 	{
 		echo "version=$version"
+		echo "component-version=$cversion"
 		echo "release=$release"
 		for c in "${components[@]}" sdk; do echo "$c=${selected[$c]}"; done
 		for c in "${pinnable[@]}"; do echo "$c-tag=${tags[$c]}"; done
@@ -229,12 +231,13 @@ plan() {
 need() { jq -r "$1 // empty" <<< "$NEEDS"; }
 
 summary() {
-	local release version c result state tag lines url repo="${GITHUB_REPOSITORY:-pithings/unkernel}"
+	local release version cversion c result state tag lines url repo="${GITHUB_REPOSITORY:-pithings/unkernel}"
 	[ -n "${NEEDS:-}" ] || die "no \$NEEDS"
 	version="$(need .plan.outputs.version)" release="$(need .plan.outputs.release)"
+	cversion="$(need '.plan.outputs["component-version"]')"
 	url="${GITHUB_SERVER_URL:-https://github.com}/$repo/releases/tag"
 	{
-		echo "### $([ "$release" = true ] && echo Release || echo "Dry run") of $version"
+		echo "### $([ "$release" = true ] && echo Release || echo "Dry run") of $cversion"
 		echo
 		echo "| Component | Result | Why |"
 		echo "| --- | --- | --- |"
@@ -247,7 +250,7 @@ summary() {
 				success)
 					state="passed, nothing published"
 					if [ "$release" = true ]; then
-						tag="$c-v$version"
+						tag="$c-v$cversion"
 						[ "$c" != sdk ] || tag="v$version"
 						state="published [$tag]($url/$tag)"
 						# Only this repository publishes the package (sdk-release.yml).

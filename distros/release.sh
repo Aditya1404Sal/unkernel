@@ -37,9 +37,9 @@
 # has no local bundle or graphics tree, and none of the caller's other KW_* variables or
 # NAME_TARBALL: what they make depends on the checkout and its pins only.
 #
-# The version is $DISTROS_VERSION, else <package.json's version>-<YYMMDD>-
-# <commit> of HEAD (the commit's UTC date and short hash), the scheme of the
-# kernel's releases. --publish reads version and commit from OUT/build.json,
+# The version is $DISTROS_VERSION, else <YYMMDD>-<commit> of HEAD (the
+# commit's UTC date and short hash), the scheme of every component's
+# releases. --publish reads version and commit from OUT/build.json,
 # checks the images again, and makes the release distros-v<version> at that
 # commit: not marked latest (the latest release is the kernel's, which the
 # SDK and the page download from), and refused when the tag has a release.

@@ -47,8 +47,8 @@
 # this checkout's KW_ABI_VERSION: after a change to it a new kernel release has
 # to be pinned first.
 #
-# The version is $BASE_VERSION, else <package.json's version>-<YYMMDD>-
-# <commit> of HEAD (the commit's UTC date and short hash). --publish reads
+# The version is $BASE_VERSION, else <YYMMDD>-<commit> of HEAD (the
+# commit's UTC date and short hash). --publish reads
 # version and commit from OUT/base.json, checks every file against it, and
 # makes the release base-v<version> at that commit: not marked latest (the
 # latest release is sdk-release.yml's, which the SDK and the page download

@@ -79,14 +79,14 @@ fetch_verified() {
 	mv "$file.part" "$file"
 }
 
-# release_version COMMIT: the version a release of COMMIT gets, <package.json's
-# version>-<YYMMDD>-<commit> (the commit's UTC date and short hash), the scheme
-# of .github/workflows/release.yml.
+# release_version COMMIT: the version a component's release of COMMIT gets,
+# <YYMMDD>-<commit> (the commit's UTC date and short hash), the scheme of
+# .github/workflows/release.yml. The SDK's has package.json's version before
+# it (tools/release-plan.sh).
 release_version() {
-	local base date
-	base="$(jq -er .version "$root/package.json")" || return 1
+	local date
 	date="$(TZ=UTC git -C "$root" show -s --date=format-local:%y%m%d --format=%cd "$1")" || return 1
-	echo "$base-$date-${1::7}"
+	echo "$date-${1::7}"
 }
 
 # write_pins FILE LINES: put LINES (NAME=value, one each) in place of FILE's

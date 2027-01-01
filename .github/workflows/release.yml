@@ -9,7 +9,7 @@
 #   - with "sdk" checked, the product: the npm package and the GitHub release
 #     v* marked latest, which the SDK and the page download from. It is built
 #     from source, not from the components' releases.
-# Without "release" it is a dry run: nothing is tagged or published.
+# With "release" unchecked it is a dry run: nothing is tagged or published.
 #
 #   plan --+--> kwemu ------+--> kernel --> base --+
 #          +--> toolchain --+                      +--> sdk
@@ -19,8 +19,9 @@
 # Each but plan, toolchain and summary is a workflow of its own, <name>-release.yml.
 #
 # - plan (tools/release-plan.sh) refuses any ref but main (or a v* tag on it,
-#   below), makes the one version <package.json version>-<YYMMDD>-<commit>,
-#   e.g. 0.2.0-261120-7e36b21 (the commit's UTC date and short hash), and
+#   below), makes the versions (a component's is <YYMMDD>-<commit>, e.g.
+#   261120-7e36b21, the commit's UTC date and short hash; the SDK's has
+#   package.json's version before it, e.g. 0.2.0-261120-7e36b21), and
 #   picks the components: those whose inputs changed since their newest
 #   release, or the ones asked for, and what consumes a picked one. Only the
 #   input picks the SDK.
@@ -62,9 +63,9 @@ on:
         type: boolean
         default: false
       release:
-        description: Tag and publish what is built, as <version>-<YYMMDD>-<commit> (unchecked = dry run, build and test only)
+        description: Tag and publish what is built, as <component>-v<YYMMDD>-<commit> (unchecked = dry run, build and test only)
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -84,6 +85,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       version: ${{ steps.plan.outputs.version }}
+      component-version: ${{ steps.plan.outputs.component-version }}
       kwemu: ${{ steps.plan.outputs.kwemu }}
       kernel: ${{ steps.plan.outputs.kernel }}
       base: ${{ steps.plan.outputs.base }}
@@ -157,7 +159,7 @@ jobs:
       contents: write # publish
     uses: ./.github/workflows/kwemu-release.yml
     with:
-      version: ${{ needs.plan.outputs.version }}
+      version: ${{ needs.plan.outputs.component-version }}
       release: ${{ needs.plan.outputs.release == 'true' }}
 
   graphics:
@@ -168,7 +170,7 @@ jobs:
       contents: write # publish
     uses: ./.github/workflows/graphics-release.yml
     with:
-      version: ${{ needs.plan.outputs.version }}
+      version: ${{ needs.plan.outputs.component-version }}
       release: ${{ needs.plan.outputs.release == 'true' }}
 
   # Here and below: a skipped job must not skip what needs it; a failed one
@@ -181,7 +183,7 @@ jobs:
       contents: write # publish
     uses: ./.github/workflows/kernel-release.yml
     with:
-      version: ${{ needs.plan.outputs.version }}
+      version: ${{ needs.plan.outputs.component-version }}
       release: ${{ needs.plan.outputs.release == 'true' }}
       kwemu-tag: ${{ needs.plan.outputs.kwemu-tag }}
 
@@ -193,7 +195,7 @@ jobs:
       contents: write # publish
     uses: ./.github/workflows/base-release.yml
     with:
-      version: ${{ needs.plan.outputs.version }}
+      version: ${{ needs.plan.outputs.component-version }}
       release: ${{ needs.plan.outputs.release == 'true' }}
       kernel-tag: ${{ needs.plan.outputs.kernel-tag }}
 
@@ -205,7 +207,7 @@ jobs:
       contents: write # publish
     uses: ./.github/workflows/distros-release.yml
     with:
-      version: ${{ needs.plan.outputs.version }}
+      version: ${{ needs.plan.outputs.component-version }}
       release: ${{ needs.plan.outputs.release == 'true' }}
       graphics-tag: ${{ needs.plan.outputs.graphics-tag }}
 

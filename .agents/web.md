@@ -179,7 +179,7 @@ programs, which it fetches: below).
   The page's texts and apps (the Ubuntu app's arm64 tarball, the
   launcher's aarch64 packages) are written for this checkout's guest.
   Order after an ABI or guest change: merge, cut a release (the workflow
-  Release, `.github/workflows/release.yml`, with `sdk` and `release` checked),
+  Release, `.github/workflows/release.yml`, with `sdk` checked),
   then deploy the page; a page build that takes the newest release before
   then (CI, Vercel, `KW_LOCAL=0`) fails (or give `KW_KERNEL` and
   `KW_DISTROS`, `KW_LOCAL=1` or a matching `KW_KERNEL_RELEASE`). A

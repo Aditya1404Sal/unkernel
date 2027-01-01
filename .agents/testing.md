@@ -165,8 +165,8 @@ URL options (`?auto=`, `?configs=`, `?probes=`, `?scale=`). With the fix
 ## Release workflow (CI)
 
 `.github/workflows/release.yml` is the one release workflow; the maintainer
-runs it by hand from main. Its `release` input (off by default) publishes what
-it builds, else it builds and tests only. It releases the parts that have
+runs it by hand from main. Its `release` input (on by default) publishes what
+it builds; unchecked, it builds and tests only. It releases the parts that have
 GitHub releases of their own, kwemu, the kernels, the base bundle, the graphics layer's
 artifacts and the distro images, and, only with its `sdk` input checked, the
 SDK: npm and the release `v<version>`, the last tag of a run. A pushed tag
