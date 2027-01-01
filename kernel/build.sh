@@ -12,7 +12,10 @@
 # built from this checkout, graphics/guest/build.sh, unless KW_GRAPHICS names others).
 # ./setup.sh at the repository root checks the prerequisites and runs `all`.
 #
-#   kernel/build.sh [toolchain|binaryen|kernel|smp|lower|datadisk|base|distro|stats|patches|all]  (default: all)
+#   kernel/build.sh [toolchain|binaryen|tree|kernel|smp|lower|datadisk|base|distro|stats|patches|all]  (default: all)
+#
+# `tree` only makes the kernel tree when it is missing, as `kernel` and `smp`
+# do first (prepare_kernel_tree).
 #
 # `patches` exports the commits of the kernel tree ($KSRC, what it has
 # checked out) on $LINUX_BASE to kernel/patches/linux
@@ -43,10 +46,11 @@
 # banner (linux_banner, `uname -v`) has fixed stamps instead of the user,
 # host, build count and time: (unkernel@unkernel), the build id as the build
 # "number" (#<12 hex digits>: a hash of the kernel tree with its uncommitted
-# changes, the kwemu sources, the wasm-ld patches and the zig version, so
-# every other build of the kernel module has another banner, which is what a
-# snapshot is matched against), and the date of the newest commit (author
-# date) on the kernel tree. KBUILD_BUILD_USER, _HOST, _VERSION and
+# changes, the kwemu sources, the wasm-ld patches and the zig version, or
+# KWEMU_ID in place of the kwemu sources and the zig version, so every other
+# build of the kernel module has another banner, which is what a snapshot is
+# matched against), and the date of the newest commit (author date) on the
+# kernel tree. KBUILD_BUILD_USER, _HOST, _VERSION and
 # _TIMESTAMP in the environment take precedence.
 #
 # Everything large lives under vendor/ (gitignored):
@@ -93,10 +97,15 @@
 #   KWEMU_SMP=path the same for the SMP kernel, built with -Dkwemu-atomics=true
 #                  (default: vendor/build/kwemu-smp/lib/libkwemu.a, rebuilt on every run).
 #                  Libraries given here count as built from this checkout with the
-#                  default options (the build id hashes the sources, not the library).
+#                  default options (the build id hashes the sources, not the library)
+#                  unless KWEMU_ID says what they are.
 #                  A kernel configured without CONFIG_WASM_X86 gets its default library
 #                  built with -Dkwemu-x86=false, under the same prefix with -nox86
 #                  (kwemu/zig-out's becomes vendor/build/kwemu-nox86)
+#   KWEMU_ID=text  what identifies the libraries of KWEMU and KWEMU_SMP when they are
+#                  not this checkout's: the build id hashes it instead of the kwemu
+#                  sources, the zig version, KWEMU_JIT and KWEMU_STATS. The same for both
+#                  kernels (kernel/release.sh: the pinned kwemu release and its checksums).
 #   KWEMU_JIT=0    build those libraries without the JIT tier (-Dkwemu-jit=false; the
 #                  kernel then imports no unkernel.kw_host_jit_*; ignored with KWEMU=).
 #                  Default 1
@@ -118,7 +127,7 @@ use_real_host_tools
 
 # Kernel base: Linux v7.4 from kernel.org, fetched by exact commit (shallow).
 # arch/wasm is based on Joel Severin's linux-wasm (joelseverin/linux, branch
-# wasm-7.0); see .agents/kernel.md.
+# wasm-7.0); see kernel/.agents/kernel.md.
 LINUX_REPO="${LINUX_REPO:-https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git}"
 LINUX_BASE=87b69755cfd30f028f8f8822a7f1ea88036f7d88
 LLVM_REPO=https://github.com/llvm/llvm-project.git
@@ -254,7 +263,7 @@ kwemu_jit_flag() {
 }
 
 # kwemu_obj up|smp CONFIG: the kwemu library to link into that kernel (empty
-# for the stub). The SMP kernel's is built with atomics (kernel.md, SMP), into
+# for the stub). The SMP kernel's is built with atomics (kernel/.agents/kernel.md, SMP), into
 # its own prefix, as a stats library is, so kwemu/zig-out keeps the normal one. A
 # kernel whose CONFIG has no CONFIG_WASM_X86 gets one without the x86 front
 # end (-Dkwemu-x86=false), in a prefix of its own too.
@@ -313,14 +322,19 @@ digest_files() {
 kernel_stamps() {
 	[ -z "${stamps_done:-}" ] || return 0
 	stamps_done=1
-	local id when
+	local id when kwemu=(kwemu ':!kwemu/test' ':!kwemu/*.md' ':!kwemu/release.sh')
+	[ -z "${KWEMU_ID:-}" ] || kwemu=()
 	id="$(
 		{
 			echo "tree $(git -C "$ksrc" rev-parse 'HEAD^{tree}')"
 			git -C "$ksrc" --no-optional-locks diff --binary HEAD
 			(cd "$ksrc" && git --no-optional-locks ls-files -z -o --exclude-standard | xargs -0r sha256sum)
-			digest_files "$root" kwemu ':!kwemu/test' ':!kwemu/*.md' ':!kwemu/release.sh' kernel/patches/llvm kernel/tools/fake-llvm
-			echo "zig $("$zig" version 2>/dev/null || echo "$ZIG_VERSION") jit ${KWEMU_JIT:-1} stats ${KWEMU_STATS:-0}"
+			digest_files "$root" "${kwemu[@]}" kernel/patches/llvm kernel/tools/fake-llvm
+			if [ -n "${KWEMU_ID:-}" ]; then
+				echo "kwemu $KWEMU_ID"
+			else
+				echo "zig $("$zig" version 2>/dev/null || echo "$ZIG_VERSION") jit ${KWEMU_JIT:-1} stats ${KWEMU_STATS:-0}"
+			fi
 		} | sha256sum | cut -c1-12
 	)"
 	when="$({
@@ -582,6 +596,7 @@ case "$what" in
 patches) "$root/kernel/tools/export-patches.sh" "$ksrc" "$LINUX_BASE..HEAD" "$root/kernel/patches/linux" ;;
 toolchain) build_toolchain ;;
 binaryen) fetch_binaryen ;;
+tree) prepare_kernel_tree ;;
 kernel) build_kernel up; refresh_bundle ;;
 smp) build_kernel smp; refresh_bundle ;;
 lower)
@@ -609,5 +624,5 @@ all)
 	bundle_base
 	build_distros   # every distro, then distros.json
 	;;
-*) echo "usage: $0 [toolchain|binaryen|kernel|smp|lower|datadisk|base|distro|stats|patches|all]" >&2; exit 2 ;;
+*) echo "usage: $0 [toolchain|binaryen|tree|kernel|smp|lower|datadisk|base|distro|stats|patches|all]" >&2; exit 2 ;;
 esac
