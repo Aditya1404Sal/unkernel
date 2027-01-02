@@ -446,8 +446,7 @@ Weston's BGRA client buffers come out right.
 
 Extensions: `glGetString(GL_EXTENSIONS)` has only those that emscripten
 lists. Of the others, `kw_gl_extension` (`kw_gl.js`, asked by `epoxy.c`)
-reports and turns on `OES_draw_buffers_indexed` and
-`EXT_texture_mirror_clamp_to_edge`. Left off:
+reports and turns on `OES_draw_buffers_indexed`. Left unused:
 `EXT_disjoint_timer_query_webgl2` (vrend looks for
 `GL_EXT_disjoint_timer_query`; the entry points are aliased already),
 `WEBGL_stencil_texturing` (vrend wants GLES 3.1), `WEBGL_multi_draw`.

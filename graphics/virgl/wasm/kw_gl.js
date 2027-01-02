@@ -367,12 +367,12 @@ addToLibrary({
 
   // --- extensions ---
 
-  // glGetString(GL_EXTENSIONS) has only what emscripten knows. These the
-  // renderer uses too (epoxy.c asks); asking for one turns it on.
+  // glGetString(GL_EXTENSIONS) has only what emscripten knows. This one the
+  // renderer uses too (epoxy.c asks); asking for it turns it on.
   kw_gl_extension__deps: ['$UTF8ToString'],
   kw_gl_extension: (ext) => {
     const e = UTF8ToString(ext).replace(/^GL_/, '');
-    return ['OES_draw_buffers_indexed', 'EXT_texture_mirror_clamp_to_edge'].includes(e) && GLctx.getExtension(e) ? 1 : 0;
+    return e === 'OES_draw_buffers_indexed' && GLctx.getExtension(e) ? 1 : 0;
   },
 
   // --- indexed blend ---

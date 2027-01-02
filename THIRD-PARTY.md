@@ -26,7 +26,7 @@ built, is at <https://github.com/pithings/unkernel>.
 
 [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer) 1.3.0
 with [graphics/virgl/patches/virglrenderer](graphics/virgl/patches/virglrenderer), compiled to wasm
-by [Emscripten](https://emscripten.org/) 6.0.13 with unkernel's glue
+by [Emscripten](https://emscripten.org/) 7.0.5 with unkernel's glue
 ([graphics/virgl/wasm](graphics/virgl/wasm), GPL-2.0-or-later). The module as a whole is
 distributed under GPL-2.0-or-later; the parts below keep their own licenses.
 
