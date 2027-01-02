@@ -27,6 +27,8 @@ export interface MenuItem {
 	keys?: string;
 	disabled?: boolean;
 	run: () => void;
+	/** Picked, these take the menu's place (and `run` is not called): what is needed less often. */
+	more?: MenuEntry[];
 }
 /** An item, or null: a separator. */
 export type MenuEntry = MenuItem | null;
@@ -35,7 +37,7 @@ export type MenuClose = "pick" | "key" | "away";
 
 const EDGE = 8, GAP = 8;
 
-export function Menu({ id, label, header, items, anchor, point, onClose }: {
+export function Menu({ id, label, header, items: first, anchor, point, onClose }: {
 	id?: string;
 	/** Its accessible name (the header's text, when there is one). */
 	label: string;
@@ -48,6 +50,8 @@ export function Menu({ id, label, header, items, anchor, point, onClose }: {
 	onClose: (how: MenuClose) => void;
 }) {
 	const box = useRef<HTMLDivElement>(null);
+	const [more, setMore] = useState<MenuEntry[] | null>(null);
+	const items = more ?? first;
 	const close = useRef(onClose);
 	close.current = onClose;
 	const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -65,11 +69,11 @@ export function Menu({ id, label, header, items, anchor, point, onClose }: {
 		if (top < EDGE) top = Math.min(anchor.bottom + GAP, innerHeight - EDGE - h);
 		const left = Math.min(Math.max(EDGE, anchor.left + anchor.width / 2 - w / 2), innerWidth - EDGE - w);
 		setPos({ left: Math.max(EDGE, left), top: Math.max(EDGE, top) });
-	}, [anchor, point, items.length, header]);
+	}, [anchor, point, items.length, more, header]);
 	const enabled = () => [...(box.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [])];
 	useOutsidePress(box, () => close.current("away"));
+	useEffect(() => { enabled()[0]?.focus({ preventScroll: true }); }, [more]);
 	useEffect(() => {
-		enabled()[0]?.focus({ preventScroll: true });
 		const away = () => close.current("away");
 		addEventListener("resize", away);
 		addEventListener("blur", away);
@@ -102,7 +106,7 @@ export function Menu({ id, label, header, items, anchor, point, onClose }: {
 			{items.map((it, i) => it === null
 				? <div key={`sep-${i}`} role="separator" className="my-1 border-t border-ink/10" />
 				: (
-					<button key={it.label} id={it.id} type="button" role="menuitem" disabled={it.disabled} onClick={() => { close.current("pick"); it.run(); }}
+					<button key={it.label} id={it.id} type="button" role="menuitem" disabled={it.disabled} onClick={() => { if (it.more) { setMore(it.more); return; } close.current("pick"); it.run(); }}
 						className="flex items-center gap-2.5 px-3 py-2 text-left text-muted enabled:hover:bg-ink/10 enabled:hover:text-fg focus-visible:bg-ink/10 focus-visible:text-fg focus-visible:outline-none disabled:cursor-default disabled:opacity-40 pointer-coarse:py-3">
 						<span aria-hidden="true" className="inline-flex w-[13px] flex-none justify-center">{it.icon}</span>
 						<span className="truncate">{it.label}</span>

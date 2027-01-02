@@ -101,8 +101,14 @@ export function keepSort(s: Sort): void { store("files-sort", `${s.desc ? "-" : 
 
 /** A pane on `path`, kept fresh until disposePane(). `fs`: default the guest. */
 export function createPane(path: string, o: { desktop?: boolean; fs?: FileSystem; shown(): boolean }): Pane {
-	const view = createFolderView(o.fs ?? guestFs, o.desktop ? { path } : { path, sort: savedSort(), hidden: store("files-hidden") === "1" });
+	const view = createFolderView(o.fs ?? guestFs, o.desktop ? { path } : { path, sort: savedSort(), hidden: store("files-hidden") !== "0" });
 	return { view, ui$: createStore<{ renaming: string | null }>({ renaming: null }), desktop: !!o.desktop, shown: o.shown };
+}
+/** Show or hide the names that start with a dot, in `pane` and in new windows (kw.files-hidden, "0": hidden; shown by default). */
+export function toggleHidden(pane: Pane): void {
+	const hidden = !pane.view.state$.get().hidden;
+	pane.view.setHidden(hidden);
+	store("files-hidden", hidden ? "1" : "0");
 }
 /** Start keeping it fresh; returns the end of it. */
 export function watchPane(pane: Pane): () => void {

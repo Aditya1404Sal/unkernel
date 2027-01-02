@@ -8,7 +8,7 @@ import {
 	compress, copySelection, download, emptyTrash, extract, makeNew, paste, pickUpload, remove, restore, startRename, toDesktop, writable,
 } from "../../files/actions.ts";
 import { openEntries, openWith$, properties$, runInTerminal, terminalIn } from "../../files/open.ts";
-import { APPS, clipboard, files, isTrash, refreshPanes, type Pane } from "../../files/service.ts";
+import { APPS, clipboard, files, isTrash, refreshPanes, toggleHidden, type Pane } from "../../files/service.ts";
 import { openFiles, openViewer } from "../../files/window.ts";
 import { KW } from "../../kw.ts";
 import { APPLE } from "../../wm.ts";
@@ -27,6 +27,8 @@ const tidy = (items: (MenuEntry | false)[]): MenuEntry[] => {
 	while (out.length && out[out.length - 1] === null) out.pop();
 	return out;
 };
+/** What is needed less often, behind one item: the menus stay short enough for a phone. */
+const moreOf = (items: (MenuEntry | false)[]): MenuEntry => ({ label: "More…", run: () => {}, more: tidy(items) });
 
 /** The selection's menu. */
 export function selectionMenu(pane: Pane): MenuEntry[] {
@@ -47,24 +49,25 @@ export function selectionMenu(pane: Pane): MenuEntry[] {
 	return tidy([
 		open,
 		one?.kind === "dir" && !pane.desktop && { label: "Open in New Window", icon: <FilesIcon />, run: () => openFiles(one.path) },
-		one?.kind === "dir" && { label: "Open Terminal Here", icon: <PromptIcon />, run: () => void terminalIn(one.path) },
 		!!file && !one.app && { label: "Open With…", run: () => openWith$.set({ entry: one }) },
-		!!file && (!!one.app || cls === "program") && { label: "Edit as Text", run: () => openViewer(one, "text") },
-		!!file && one.exec && !one.app && cls !== "program" && { label: "Run in Terminal", icon: <PromptIcon />, run: () => void runInTerminal([one.path], dirName(one.path), one.name) },
+		!inApps && !!file && archiveStem(one.name) !== null && { label: "Extract Here", run: () => void extract(pane, one) },
 		null,
 		!inApps && { label: "Cut", keys: `${MOD}X`, run: () => copySelection(pane, "cut") },
 		{ label: "Copy", icon: <CopyIcon />, keys: `${MOD}C`, run: () => copySelection(pane, "copy") },
-		{ label: paths.length === 1 ? "Copy Path" : "Copy Paths", run: () => copyPaths(paths) },
-		null,
 		!inApps && { label: "Rename…", keys: "F2", disabled: !one, run: () => startRename(pane) },
-		!inApps && !!file && archiveStem(one.name) !== null && { label: "Extract Here", run: () => void extract(pane, one) },
-		!inApps && { label: "Compress", run: () => void compress(pane) },
-		!pane.desktop && { label: "Add to Desktop", run: () => void toDesktop(es) },
-		{ label: "Save to This Computer", run: () => download(paths) },
-		null,
 		!inApps && { label: "Move to Trash", keys: "Delete", run: () => void remove(pane) },
 		null,
-		{ label: "Properties", keys: "Alt-Enter", disabled: !one, run: () => properties$.set({ entry: one! }) },
+		moreOf([
+			one?.kind === "dir" && { label: "Open Terminal Here", icon: <PromptIcon />, run: () => void terminalIn(one.path) },
+			!!file && (!!one.app || cls === "program") && { label: "Edit as Text", run: () => openViewer(one, "text") },
+			!!file && one.exec && !one.app && cls !== "program" && { label: "Run in Terminal", icon: <PromptIcon />, run: () => void runInTerminal([one.path], dirName(one.path), one.name) },
+			{ label: paths.length === 1 ? "Copy Path" : "Copy Paths", run: () => copyPaths(paths) },
+			!inApps && { label: "Compress", run: () => void compress(pane) },
+			!pane.desktop && { label: "Add to Desktop", run: () => void toDesktop(es) },
+			{ label: "Save to This Computer", run: () => download(paths) },
+			null,
+			{ label: "Properties", keys: "Alt-Enter", disabled: !one, run: () => properties$.set({ entry: one! }) },
+		]),
 	]);
 }
 
@@ -85,16 +88,17 @@ export function folderMenu(pane: Pane): MenuEntry[] {
 	return tidy([
 		...(writable(path) ? newItems(pane) : []),
 		null,
-		{ label: "Copy Files from This Computer…", run: () => pickUpload(path) },
-		{ label: "Open Terminal Here", icon: <PromptIcon />, run: () => void terminalIn(path) },
+		{ label: "Upload Files…", run: () => pickUpload(path) },
+		{ label: hidden ? "Hide Hidden Files" : "Show Hidden Files", keys: `${MOD}H`, run: () => toggleHidden(pane) },
 		null,
-		{ label: "Select All", keys: `${MOD}A`, run: () => pane.view.selectAll() },
-		{ label: hidden ? "Hide Hidden Files" : "Show Hidden Files", keys: `${MOD}H`, run: () => pane.view.setHidden(!hidden) },
-		reload,
-		null,
-		path !== "/" && {
-			label: "Properties",
-			run: () => properties$.set({ entry: { name: baseName(path), path, kind: "dir", link: false, size: 0, mtime: 0, mode: 0, owner: "", group: "", exec: false } }),
-		},
+		moreOf([
+			{ label: "Open Terminal Here", icon: <PromptIcon />, run: () => void terminalIn(path) },
+			{ label: "Select All", keys: `${MOD}A`, run: () => pane.view.selectAll() },
+			reload,
+			path !== "/" && {
+				label: "Properties",
+				run: () => properties$.set({ entry: { name: baseName(path), path, kind: "dir", link: false, size: 0, mtime: 0, mode: 0, owner: "", group: "", exec: false } }),
+			},
+		]),
 	]);
 }

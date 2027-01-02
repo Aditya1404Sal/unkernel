@@ -17,7 +17,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { baseName, dirName, joinPath, resolvePath, type FileEntry } from "../../core/index.ts";
 import { busy$, emptyTrash } from "../../files/actions.ts";
-import { APPS, createPane, filesReady, isTrash, loadPlaces, places$, refreshPanes, trashDir, watchPane, type Pane } from "../../files/service.ts";
+import { APPS, createPane, filesReady, isTrash, loadPlaces, places$, refreshPanes, toggleHidden, trashDir, watchPane, type Pane } from "../../files/service.ts";
 import { diskSpace, type Places } from "../../files/guest.ts";
 import { guest } from "../../files/service.ts";
 import { openEntries } from "../../files/open.ts";
@@ -109,13 +109,12 @@ function Browser({ id, path: start, places, ready, select }: { id: string; path:
 	const canUp = s.path.startsWith("/") && s.path !== "/";
 	const go = (p: string) => { void view.go(p); focusView(); };
 	const swap = () => { const l = layout === "grid" ? "list" : "grid"; setLayout(l); store("files-layout", l); };
-	const hide = () => { view.setHidden(!s.hidden); store("files-hidden", s.hidden ? "0" : "1"); };
 
 	const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
 		const field = e.target instanceof HTMLInputElement, mod = (APPLE ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey, k = e.key.toLowerCase();
 		if (mod && k === "l") setEditing(true);
 		else if (mod && k === "f") { setFiltering(true); filter.current?.select(); }
-		else if (mod && k === "h") hide();
+		else if (mod && k === "h") toggleHidden(pane);
 		else if (e.key === "F5") void refreshPanes();
 		else if (field) return;
 		else if (e.altKey && e.key === "ArrowLeft") void view.back();

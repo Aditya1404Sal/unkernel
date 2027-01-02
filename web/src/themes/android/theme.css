@@ -523,13 +523,13 @@
 :root[data-desktop="android"] .m-al-none { margin: 40px 0; text-align: center; font: 400 16px/24px var(--font-sans); color: var(--md-on-surface-variant); }
 
 /* ---- the page's own parts, restyled ---- */
-/* Menus (MenuTokens; Expressive: 16 dp container, 44 dp items, the selected item's shape). */
+/* Menus (MenuTokens; Expressive: 16 dp container, 40 dp items, the selected item's shape). */
 :root[data-desktop="android"] [role="menu"].popover {
 	min-width: 200px; max-width: min(280px, calc(100vw - 16px)); padding: 4px; border-radius: var(--md-l);
 	font: 400 14px/20px var(--font-sans); color: var(--md-on-surface); animation: md-grow .3s var(--md-spring-fast); transform-origin: 100% 0;
 }
 :root[data-desktop="android"] [role="menu"].popover > div[aria-hidden="true"] { padding: 10px 12px 6px; font: 500 12px/16px var(--font-sans); letter-spacing: .04em; color: var(--md-on-surface-variant); }
-:root[data-desktop="android"] [role="menu"].popover > [role="menuitem"] { gap: 12px; min-height: 48px; padding: 0 12px; border-radius: var(--md-m); color: var(--md-on-surface); font-size: 14px; letter-spacing: .01em; }
+:root[data-desktop="android"] [role="menu"].popover > [role="menuitem"] { gap: 12px; min-height: 40px; padding: 0 12px; border-radius: var(--md-m); color: var(--md-on-surface); font-size: 14px; letter-spacing: .01em; }
 :root[data-desktop="android"] [role="menu"].popover > [role="menuitem"] > span:first-child { width: 20px; color: var(--md-on-surface-variant); }
 :root[data-desktop="android"] [role="menu"].popover > [role="menuitem"] > span:last-child:not(:first-child):not(.truncate) { font-size: 12px; color: var(--md-on-surface-variant); }
 :root[data-desktop="android"] [role="menu"].popover > [role="menuitem"]:enabled:is(:hover, :focus-visible, :active) { background: color-mix(in srgb, var(--md-on-surface) 10%, transparent); }
