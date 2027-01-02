@@ -58,7 +58,7 @@ error.
 | Path | What |
 | --- | --- |
 | `build.sh` | the driver; it finds the distros as `*/build.sh` |
-| `release.sh` | builds the images on the newest base and graphics releases (`BASE_TAG`, `GRAPHICS_TAG`: others) whatever is built locally, boots them, compares a second build, and publishes them as the GitHub release `distros-v<version>` (nothing downloads it yet); `.github/workflows/release.yml` runs it, by hand from main, publishing only when asked |
+| `release.sh` | builds the images on the newest base and graphics releases (`BASE_TAG`, `GRAPHICS_TAG`: others) whatever is built locally, boots them, compares a second build, and publishes them as the GitHub release `distros-v<version>` (the page loads them); `.github/workflows/release.yml` runs it, by hand from main, publishing only when asked |
 | `lib/` | bash, sourced only: `env.sh` (the paths, the base bundle and the SDK: `need_base`, `vm_run`; the graphics guest tree: `need_graphics`; sources the repository's `tools/env.sh`: `cc_guest`, `need_zig`), `stage.sh` (`distro_unpack`, `install_common`, `install_graphics`, `install_x86_ld`, `install_user`, `install_readme`; sources `tools/install-tree.sh`: `install_tree`), `image.sh` (`distro_images`: the erofs and ext4 images) |
 | `common/` | what every distro image has from a source of its own: `README` (the user's `/home/user/README`, rendered per distro by `install_readme`: `@KEY@` values, `@if DISTRO` ... `@end` blocks) |
 | `src/` | programs compiled into the images (`lib/stage.sh`): `glimmer` (`install_common`), which every image gets, and `kw-x86-ld`, the stand-in x86 loaders (`install_x86_ld`) |

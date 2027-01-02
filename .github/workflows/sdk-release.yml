@@ -26,7 +26,7 @@
 # The distro images users get are built here, on this run's bundle and with
 # its graphics files.
 # distros-release.yml builds them without a kernel build, on a base release,
-# for releases of their own, which nothing downloads yet.
+# for releases of their own, which the page loads.
 #
 # The input version is stamped into package.json before the package is built
 # and packed; the release job tags the commit v<version>, if it is not tagged

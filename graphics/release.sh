@@ -16,6 +16,7 @@
 #                        its build leaves it. --build runs each one's build
 #                        script first; without it a missing file is an error
 #                        that names the script
+#   <file>.wasm.gz       each .wasm of those gzipped, for the page
 #   graphics-guest.tar.gz
 #                        the guest side as graphics/guest/build.sh stages it
 #                        (always built here: root/, the files at their guest
@@ -90,6 +91,12 @@ done < <(cd "$root" && node --input-type=module -e '
 	import { GX_ARTIFACTS } from "./graphics/artifacts.ts";
 	for (const a of GX_ARTIFACTS) console.log([a.dir, a.build, a.files.join(" ")].join("\t"));
 ')
+
+# Each .wasm gzipped too, for a page that loads it from a mirror (the same
+# bytes every run).
+for f in "$out"/*.wasm; do
+	gzip -n -9 -k "$f"
+done
 
 # The guest side, staged anew.
 stage="$out/.guest"

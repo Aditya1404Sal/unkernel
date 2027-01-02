@@ -85,8 +85,8 @@ These cut across areas; each area file lists its own invariants.
   bundle; base/README.md) or `kernel/build.sh distro [NAME]` (the images and
   `distros.json`; distros/README.md). The base also takes in `graphics/guest`.
 - **Page**: kernel and guest changes reach the deployed page with the next
-  SDK release (`.github/workflows/release.yml`, which the maintainer runs
-  by hand with `sdk` checked; web.md).
+  base, distros or graphics release (`.github/workflows/release.yml`, which
+  the maintainer runs by hand) and a page build after it (web.md).
 
 ## Conventions
 

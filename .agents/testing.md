@@ -79,7 +79,7 @@ contains changes to that area.
 | Network (SDK or kwnet) | `pnpm test:net`; `UNKERNEL_TEST_WISP=wss://wisp.unkernel.dev:6680/ node --test test/api.test.ts` (sends `Origin: http://localhost`) |
 | SDK (`js/`, `package.json`, `build.config.ts`) | `pnpm typecheck`; `pnpm test:tty`; `pnpm test:http`; `pnpm test:9p`; `pnpm test:jit`; `pnpm test:api`; `pnpm test:distro`; `pnpm build`, then the kwtest and userland rows with `node dist/cli.mjs`, `UNKERNEL_DIST=1 node --test test/api.test.ts`, and `npm pack --dry-run`; after a change to `fetchDistro()` or the CLI's `--distro`, the installed package (`npm pack`, unpacked elsewhere) against a local copy of a release (a static server over a directory with `distros.json` and the images, `UNKERNEL_RELEASE_URL=http://127.0.0.1:PORT/ UNKERNEL_CACHE_DIR=/tmp/c node PKG/dist/cli.mjs`): a download, a second run from the cache, a corrupted cache file downloaded again, and the server stopped (an error naming `--distro none` without a cache, the cached image with one) |
 | Host file systems (`fs.ts`, `9p.ts`, `memfs.ts`, `mounts.ts`, `nodefs.ts`, `kw9p.c`) | after a kw9p change `kernel/build.sh base`; `pnpm test:9p`; `pnpm test:api`; `node test/9p-bench.ts` and with `--worker`, against js.md's table |
-| Page (`web/`) | `pnpm typecheck:web`; `node --test web/test/open.test.ts`; `pnpm build:web` (it uses a local build when there is one, else the newest release's base bundle and distro images, and refuses a release without them or of another kwemu ABI; web.md, The page's kernel and distro images) |
+| Page (`web/`) | `pnpm typecheck:web`; `node --test web/test/open.test.ts`; `pnpm build:web` (it uses a local build when there is one, else the newest base, distros and graphics releases, and refuses a base release of another kwemu ABI; web.md, The page's kernel and distro images) |
 
 `node test/glimmer-check.mjs --run` takes `--no-sound` (no sound card)
 and `--worker` (through the CLI's `--worker`, with input and frames in
@@ -259,7 +259,7 @@ the page's `unkernel-up.wasm` and `unkernel-smp.wasm`, each also gzipped
 (`web/scripts/page-assets.ts --base`), and the index `base.json` (`page.json`'s
 entries of the kernel, version, commit, kernel release, each file's size and
 sha256), and `--test` boots them to the base shell, on 1 and 2 CPUs, with a
-data disk. `distros/release.sh` boots the images on the newest one.
+data disk. `distros/release.sh` boots the images on the newest one, and the page loads its kernels.
 
 `graphics-release.yml` runs `graphics/release.sh --build`,
 which builds every artifact of `graphics/artifacts.ts` and the guest side
@@ -270,7 +270,7 @@ tests. `graphics/release.sh [OUT]` packs a local build the same way.
 `distros-release.yml` builds the distro images with no kernel
 build, on the bundle of the newest base release, with this checkout's SDK
 and the files of the newest graphics release (`BASE_TAG`, `GRAPHICS_TAG`:
-others); nothing downloads them yet. It runs `distros/release.sh`: `--build` (with the check of
+others); the page loads them. It runs `distros/release.sh`: `--build` (with the check of
 `distros.json`), `--test` (boots each image on that bundle: its id,
 the user, sudo) and `--reproduce` (a second build must give the same images;
 that build, `--again`, is a job of its own beside the first, on another

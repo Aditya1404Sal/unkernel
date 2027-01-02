@@ -150,16 +150,22 @@ programs, which it fetches: below).
      a release). It needs `vendor/build/bundle/unkernel.wasm` (`kernel/build.sh
      base`) and at least one image in `vendor/build/distro/`
      (`kernel/build.sh distro`; both from `kernel/build.sh all`).
-  3. Else the newest non-draft release of `pithings/unkernel`
-     marked latest (`.github/workflows/sdk-release.yml`; `KW_KERNEL_RELEASE=<tag>` picks
-     one), which must carry `page.json` (`web/scripts/page-assets.ts`, which
-     the workflow runs). A release without it (every one before
-     v0.2.0-261127-3b71fa5) fails the build with what to do: build locally
-     (`kernel/build.sh all`), cut a release, or name a release that has
-     it. So a deploy (Vercel) and CI ship a release, never a local build.
-  1 and 2 show as "local build" in About (Settings), 3 as the release's tag.
+  3. `KW_KERNEL_RELEASE=<tag>`: that SDK release of `pithings/unkernel`
+     (`.github/workflows/sdk-release.yml`), which must carry `page.json`
+     (`web/scripts/page-assets.ts`, which the workflow runs). A release
+     without it (every one before v0.2.0-261127-3b71fa5) fails the build
+     with what to do.
+  4. Else the newest releases of the components the page is made of
+     (`.github/workflows/release.yml`): `base-v*` (the kernels,
+     `base.json`), `distros-v*` (the images, `distros.json`) and
+     `graphics-v*` (the GL renderer and the Vulkan translator,
+     `graphics.json`), each the one published last; `KW_BASE_RELEASE`,
+     `KW_DISTROS_RELEASE` and `KW_GRAPHICS_RELEASE` name another. So a
+     deploy (Vercel) and CI ship releases, never a local build.
+  1 and 2 show as "local build" in About (Settings), 3 as the release's
+  tag, 4 as the base release's.
 - A release: the build (or a dev server, when it starts) downloads only
-  `page.json` and the page loads everything from the release mirror,
+  the index (`page.json`, or the three components') and the page loads everything from the release mirror,
   `https://mirror.unkernel.dev/github/pithings/unkernel/releases/download/<tag>/<file>`
   (`KW_MIRROR=<url>` another base), because GitHub serves release assets
   without CORS and the mirror with: Range, one ETag on 200 and 206,
@@ -168,21 +174,21 @@ programs, which it fetches: below).
   their `.wasm.gz` (the mirror sends files as they are; the SDK gunzips a
   body that starts with gzip's magic, `js/core/load.ts`), the GL renderer
   and the images as they are, and none of them goes into the output;
-  `page.json`'s ABI must be this checkout's. The GitHub API gives the
-  newest release (60 requests an hour per IP without `GITHUB_TOKEN` or
-  `GH_TOKEN`; on any API failure the build follows `github.com`'s
-  `/releases/latest` redirect). `KW_GITHUB_API` and `KW_GITHUB` replace
+  the ABI in `page.json` or `base.json` must be this checkout's. The GitHub API lists the
+  releases (60 requests an hour per IP without `GITHUB_TOKEN` or
+  `GH_TOKEN`; on any API failure the build reads `github.com`'s release
+  feed, which has the last ten releases). `KW_GITHUB_API` and `KW_GITHUB` replace
   `https://api.github.com` and `https://github.com`, for a stand-in
   server. The hashed assets and `/distros/` below are local builds' only.
 - The kernel must match the page: a local base bundle whose kwemu ABI is
   not `KW_ABI_VERSION` only gets a warning, a release is refused (above).
   The page's texts and apps (the Ubuntu app's arm64 tarball, the
   launcher's aarch64 packages) are written for this checkout's guest.
-  Order after an ABI or guest change: merge, cut a release (the workflow
-  Release, `.github/workflows/release.yml`, with `sdk` checked),
-  then deploy the page; a page build that takes the newest release before
-  then (CI, Vercel, `KW_LOCAL=0`) fails (or give `KW_KERNEL` and
-  `KW_DISTROS`, `KW_LOCAL=1` or a matching `KW_KERNEL_RELEASE`). A
+  Order after an ABI or guest change: merge, release the components (the
+  workflow Release, `.github/workflows/release.yml`),
+  then deploy the page; a page build that takes the newest releases before
+  then (CI, Vercel, `KW_LOCAL=0`) fails after an ABI change (or give `KW_KERNEL` and
+  `KW_DISTROS`, `KW_LOCAL=1` or a matching `KW_BASE_RELEASE`). A
   release changes a deployed page only once the page is rebuilt.
 - The Wine apps' programs (`virtual:unkernel-kernel`'s `winePrograms`, `{url,
   size, sha256}` or null; Wine itself is the apps' `tree`, below) are made by
@@ -311,7 +317,7 @@ programs, which it fetches: below).
   below), optional, picked with the kernel (`withGx()` in
   `web/scripts/kernel.ts`): `KW_GL=<dir>` (`KW_GL=0`: none), else with a
   local kernel `vendor/build/gl-wasm/` (`graphics/virgl/wasm/build.sh`), else the
-  release's on the mirror (`page.json`'s `gl`; none there, and the page
+  release's on the mirror (`page.json`'s `gl`, or `graphics.json`; none there, and the page
   builds without GL). The build log's `GL renderer:` line says which. `virtual:unkernel-kernel`'s
   `glUrl` (null without one; `src/sdk.ts` passes it to `webKernel()`):
   a release's is the mirror's `virgl.mjs`; a local one's, in a build,
@@ -1271,7 +1277,7 @@ external buffer), else as wl_shm windows (frames read back).
 - The translator is picked like the GL renderer (`withGx()` in
   `web/scripts/kernel.ts`): `KW_VK=<dir>` (`KW_VK=0`: none), else with a
   local kernel `vendor/build/vk/kwvk-naga.wasm` (`graphics/kwvk/naga/build.sh`), else
-  the release's `kwvk-naga.wasm.gz` on the mirror (`page.json`'s `vk`). The dev server answers
+  the release's `kwvk-naga.wasm.gz` on the mirror (`page.json`'s `vk`, or `graphics.json`). The dev server answers
   `/_vk/kwvk-naga.wasm` (`serveFiles()`), a build emits
   `/assets/kwvk-naga-<16 hex digits of its sha256>.wasm`;
   `virtual:unkernel-kernel`'s `vkShaderUrl`, which `src/sdk.ts` passes to
@@ -2836,8 +2842,8 @@ installs come from the data disk on later tours. `KW.showcase` has
 - On Vercel, Nitro detects the platform and writes `web/.vercel/output`.
   Elsewhere, `NITRO_PRESET=vercel pnpm build:web` produces the same for
   `vercel deploy --prebuilt`. Vercel's build sets `VERCEL`, so it takes
-  the newest release: deploy only after a release with this layout
-  (unkernel.wasm, distros.json, the images) exists. It also builds the Wine
+  the newest releases: deploy only after base, distros and graphics
+  releases of this ABI exist. It also builds the Wine
   apps' programs, about 20 s the first time (above). The images are about
   77 MB of static files (alpine 4.0, debian 72.6 MB).
 - A LAN `http://` page is not a secure context: no clipboard API, no
