@@ -113,6 +113,8 @@
 #                  (what `stats` sets; ignored with KWEMU=)
 #   JOBS=n         parallelism (default: nproc)
 #   KSRC=dir       kernel source tree, e.g. a git worktree (default: vendor/src/linux-wasm-kernel)
+#   KSRC_STALE=1   build a kernel tree that lacks patches added or changed in
+#                  kernel/patches/linux since it last matched them (default: stop)
 #   KOUT=dir       UP kernel build output (default: vendor/build/kernel)
 #   KOUT_SMP=dir   SMP kernel build output (default: vendor/build/kernel-smp)
 #   LINUX_REPO=url where a fresh kernel tree fetches $LINUX_BASE from (default: kernel.org)
@@ -219,6 +221,11 @@ llvm_patches_sum() {
 	cat "$root"/kernel/patches/llvm/*.patch | sha256sum | cut -d' ' -f1
 }
 
+# The series a kernel tree is compared with: its patches, in order.
+series_sum() {
+	(cd "$root/kernel/patches/linux" && cat series $(cat series)) | sha256sum | cut -d' ' -f1
+}
+
 prepare_kernel_tree() {
 	if [ ! -e "$ksrc/.git" ]; then  # -e: a worktree has a .git file
 		# Only the base commit (shallow); `git fetch --deepen N` adds history.
@@ -235,15 +242,28 @@ prepare_kernel_tree() {
 		git_am "$ksrc" $(sed "s|^|$root/kernel/patches/linux/|" "$root/kernel/patches/linux/series")
 		git -C "$ksrc" checkout -q -b kw-arm64-user
 	fi
-	# An existing branch is never re-applied: say so when what is checked
-	# out (kw-arm64-user, or the branch of a KSRC worktree) no longer
-	# matches the series (an older series, or commits not yet exported).
-	local npatch ncommit
-	npatch=$(wc -l <"$root/kernel/patches/linux/series")
-	ncommit=$(git -C "$ksrc" rev-list --count "$LINUX_BASE..HEAD" 2>/dev/null || echo "?")
-	if [ "$npatch" != "$ncommit" ]; then
-		echo "warning: $ksrc has $ncommit commits on $LINUX_BASE, kernel/patches/linux has $npatch patches;" >&2
-		echo "  export your commits (kernel/build.sh patches), or rename the branch (git -C $ksrc branch -m kw-arm64-user old) to re-apply the series" >&2
+	# An existing branch is never re-applied. When what is checked out
+	# (kw-arm64-user, or the branch of a KSRC worktree) is not the series,
+	# the stamp of the series it last matched says which side moved: the
+	# tree (commits not yet exported: a warning), or the series (patches
+	# added or changed since: the kernel would be built without them, so
+	# stop, unless KSRC_STALE=1).
+	local stamp sum
+	stamp="$(git -C "$ksrc" rev-parse --absolute-git-dir)/kw-series"
+	sum=$(series_sum)
+	if "$root/kernel/tools/export-patches.sh" --check "$ksrc" "$LINUX_BASE..HEAD" "$root/kernel/patches/linux" 2>/dev/null; then
+		echo "$sum" >"$stamp"
+	elif [ "$(cat "$stamp" 2>/dev/null)" = "$sum" ]; then
+		echo "warning: $ksrc has commits that kernel/patches/linux does not: export them (kernel/build.sh patches)" >&2
+	else
+		echo "$ksrc ($(git -C "$ksrc" rev-list --count "$LINUX_BASE..HEAD" 2>/dev/null || echo "?") commits on $LINUX_BASE) is not kernel/patches/linux ($(wc -l <"$root/kernel/patches/linux/series") patches), which changed since the tree last matched it." >&2
+		echo "  To re-apply the series: git -C $ksrc branch -m $(git -C "$ksrc" branch --show-current | grep . || echo kw-arm64-user) old-$(date +%Y%m%d), then kernel/build.sh tree" >&2
+		echo "  (in a KSRC worktree: rebase your commits onto the new series instead)." >&2
+		if [ "${KSRC_STALE:-0}" != 1 ]; then
+			echo "  KSRC_STALE=1 builds the tree as it is." >&2
+			exit 1
+		fi
+		echo "warning: KSRC_STALE=1: building it as it is" >&2
 	fi
 	# The emulator contract (kwemu/include/kw_emu.h) is the source of truth; the
 	# kernel tree has a copy (arch/wasm/include/asm/kw_emu.h). Keep the build consistent if they
@@ -597,7 +617,10 @@ refresh_bundle() {
 }
 
 case "$what" in
-patches) "$root/kernel/tools/export-patches.sh" "$ksrc" "$LINUX_BASE..HEAD" "$root/kernel/patches/linux" ;;
+patches)
+	"$root/kernel/tools/export-patches.sh" "$ksrc" "$LINUX_BASE..HEAD" "$root/kernel/patches/linux"
+	series_sum >"$(git -C "$ksrc" rev-parse --absolute-git-dir)/kw-series"
+	;;
 toolchain) build_toolchain ;;
 binaryen) fetch_binaryen ;;
 tree) prepare_kernel_tree ;;

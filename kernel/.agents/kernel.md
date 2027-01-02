@@ -19,9 +19,13 @@ base `87b69755cfd` (Linux v7.4 from kernel.org) plus one commit per
 patch in `patches/linux/`, applied in the order of its `series`
 file. On a fresh clone build.sh (`prepare_kernel_tree`) creates the
 branch with `git am` on a shallow fetch (`git fetch --deepen=100` for
-more history; `LINUX_REPO` names where the base comes from); it warns
-when the checked-out HEAD of `KSRC` has another number of commits than
-the series has patches.
+more history; `LINUX_REPO` names where the base comes from). An existing
+branch is never re-applied: each build compares the checked-out HEAD of
+`KSRC` with the series (`export-patches.sh --check`) and keeps a stamp of
+the series it last matched (`kw-series` in the tree's git directory). A
+tree with commits the series lacks only warns; a tree that lacks patches
+added or changed since (after a pull) stops the build, with the commands
+to re-apply the series, unless `KSRC_STALE=1`.
 
 `arch/wasm` grew from Joel Severin's linux-wasm series (`joelseverin/linux`,
 branch `wasm-7.0`); nothing is fetched from that fork. The first two
