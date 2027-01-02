@@ -440,7 +440,7 @@ export function start(): void {
 	 * then removed in the background (removeOldCopy()), the fenced meta kept.
 	 * The fence is the recorded choice. A fenced copy with blocks left (a
 	 * removal a reload cut off) is removed on: set aside for a new disk, or
-	 * once its copy finished (the complete OPFS disk has its uid); never one
+	 * once its copy finished (the complete OPFS disk has its uid or nextUid); never one
 	 * whose copy did not. Returns why this load stays on IndexedDB (the copy
 	 * did not fit or failed: the IndexedDB disk stays unfenced), else null.
 	 */
@@ -455,7 +455,7 @@ export function start(): void {
 		const { idb, opfs } = st;
 		if (idb.exists && idb.fenced) {
 			const left = idb.blocks ?? 0;
-			const copied = idb.fencedFor === "migrated" || (opfs.complete && opfs.uid !== undefined && opfs.uid === idb.uid);
+			const copied = idb.fencedFor === "migrated" || (opfs.complete && opfs.uid !== undefined && (opfs.uid === idb.uid || opfs.uid === idb.nextUid));
 			if (left > 0 && (idb.fencedFor === "fresh" || copied)) removeOldCopy(left, true);
 			else if (left > 0) ui.hostLog(`[host] data disk: the old IndexedDB copy (${left} blocks) is fenced but its copy to OPFS did not finish: it is kept`);
 			return null;

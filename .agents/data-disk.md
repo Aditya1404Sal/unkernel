@@ -273,7 +273,8 @@ http); `?datastore=idb|opfs` overrides it for one load (`web/src/config.ts`).
   checking the fence first, so a reload keeps what was done. A load in
   worker mode on OPFS under the lock that finds a fenced copy with blocks
   left goes on: for "fresh" and "migrated", and for "migrating" only when
-  the complete OPFS disk has the copy's uid (its copy did end); a failure
+  the complete OPFS disk has the copy's uid, or its `nextUid` (its copy did
+  end); a failure
   is logged and the next load tries again. The meta stays, with the fenced
   identity, as a tombstone (no `reset` marker, so `IdbStore.open()` does not
   treat it as an empty store); a tombstone with no blocks counts as done:

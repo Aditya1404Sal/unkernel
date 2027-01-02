@@ -729,12 +729,15 @@ export interface DataDiskInfo {
 	size?: number;
 	uid?: string;
 	gen?: number;
+	/** IndexedDB: the uid its first write generation takes, after an import with a snapshot's uid (importDataDisk()). */
+	nextUid?: string;
 	/** IndexedDB: moved to OPFS (the identity is fenced; its blocks are removed after the move, the meta kept as a tombstone). */
 	fenced?: boolean;
 	/**
 	 * IndexedDB, fenced: why. "fresh": set aside for a new disk; "migrating":
 	 * fenced by a copy to OPFS that had not confirmed its end (it did when
-	 * the OPFS disk is complete with this uid); "migrated": the copy ended.
+	 * the OPFS disk is complete with this uid, or with `nextUid` once the
+	 * copy was written); "migrated": the copy ended.
 	 * Absent: unknown (treat as "migrating").
 	 */
 	fencedFor?: "fresh" | "migrating" | "migrated";
@@ -777,7 +780,7 @@ export async function dataDiskInfo({ name = DATA_DISK_NAME, version = DATA_DISK_
 		const blocks = await store.count();
 		return {
 			backend, exists: true, complete: m.initialized, identity: m.identity, size: identitySize(unfencedIdentity(m.identity), name, version),
-			uid: m.uid, gen: m.gen, fenced, blocks, bytes: blocks * 4096,
+			uid: m.uid, gen: m.gen, ...(m.nextUid !== undefined ? { nextUid: m.nextUid } : {}), fenced, blocks, bytes: blocks * 4096,
 			...(fenced && (m.fenced === "fresh" || m.fenced === "migrating" || m.fenced === "migrated") ? { fencedFor: m.fenced } : {}),
 		};
 	} finally {
@@ -934,7 +937,7 @@ export async function migrateDataDisk({ name = DATA_DISK_NAME, version = DATA_DI
 		fencedNow = [fencedIdentity(identity), identity];
 		await disk.completeFormat();
 		fencedNow = null;
-		// The copy is complete (if this is lost, the complete OPFS disk with this uid says so).
+		// The copy is complete (if this is lost, the complete OPFS disk with this uid, or nextUid once written, says so).
 		await store.putMeta({ fenced: "migrated" }).catch(() => {});
 		log?.(`[host] data disk: copied ${done} blocks from IndexedDB ${store.name} to OPFS kwdisk/${name}-${version}` +
 			(keep ? " (same uid and generation: a suspended session resumes on it)" : " (a new uid)") + "; the IndexedDB copy is fenced");

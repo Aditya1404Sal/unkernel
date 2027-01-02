@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { CowDisk, ZeroBase, type OverlayStore, type StoreIndex } from "../js/core/block.ts";
 import { decodeKwsparse, encodeKwsparse } from "../js/core/kwsparse.ts";
 import { DiskInUseError, OPFS_EXTENT, OpfsDisk, decodeHeader, encodeHeaderSlot, type OpfsDiskDir, type OpfsHeader, type OpfsSyncFile } from "../js/core/opfs-disk.ts";
-import { DATA_DISK_FENCE, fencedIdentity, importDataDisk, isFencedIdentity, migrateDataDisk, openDataDisk } from "../js/web/disk.ts";
+import { DATA_DISK_FENCE, dataDiskInfo, fencedIdentity, importDataDisk, isFencedIdentity, migrateDataDisk, openDataDisk } from "../js/web/disk.ts";
 import { opfsDir } from "../js/web/opfs.ts";
 import { FakeIdbFactory, inProfile } from "./idb-fake.ts";
 
@@ -705,6 +705,8 @@ test("migrate to OPFS: a disk imported with a snapshot's uid keeps the uid its f
 		assert.equal(d.header?.nextUid, next);
 		await d.write(0, [fill(1)]);
 		assert.deepEqual([d.uid, d.gen], [next, 6]);
+		const old = await dataDiskInfo();
+		assert.deepEqual([old.fenced, old.uid, old.nextUid], [true, "0123abcd", next], "the fenced copy still tells that this disk is its copy");
 		d.close();
 	});
 });
