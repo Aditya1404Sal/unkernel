@@ -51,7 +51,7 @@ app -> Vulkan loader (Debian libvulkan1) -> /usr/lib/kw/libvulkan_kw.so (kwvk/ic
   glibc, `$KW_BUILD/vk/libvulkan_kw.so`, `kw_icd.json`, the test programs
   `test/kwvk/guest/vk-*.c`) or `kwvk/icd/build.sh native` (this host,
   `$KW_BUILD/vk/native/`, for `test/kwvk/relay.mjs`), against the Vulkan
-  headers pinned in `kwvk/pins.sh` (Khronos 1.4.309, trixie's loader;
+  headers pinned in `kwvk/pins.sh` (Khronos 1.4.372; trixie's loader is 1.4.309;
   fetched into `../vendor/downloads` by `kwvk/headers.sh`).
 - **In the guest**: the Debian image carries the ICD and its manifest
   (`/usr/share/vulkan/icd.d/kw_icd.json`, the loader's default path: no
@@ -265,7 +265,7 @@ app -> Vulkan loader (Debian libvulkan1) -> /usr/lib/kw/libvulkan_kw.so (kwvk/ic
   naga's WGSL front end under WebGPU's capabilities, as Firefox does (2026-11-24: every translated ggml-vulkan variant of
   llama.cpp's b12674 release and source builds, with and without
   `shader-f16`, and the corpus pass; subgroup variants are skipped,
-  naga 30 refuses `enable subgroups`, which gated_delta_net and ssm_scan,
+  naga 31 refuses `enable subgroups`, which gated_delta_net and ssm_scan,
   subgroup builtins without operations, no longer have: they pass).
 - `node test/kwvk/relay.mjs -- CMD` runs CMD (e.g. `vulkaninfo --summary`,
   `../vendor/build/vk/native/vk-compute`) on this host against the renderer

@@ -94,7 +94,7 @@ minirootfs, Debian, busybox-static, erofs-utils, lz4, zstd) in
 data in tar order and the metadata zone in front, for the distro images'
 layout; distros/README.md) (`ALPINE_TARBALL=file` overrides the download);
 the Vulkan headers guest Vulkan's ICD builds against in `graphics/kwvk/pins.sh`, and
-so are shaderc 2026.4 and its glslang, SPIRV-Tools and SPIRV-Headers
+so are shaderc 2026.5 and its glslang, SPIRV-Tools and SPIRV-Headers
 commits, from which `graphics/kwvk/glslc.sh` builds a host glslc (and installs the
 SPIR-V headers) into `vendor/toolchain/glslc` for
 `graphics/test/kwvk/guest/build-llama.sh` (`GLSLC=` names another). wterm (`@wterm/dom`

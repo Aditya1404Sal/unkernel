@@ -107,12 +107,12 @@ where a crate offers a choice, it is used under MIT.
   wasm32-unknown-unknown -e normal`), MIT OR Apache-2.0 unless noted:
   arrayvec, bit-set, bit-vec, bitflags, cfg-if, equivalent, fixedbitset,
   half, hashbrown, indexmap, log, num-traits, once_cell, petgraph,
-  rustc-hash, thiserror, unicode-width; zerocopy, BSD-2-Clause OR
-  Apache-2.0 OR MIT; libm, MIT; foldhash, Zlib; spirv (Copyright (c) The
+  rustc-hash, thiserror, unicode-width; bytemuck, Zlib OR Apache-2.0 OR
+  MIT; zerocopy, BSD-2-Clause OR Apache-2.0 OR MIT; libm, MIT; foldhash, Zlib; spirv (Copyright (c) The
   Khronos Group Inc. and the gfx-rs developers) and codespan-reporting,
   Apache-2.0 only (its text: <https://www.apache.org/licenses/LICENSE-2.0>).
   The proc-macro crates (proc-macro2, quote, syn, thiserror-impl,
-  zerocopy-derive, unicode-ident) run only at build time.
+  bytemuck_derive, zerocopy-derive, unicode-ident) run only at build time.
 
 The guest's Vulkan ICD (`libvulkan_kw.so`, in the Debian image) is
 unkernel's own ([graphics/kwvk/icd](graphics/kwvk/icd), GPL-2.0-or-later), built against the
