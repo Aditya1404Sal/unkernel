@@ -72,8 +72,8 @@ app (ffmpeg, mpv) -> libva (Debian libva2 2.22) -> kw_drv_video.so (kwva/driver)
   silently (a line with `KWVA_DEBUG`). Built by `kwva/build.sh` (aarch64
   glibc, `$KW_BUILD/va/kw_drv_video.so`, `va-decode` and `va-encode`) or `kwva/build.sh
   native` (`$KW_BUILD/va/native/`), against the libva headers pinned in
-  `kwva/pins.sh` (2.22.0, trixie's; `kwva/headers.sh` generates
-  `va_version.h`). Neither links libva.
+  `kwva/pins.sh` (2.24.1, newer than trixie's 2.22.0, whose 1.22 the init
+  function keeps; `kwva/headers.sh` generates `va_version.h`). Neither links libva.
 - **In the guest**: the base's kw layer carries
   `/usr/lib/aarch64-linux-gnu/dri/kw_drv_video.so` and the link
   `virtio_gpu_drv_video.so` to it. libva names a DRM device's driver after
