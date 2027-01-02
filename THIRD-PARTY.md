@@ -17,7 +17,7 @@ built, is at <https://github.com/pithings/unkernel>.
   its tag from kernel.org plus [kernel/patches/linux](kernel/patches/linux),
   whose `arch/wasm` grew from [linux-wasm](https://github.com/joelseverin/linux-wasm)
   by Joel Severin.
-- **BusyBox** 1.37.0, GPL-2.0: Alpine Linux's `busybox-static` package
+- **BusyBox** 1.38.0, GPL-2.0: Alpine Linux's `busybox-static` package
   (pinned in [base/pins.sh](base/pins.sh)), in the base
   initramfs. Its source is at <https://busybox.net> and in Alpine's
   [aports](https://gitlab.alpinelinux.org/alpine/aports/-/tree/master/main/busybox).

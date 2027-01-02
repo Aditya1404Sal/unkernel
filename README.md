@@ -95,7 +95,7 @@ overlayfs, behaves as it does on a server, because it runs the same code.
 ## 🧰 What you can do with it
 
 - **[Carry a Linux shell anywhere](#-try-it-in-the-browser).** Alpine Linux
-  3.24 runs in Chrome, Edge, Firefox and Safari, including on phones. Install
+  3.25 runs in Chrome, Edge, Firefox and Safari, including on phones. Install
   anything with `apk add` from Alpine's regular mirrors. Type a command that
   isn't installed, such as `htop`, and its package is installed for you. apk
   starts with only the `main` repository, because it is about 4x faster that

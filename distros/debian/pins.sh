@@ -6,12 +6,12 @@
 # Pinned to a commit of the dist-arm64v8 branch, whose files do not change;
 # DEBIAN_EPOCH is that build's snapshot.debian.org date
 # (rootfs.debuerreotype-epoch). DEBIAN_TARBALL=file overrides the download.
-DEBIAN_VERSION=13.7
-DEBIAN_EPOCH=20261116
-DEBIAN_ARTIFACTS_COMMIT=5994ab615f09f401eef80676e152b497e2a7b3ba
+DEBIAN_VERSION=13.8
+DEBIAN_EPOCH=20261218
+DEBIAN_ARTIFACTS_COMMIT=c6456e3451089a15330de6fa33c75d47fa1ef247
 DEBIAN_TARBALL_NAME="debian-trixie-slim-$DEBIAN_EPOCH-arm64.tar.gz"
 DEBIAN_URL="https://raw.githubusercontent.com/debuerreotype/docker-debian-artifacts/$DEBIAN_ARTIFACTS_COMMIT/trixie/slim/oci/blobs/rootfs.tar.gz"
-DEBIAN_SHA256=247b26a4519187bec80e4b91bfca39d2882f58e608b9ac5a8d753f860823fad8
+DEBIAN_SHA256=9ecb652be573c707bd41b8b97f2597c2edd52a5ca421b966f5c8fc8a118ba6ed
 # The package lists baked into the image (build.sh): main for arm64 of the
 # image's three suites, as snapshot.debian.org has them at DEBIAN_EPOCH (the
 # snapshot URLs in the image's debian.sources). One line per file: archive,
@@ -24,20 +24,20 @@ DEBIAN_SHA256=247b26a4519187bec80e4b91bfca39d2882f58e608b9ac5a8d753f860823fad8
 # exact).
 DEBIAN_LISTS_SNAPSHOT="${DEBIAN_EPOCH}T000000Z"
 DEBIAN_LISTS="
-debian          trixie          InRelease                    0584fba32e13e0ab8285fb16c27adea1ec03a73669c18702821094fd6ca86675 1789199950
-debian          trixie          main/binary-arm64/Packages.xz be16b37b2f740f066ea93d35d56f04f94d63693e5a3eb421b052bf86fae75bcd 1789198192
-debian          trixie-updates  InRelease                    5abd14276db149bdebbf10107692f7dbd400e50847d746c71802488042c71412 1794774556
+debian          trixie          InRelease                    bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870 1795252774
+debian          trixie          main/binary-arm64/Packages.xz 5b9a010e6730e4019e90fcb81c92ad59f061955890d691b7d111637d3f8d3dab 1795250491
+debian          trixie-updates  InRelease                    4d0ac917d1bc088ab2e6ed2cacb58b87aadb9f19352e3543f80fef76fefa115d 1797538497
 debian          trixie-updates  main/binary-arm64/Packages.xz eea860c5dea11680e64299adb2736c2367c4235763a66f2b70ca61ce1b51978a 1793887066
-debian-security trixie-security InRelease                    787ce8d47494fb7cc048bfb42bf46fa8672f3fb9dede9b02e4120a128bfcb732 1794781098
-debian-security trixie-security main/binary-arm64/Packages.xz da10b3ed199a5577402efafbbef2428fb9724168c8bdfd8768efaf17340a67fb 1794781098
+debian-security trixie-security InRelease                    1b3de5bf429f8d0cb1408dfee43717c288725dcb1c28f223288f822ead80bd5f 1797544424
+debian-security trixie-security main/binary-arm64/Packages.xz 6b3378e14f52c7561f36681ea45ff603de81fbb537cfba8b5ae153c4401ce6e5 1797544424
 "
 # The Contents files the command -> package map (/usr/lib/kw-commands) is
 # made from, of trixie main at the same snapshot: path under dists/trixie/
 # and SHA-256. Contents-arm64 has no arch:all packages; Contents-all has
 # them. The other two suites' are empty.
 DEBIAN_CONTENTS="
-main/Contents-arm64.gz 276dbed691664effd4be91435f7e0d1552f0ab645c0aa0397de9ba5900e13b74
-main/Contents-all.gz   0c2e2d099588073221d6eebb0a84e950f1728818faf527de9034d0116f7a8221
+main/Contents-arm64.gz 2815863112604e36e8a4a4903cd5c7012e0a2ee99ce5e894c8fdbaa0fb5053f5
+main/Contents-all.gz   6e22294506feb918d3cd53c3296512911c2fb7ce6bb695d8ee6020a452b39094
 "
 # wland's relay (https://github.com/pithings/wland, MPL-2.0 AND MIT): the
 # static aarch64 wlandr of a wland release, installed as /usr/lib/kw/wlandr

@@ -88,7 +88,7 @@ The API differs from 0.13-0.15. Examples of all of these are in
 ## Pinned downloads
 
 The kernel base commit and the LLVM tag and commit are in build.sh, and
-so is the SHA-256 sum for Binaryen 134.a; the guest's (the Alpine 3.24.4 aarch64
+so is the SHA-256 sum for Binaryen 134.a; the guest's (the Alpine 3.25.1 aarch64
 minirootfs, Debian, busybox-static, erofs-utils, lz4, zstd) in
 `base/pins.sh` and `distros/**/pins.sh` (erofs-utils is patched: `distros/tools/erofs-utils-patches/`,
 data in tar order and the metadata zone in front, for the distro images'

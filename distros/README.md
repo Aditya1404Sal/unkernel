@@ -70,7 +70,7 @@ error.
 the images of the output directory; a release publishes it with them:
 
 ```json
-{ "distros": [{ "name": "alpine", "file": "alpine.erofs", "size": 4317184, "sha256": "<hex>", "image": "alpine-3.24.4-<hash>" }] }
+{ "distros": [{ "name": "alpine", "file": "alpine.erofs", "size": 4317184, "sha256": "<hex>", "image": "alpine-3.25.1-<hash>" }] }
 ```
 
 One entry per distro: `NAME.erofs`, or `NAME.ext4` without one; Alpine
