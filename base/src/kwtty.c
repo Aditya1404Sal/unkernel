@@ -47,9 +47,8 @@
  *                            127.0.0.1:port before OPENED; the other options
  *                            are ignored), 7 USER (the user to run as: a
  *                            name, or a uid in decimal; empty: the default
- *                            user; without USER the session is root's, as
- *                            before the option, so a host that does not
- *                            know it keeps its sessions), 8 DETACH (u32
+ *                            user; without USER the session is root's),
+ *                            8 DETACH (u32
  *                            timeout in ms, 0 for 60 s, then the session id:
  *                            1 to 64 of A-Z a-z 0-9 . _ -; a detachable
  *                            session, below; refused with PIPES, ignored
@@ -277,8 +276,8 @@ static int cpu_count(const char *s)
  * An SMP kernel brings its other CPUs up once boot is done (arch/wasm smp.c,
  * kw.smp): ask it to bring them up now via kw_smp_bringup and serve once they
  * are online and active, so that a program the host starts right after boot
- * sees every CPU (nproc). Falls back to polling every 25 ms on older kernels
- * without the parameter. Polls at most 10 s, but the write returns only once
+ * sees every CPU (nproc). (A UP kernel has no such parameter, and its one CPU
+ * is online.) Polls at most 10 s, but the write returns only once
  * the kernel has tried every CPU (up to 30 s for one that does not come up);
  * the host retries its connection meanwhile. Not with nosmp, kw.smp=boot or
  * a maxcpus= other than NR_CPUS (which the kernel takes as none): the kernel

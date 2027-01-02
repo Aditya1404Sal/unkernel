@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 // The suspended session: Suspend (Ctrl-A z, KW.suspend()) saves the running
 // machine with the SDK's snapshot({ commit }) and keeps it here, in
-// IndexedDB "kwsnap:session-v2" (its own database, older versions are
+// IndexedDB "kwsnap:session-v3" (its own database, older versions are
 // deleted on first use; the data disk's kwdisk:kwdata-v1 is never touched
 // here); the next load resumes it where it can
 // (boot.ts). One session at a time: "meta" (small, read to decide
@@ -30,7 +30,7 @@
 import { decodeSnapshot, encodeSnapshot, type DiskSnapshotState, type KernelSnapshot } from "./sdk.ts";
 
 const DB_PREFIX = "kwsnap:session-v";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const DB = `${DB_PREFIX}${DB_VERSION}`;
 const STORE = "session";
 
@@ -54,8 +54,8 @@ export interface SessionMeta {
 	saved: number;
 	/** The page's kernel that ran it, UP or SMP (a hashed asset URL in builds: another release cannot resume it). */
 	kernelUrl: string;
-	/** CPUs it ran on, which a resume needs (KernelSnapshot.cpus); absent in sessions from before SMP ones: 1. */
-	cpus?: number;
+	/** CPUs it ran on, which a resume needs (KernelSnapshot.cpus). */
+	cpus: number;
 	/** Linux's banner of the kernel that saved it. */
 	fingerprint: string;
 	memoryMiB: number;
@@ -66,7 +66,7 @@ export interface SessionMeta {
 	/** Encoded size in bytes. */
 	bytes: number;
 	/** What the console showed last (the guest's output, from a line start), shown again on resume. */
-	screen?: string;
+	screen: string;
 	/** Saved in worker mode (either mode can resume it). */
 	worker: boolean;
 	/**
@@ -76,20 +76,18 @@ export interface SessionMeta {
 	 * (snapshotDiskMismatch(), the snapshot's first disk), in worker mode the
 	 * worker checks it.
 	 */
-	distro?: { name: string; url: string } | null;
-	/** The guest preview's Browser window open at the suspend (preview.ts previewState()), opened again on resume once its port answers (minimized if it was; fill: from older records, ignored). */
-	preview?: { port: number; path?: string; shown: boolean; fill?: boolean } | null;
+	distro: { name: string; url: string } | null;
+	/** The guest preview's Browser window open at the suspend (preview.ts previewState()), opened again on resume once its port answers (minimized if it was). */
+	preview: { port: number; path: string; shown: boolean } | null;
 	/**
 	 * The terminals 1-9 open at the suspend whose sessions are in the
 	 * snapshot (wterms.ts saved(): number, name, session id; the Terminal
 	 * window it was a tab of, from 1 for the console's, and whether it was
-	 * that window's shown tab, both absent in older records: the console's
-	 * window), opened and attached again on resume; absent in sessions from
-	 * before them. Named "windows" (and win below) as records have them.
+	 * that window's shown tab), opened and attached again on resume.
 	 */
-	windows?: Array<{ n: number; name: string; tty: boolean; id: string; win?: number; shown?: boolean }>;
+	windows: Array<{ n: number; name: string; tty: boolean; id: string; win: number; shown: boolean }>;
 	/** The current terminal at the suspend (0: the console), shown again on resume. */
-	win?: number;
+	win: number;
 }
 
 export interface SessionDevices {
@@ -97,16 +95,16 @@ export interface SessionDevices {
 	sound: boolean;
 	net: boolean;
 	data: boolean;
-	/** Guest GL (the GL option; its kw.gl=1 is in the saved kernel's command line); absent in sessions saved before: off. */
-	gl?: boolean;
-	/** The virtio-gpu device that comes with guest GL (?gpu=0: none); absent in sessions saved before: off. */
-	gpu?: boolean;
-	/** kwshm, for the Wayland desktop (wayland.ts); absent in sessions saved before: off. */
-	shm?: boolean;
-	/** Capture on the sound card (?mic=0: none); absent in sessions saved before: off. */
-	mic?: boolean;
-	/** The camera (?cam=0: none); absent in sessions saved before: off. */
-	cam?: boolean;
+	/** Guest GL (the GL option; its kw.gl=1 is in the saved kernel's command line). */
+	gl: boolean;
+	/** The virtio-gpu device that comes with guest GL (?gpu=0: none). */
+	gpu: boolean;
+	/** kwshm, for the Wayland desktop (wayland.ts). */
+	shm: boolean;
+	/** Capture on the sound card (?mic=0: none). */
+	mic: boolean;
+	/** The camera (?cam=0: none). */
+	cam: boolean;
 }
 
 const reqP = <T>(r: IDBRequest<T>): Promise<T> =>
@@ -167,7 +165,7 @@ export async function loadSession(): Promise<KernelSnapshot> {
 export async function saveSession(snap: KernelSnapshot, meta: Omit<SessionMeta, "fingerprint" | "memoryMiB" | "cpus" | "disks" | "bytes">, signal?: AbortSignal): Promise<number> {
 	const bytes = encodeSnapshot(snap);
 	const blob = new Blob([bytes as Uint8Array<ArrayBuffer>]);
-	const full: SessionMeta = { ...meta, fingerprint: snap.fingerprint, memoryMiB: snap.memory.byteLength / 1048576, cpus: snap.cpus ?? 1, disks: snap.disks, bytes: bytes.length };
+	const full: SessionMeta = { ...meta, fingerprint: snap.fingerprint, memoryMiB: snap.memory.byteLength / 1048576, cpus: snap.cpus, disks: snap.disks, bytes: bytes.length };
 	await run("readwrite", (s) => {
 		s.put(blob, "bytes");
 		s.put(full, "meta");
@@ -184,9 +182,6 @@ export async function clearSession(saved?: number): Promise<void> {
 	});
 }
 
-/** The CPUs a session needs (sessions from before SMP ones have none: 1). */
-export const sessionCpus = (m: SessionMeta): number => (Number.isInteger(m.cpus) && m.cpus! > 1 ? m.cpus! : 1);
-
 /**
  * Why `m` cannot be resumed with these options, this kernel (the page's UP
  * or SMP one, whichever runs the session's CPU count) and this distro
@@ -194,14 +189,14 @@ export const sessionCpus = (m: SessionMeta): number => (Number.isInteger(m.cpus)
  */
 export function sessionMismatch(m: SessionMeta, kernelUrl: string | null, devices: SessionDevices, distro: { name: string; url: string } | null): string | null {
 	if (m.kernelUrl !== kernelUrl) return "it was saved by another kernel release";
-	const was = m.distro ?? null;
+	const was = m.distro;
 	if ((was?.url ?? null) !== (distro?.url ?? null)) {
 		if (was && distro && was.name === distro.name) return `it was saved on another build of the ${was.name} image (${was.url}; now ${distro.url})`;
 		return `it was saved on ${was ? `the ${was.name} image` : "no distro image"}, this boot runs ${distro ? `the ${distro.name} image` : "none"} (Options, Distro)`;
 	}
 	const names: Record<keyof SessionDevices, string> = { display: "Display", sound: "Sound", net: "Network", data: "Data disk", gl: "Guest GL", gpu: "virtio-gpu (?gpu=0)", shm: "kwshm (the Wayland desktop)", mic: "Microphone", cam: "Camera" };
 	for (const k of Object.keys(names) as Array<keyof SessionDevices>)
-		if (!!m.devices[k] !== !!devices[k]) return `it was saved with ${names[k]} ${m.devices[k] ? "on" : "off"} (Options)`;
+		if (m.devices[k] !== devices[k]) return `it was saved with ${names[k]} ${m.devices[k] ? "on" : "off"} (Options)`;
 	return null;
 }
 

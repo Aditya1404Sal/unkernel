@@ -87,11 +87,8 @@ export interface KernelSnapshot {
 	version: 1;
 	/** The kernel build it came from (Kernel.fingerprint); restore refuses another. */
 	fingerprint: string;
-	/**
-	 * CPUs the machine had (absent: 1, as in snapshots from before SMP
-	 * ones). A restore needs the same number: each task is held on its CPU.
-	 */
-	cpus?: number;
+	/** CPUs the machine had. A restore needs the same number: each task is held on its CPU. */
+	cpus: number;
 	memory64: boolean;
 	/**
 	 * All of the kernel's memory; the pages it reported free are zero. One of
@@ -108,13 +105,12 @@ export interface KernelSnapshot {
 	input: Uint8Array;
 	/** The disks, in order (/dev/wda, wdb, ...); a fork needs the same base images. */
 	disks: DiskSnapshotState[];
-	/** The other devices (empty in snapshots from before devices were saved). */
+	/** The other devices (DeviceSnapshots): the ones the machine had. */
 	devices: DeviceSnapshots;
 	/**
 	 * The detachable terminal sessions (PtyOptions.detachable) the host had
 	 * open at the snapshot point; attach() each in the restored machine
-	 * within its detachTimeout. Absent when there were none (and in
-	 * snapshots from before them).
+	 * within its detachTimeout. Absent when there were none.
 	 */
 	ttys?: TtySessionSnapshot[];
 }
@@ -266,7 +262,7 @@ export function snapshotDeviceMismatch(saved: DeviceSnapshots, present: Record<D
  * runs on.
  */
 export function snapshotCpuMismatch(saved: KernelSnapshot, cpus: number): string | null {
-	const had = Math.min(saved.cpus ?? 1, MAX_CPUS);
+	const had = Math.min(saved.cpus, MAX_CPUS);
 	cpus = Math.min(cpus, MAX_CPUS);
 	if (had === cpus) return null;
 	return `the snapshot has ${had} CPU${had === 1 ? "" : "s"}, this machine has ${cpus}`;
@@ -484,7 +480,6 @@ export function restoreSnapshotMemory(dst: Uint8Array, src: Uint8Array, dstUsedE
  * of the memory as a u32 chunk index and its bytes. Little-endian. Version
  * 2 files append the CowDisk overlays (encodeOverlay) in disk order, with
  * their lengths in the header; this is where their blocks are copied.
- * A header without `cpus` (files from before SMP snapshots) decodes as one CPU.
  */
 export function encodeSnapshot(s: KernelSnapshot): Uint8Array {
 	const mem = s.memory;
@@ -503,7 +498,7 @@ export function encodeSnapshot(s: KernelSnapshot): Uint8Array {
 		return { ...state, overlayBytes: o.byteLength };
 	});
 	const header = encoder.encode(JSON.stringify({
-		version: overlayBytes ? 2 : s.version, fingerprint: s.fingerprint, cpus: s.cpus ?? 1, memory64: s.memory64, memoryBytes: mem.byteLength,
+		version: overlayBytes ? 2 : s.version, fingerprint: s.fingerprint, cpus: s.cpus, memory64: s.memory64, memoryBytes: mem.byteLength,
 		freeBytes: s.freeBytes ?? 0, monotonicMs: s.monotonicMs, consoleSize: s.consoleSize, inputBytes: s.input.length, chunks: chunks.length,
 		disks, devices: s.devices, ...(s.ttys?.length ? { ttys: s.ttys } : {}),
 	}));
@@ -540,6 +535,8 @@ export function decodeSnapshot(bytes: Uint8Array): KernelSnapshot {
 	const h = JSON.parse(decoder.decode(bytes.subarray(p, p + hlen)));
 	p += hlen;
 	if (h.version !== 1 && h.version !== 2) throw new Error(`unsupported snapshot version ${h.version}`);
+	if (!Number.isInteger(h.cpus) || h.cpus < 1) throw new Error(`snapshot: invalid CPU count ${h.cpus}`);
+	if (!h.devices || typeof h.devices !== "object") throw new Error("snapshot: its header has no devices");
 	const input = bytes.slice(p, p + h.inputBytes);
 	p += h.inputBytes;
 	const memory = newSnapshotMemory(h.memoryBytes);
@@ -564,6 +561,6 @@ export function decodeSnapshot(bytes: Uint8Array): KernelSnapshot {
 		if (p !== bytes.length || !disks.some((d) => d.overlay)) throw new Error("snapshot: invalid disk overlay data");
 	}
 	const ttys = Array.isArray(h.ttys) ? (h.ttys as TtySessionSnapshot[]).filter((t) => t && typeof t.id === "string") : [];
-	return { version: 1, fingerprint: h.fingerprint, cpus: Number.isInteger(h.cpus) && h.cpus > 1 ? h.cpus : 1, memory64: h.memory64, memory, freeBytes: h.freeBytes ?? 0, monotonicMs: h.monotonicMs, consoleSize: h.consoleSize, input,
-		disks, devices: h.devices && typeof h.devices === "object" ? h.devices : {}, ...(ttys.length ? { ttys } : {}) };
+	return { version: 1, fingerprint: h.fingerprint, cpus: h.cpus, memory64: h.memory64, memory, freeBytes: h.freeBytes ?? 0, monotonicMs: h.monotonicMs, consoleSize: h.consoleSize, input,
+		disks, devices: h.devices, ...(ttys.length ? { ttys } : {}) };
 }

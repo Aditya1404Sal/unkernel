@@ -215,11 +215,11 @@ const NO_FLIP_ENGINES = new Set(["wgpu-hal", "DXVK"]);
 
 /**
  * The protocol versions this host serves (graphics/kwvk/PROTOCOL.md, "Versions"): an ICD
- * of any version from VK_VERSION_MIN to VK_VERSION, as its hello says. A
- * distro image's ICD may be older than the SDK.
+ * of any version from VK_VERSION_MIN to VK_VERSION, as its hello says (a
+ * distro image's ICD may be older than the SDK).
  */
 export const VK_VERSION = 2;
-export const VK_VERSION_MIN = 1;
+export const VK_VERSION_MIN = 2;
 
 /** Limits on what one guest stream may make the host hold (the guest is untrusted). */
 export const VK_MAX_FRAME = 1 << 28;
@@ -637,8 +637,8 @@ export class Conn implements VkConnection {
 	lastPresented?: VkPresentInfo;
 	/** the high 32 bits of this connection's external ids (hello reply), 0 before the hello */
 	token = 0;
-	/** the subgroup size the guest reports (hello): compute stages get their subgroup builtins for it; an ICD that asks nothing reports 1 */
-	subgroupSize = 1;
+	/** the subgroup size the guest reports (hello): compute stages get their subgroup builtins for it */
+	subgroupSize = VK_SUBGROUP_SIZE;
 	/** the app's engine draws with negative viewport heights (hello's engineName): vertex stages are translated without the y flip first */
 	noFlip = false;
 	/** samplers made that a GPUSampler cannot express (vk-sampler.ts) */
@@ -1676,7 +1676,7 @@ export class Conn implements VkConnection {
 			if (msg.r && !UNUSABLE.test(why)) throw new Error(why); // fail() logs and answers err
 			this.stats.errors++;
 			this.log(`kwvk: ${msg.op} (pipeline ${msg.id}): ${why}`);
-			// an ICD without replies: binding it fails the submit
+			// (without a reply: binding it fails the submit)
 			return msg.r ? { json: { unusable: why } } : undefined;
 		});
 		if (msg.r) return { defer };
@@ -2093,10 +2093,9 @@ const handlers: Record<string, Handler> = {
 		if (version > VK_VERSION) return void c.refuse(msg, `the ICD speaks protocol version ${version}, ${serves}: update the SDK`);
 		const dev = c.dev;
 		// the ICD reports what this reply says: the size it asked for
-		// (KWVK_SUBGROUP_SIZE), else the host's; an older ICD asks nothing
-		// and reports 1
+		// (KWVK_SUBGROUP_SIZE), else the host's
 		const want = msg.subgroupSize;
-		if (want !== undefined) c.subgroupSize = Number.isInteger(want) && want >= 1 && want <= 128 && !(want & (want - 1)) ? want : VK_SUBGROUP_SIZE;
+		c.subgroupSize = Number.isInteger(want) && want >= 1 && want <= 128 && !(want & (want - 1)) ? want : VK_SUBGROUP_SIZE;
 		// a hint only: a draw with the other orientation gets its variant then
 		c.engineName = typeof msg.engineName === "string" ? msg.engineName.slice(0, 64) : "";
 		c.noFlip = NO_FLIP_ENGINES.has(c.engineName);
@@ -2116,8 +2115,8 @@ const handlers: Record<string, Handler> = {
 		return {
 			json: {
 				version,
-				// version 1 is the hello without negotiation: its reply has no range
-				...(version >= 2 ? { minVersion: VK_VERSION_MIN, maxVersion: VK_VERSION } : {}),
+				minVersion: VK_VERSION_MIN,
+				maxVersion: VK_VERSION,
 				adapter: { vendor: ai.vendor || "", architecture: ai.architecture || "", device: ai.device || "", description: ai.description || "" },
 				limits,
 				features,
@@ -2254,7 +2253,7 @@ const handlers: Record<string, Handler> = {
 		if ((msg.samples || 1) > 1 && formatCaps(listed, c.dev.features ?? new Set()) & CAP_ONE_SAMPLE) throw new VkResultError(`an image of VkFormat ${msg.format} with ${msg.samples} samples: WebGPU resolves no ${info.tex}`, VK_ERROR_FORMAT_NOT_SUPPORTED);
 		if ((msg.samples || 1) > 1 && msg.arrayLayers > 1) throw new VkResultError(`an image of ${msg.samples} samples and ${msg.arrayLayers} layers: WebGPU has no multisampled array textures`, VK_ERROR_FORMAT_NOT_SUPPORTED);
 		const linear = msg.tiling === 1 && msg.linearBuffer !== undefined;
-		if (msg.tiling === 1 && !linear) c.log("kwvk: vkCreateImage: linear tiling without linearBuffer (an older ICD) is treated as optimal");
+		if (msg.tiling === 1 && !linear) c.log("kwvk: vkCreateImage: linear tiling without linearBuffer is treated as optimal");
 		let pitch = 0;
 		let lsize = 0;
 		if (linear) {

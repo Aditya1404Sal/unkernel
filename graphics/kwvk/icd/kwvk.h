@@ -15,10 +15,9 @@
 #include <stdint.h>
 
 /* The protocol versions this ICD speaks (graphics/kwvk/PROTOCOL.md, "Versions"):
- * the newest, which its hello asks for, and the oldest host it still works
- * with. */
+ * the newest, which its hello asks for, and the oldest. */
 #define KWVK_VERSION 2
-#define KWVK_VERSION_MIN 1
+#define KWVK_VERSION_MIN 2
 
 #define KW_EXPORT __attribute__((visibility("default")))
 
@@ -107,14 +106,12 @@ struct kw_physical_device {
 	uint32_t max2d;
 	uint32_t timestamp_bits;
 	int f16;
-	int vertex_layer; /* the hello's vertexLayer: vertex stages may write gl_Layer */
 	int dxvk; /* DXVK's device: reports the features it requires that WebGPU lacks (pd_init) */
 	uint64_t max_alloc;
 	char adapter[128]; /* the WebGPU adapter, for driverInfo */
 	uint64_t max_buffer; /* WebGPU's maxBufferSize */
 	uint32_t ext_token; /* the hello's external.token: the host resolves external buffers (0: it does not) */
-	uint32_t subgroup_size; /* the hello's subgroupSize (1 without it) */
-	int submit_readback; /* the hello's submitReadback: a submit may carry readback (graphics/kwvk/PROTOCOL.md, Amendments, "Readback at submit") */
+	uint32_t subgroup_size; /* the hello's subgroupSize */
 };
 struct kw_instance {
 	VK_LOADER_DATA loader;

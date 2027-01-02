@@ -47,7 +47,7 @@
 //   ones (saved(): number, name, session id, which Terminal window they were
 //   tabs of and whether shown there) in the session record, and the resume
 //   opens them again with the same numbers and names, as tabs grouped as
-//   they were (older records: all in the console's window), and
+//   they were, and
 //   attach()es each (reattach()); kwtty replays the session's recent
 //   output into the fresh terminal and makes a full-screen program redraw.
 //   A session that is gone (not attached within kwtty's 60 s) gives a tty N
@@ -214,7 +214,7 @@ export interface TerminalsOptions {
 	autoFocus: boolean;
 }
 
-/** A terminal as the session record keeps it across a suspend (SessionMeta.windows: the record's names stay, so saved sessions load). */
+/** A terminal as the session record keeps it across a suspend (SessionMeta.windows). */
 export interface SavedTerminal {
 	n: number;
 	name: string;
@@ -222,10 +222,10 @@ export interface SavedTerminal {
 	tty: boolean;
 	/** Its session's id (Pty.sessionId), for attach(). */
 	id: string;
-	/** The Terminal window it was a tab of, from 1 (the console's); absent in older records: 1. */
-	win?: number;
+	/** The Terminal window it was a tab of, from 1 (the console's). */
+	win: number;
 	/** It was that window's shown tab. */
-	shown?: boolean;
+	shown: boolean;
 }
 
 export interface Terminals extends TerminalsApi {
@@ -599,16 +599,15 @@ export function createTerminals(opts: TerminalsOptions): Terminals {
 				.map((t) => ({ n: t.n, name: t.name, tty: t.tty, id: t.session!.sessionId!, win: windowIndex(t.n) || 1, shown: windowOf(t.n)?.active === t.n }));
 		},
 		reattach(list, current) {
-			/** Saved Terminal window number (2 and up) to the Terminal window opened for it now; 1 (and older records) is the console's. */
+			/** Saved Terminal window number (2 and up) to the Terminal window opened for it now; 1 is the console's. */
 			const made = new Map<number, string>();
 			for (const sw of list) {
 				if (!Number.isInteger(sw?.n) || sw.n < 1 || sw.n > MAX_TERMINALS || terms.has(sw.n) || typeof sw.id !== "string") continue;
-				const k = Number.isInteger(sw.win) && sw.win! > 1 ? sw.win! : 1;
-				const where = k === 1 ? CONSOLE_WIN : made.get(k) ?? "new";
+				const where = sw.win === 1 ? CONSOLE_WIN : made.get(sw.win) ?? "new";
 				// A failure stays in its tab (open() shows it).
 				open({ at: sw.n, name: sw.tty ? undefined : String(sw.name), attach: sw.id, select: sw.n === current, window: where }).catch(() => {});
 				const tw = windowOf(sw.n);
-				if (where === "new" && tw) made.set(k, tw.id);
+				if (where === "new" && tw) made.set(sw.win, tw.id);
 			}
 			for (const sw of list) if (sw?.shown && sw.n !== current && terms.has(sw.n)) showTab(sw.n);
 		},

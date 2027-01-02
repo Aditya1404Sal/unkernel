@@ -760,9 +760,6 @@ export interface ShmFile {
 	readonly closed: Promise<ShmCloseReason>;
 }
 
-/** @deprecated Every ShmFile has views() now (ShmFile.inPlace says where it works). */
-export type InlineShmFile = ShmFile;
-
 /** The surface both inline and worker mode give as `vm.shm`. */
 export interface Shm<F extends ShmFile = ShmFile> {
 	/**

@@ -478,9 +478,7 @@ export class Kernel {
 	snapshotHeld = false;
 	/** While snapshotHeld: settles once the sealed disks are durable (true) or failed (false); sync() answers with it. */
 	heldDurable: Promise<boolean> | null = null;
-	/** The kernel reports the syncs IRQ_SYNC runs (wasm_sync_begin, wasm_sync_end); an older one does not. */
-	syncReports: boolean;
-	/** Those syncs, counted as they begin and end (requestSync()). */
+	/** The syncs IRQ_SYNC runs, counted as they begin and end (wasm_sync_begin, wasm_sync_end; requestSync()). */
 	syncs = new FlushTracker();
 	syncRunning = 0;
 	/**
@@ -598,7 +596,6 @@ export class Kernel {
 		this.sound = new SoundHost({ enabled: opts.sound, capture: opts.soundIn, memory: () => this.memory, log: this.log });
 		this.camera = new CameraHost({ enabled: opts.camera, store: opts.cameraStore, memory: () => this.memory, log: this.log });
 		this.vsock = new VsockDevice({ enabled: opts.vsock, memory: () => this.memory, raise: () => this.raiseIrq(IRQ_VSOCK), onPacket: opts.onVsockPacket, onInit: opts.onVsockInit });
-		this.syncReports = WebAssembly.Module.imports(opts.module).some((i) => i.module === "unkernel" && i.name === "wasm_sync_end");
 		this.shm = new ShmDevice({
 			enabled: opts.shm, memory: () => this.memory, raise: () => this.raiseIrq(IRQ_SHM),
 			driver: WebAssembly.Module.imports(opts.module).some((i) => i.module === "unkernel" && i.name === "wasm_driver_shm_init"),
@@ -1015,12 +1012,10 @@ export class Kernel {
 	 * began after this call, which writes back every file system and flushes
 	 * the disk of each writable one, and the newest flush of every persistent
 	 * disk (BlockDevice.persistent, with flushSeq and whenFlushed) has
-	 * succeeded. A kernel that does not report its syncs (syncReports) gets a
-	 * flush of every persistent disk issued after this call instead, which an
-	 * unrelated flush of the guest can answer before the sync has written
-	 * back. Resolves true then, or false after `timeout` ms; on a timeout the
-	 * bit is cleared here, since a kernel without IRQ_SYNC support never
-	 * clears it. Resolves true at once when no disk is persistent.
+	 * succeeded. Resolves true then, or false after `timeout` ms; on a timeout
+	 * the bit is cleared here, so that a kernel that has not taken the request
+	 * does not sync for it later. Resolves true at once when no disk is
+	 * persistent.
 	 */
 	requestSync({ timeout = 3000 }: { timeout?: number } = {}): Promise<boolean> {
 		const disks = this.block.disks.filter((d) => d.persistent && typeof d.whenFlushed === "function");
@@ -1032,12 +1027,9 @@ export class Kernel {
 		// Held at a snapshot point: the disks were sealed there and nothing has run since.
 		if (this.snapshotHeld && this.heldDurable) return this.heldDurable;
 		const after = this.syncs.flushSeq;
-		const marks = disks.map((d) => d.flushSeq ?? 0);
 		this.setIrqBits(1 << IRQ_SYNC);
 		this.wake();
-		const written = this.syncReports
-			? this.syncs.whenFlushed(after).then(() => Promise.all(disks.map((d) => d.whenFlushed!((d.flushSeq ?? 0) - 1))))
-			: Promise.all(disks.map((d, i) => d.whenFlushed!(marks[i]!)));
+		const written = this.syncs.whenFlushed(after).then(() => Promise.all(disks.map((d) => d.whenFlushed!((d.flushSeq ?? 0) - 1))));
 		return new Promise((resolve) => {
 			const timer = setTimeout(() => {
 				if (!this.result) this.clearIrqBits(1 << IRQ_SYNC);
@@ -1515,9 +1507,9 @@ export class Kernel {
 		if (restore) {
 			// A disk that changed since the snapshot would not match the restored caches.
 			const why = snapshotCpuMismatch(restore, this.cpus)
-				?? snapshotDiskMismatch(restore.disks ?? [], this.block.disks)
-				?? snapshotDeviceMismatch(restore.devices ?? {}, this.devicesPresent(), this.opts.net?.mac)
-				?? (this.camera.enabled ? this.camera.restoreMismatch(restore.devices?.camera) : null);
+				?? snapshotDiskMismatch(restore.disks, this.block.disks)
+				?? snapshotDeviceMismatch(restore.devices, this.devicesPresent(), this.opts.net?.mac)
+				?? (this.camera.enabled ? this.camera.restoreMismatch(restore.devices.camera) : null);
 			if (why) throw new Error(`snapshot: ${why}`);
 			// Check every overlay now; they are loaded only once the restore cannot fail (after loadSnapshot), so that a refused restore leaves the caller's disks as they were.
 			// A loop, not a closure: one would keep `restore`, and with it the snapshot's memory, as long as the kernel runs.

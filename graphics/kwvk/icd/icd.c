@@ -225,8 +225,7 @@ static API VkResult CALL kw_vkEnumerateDeviceExtensionProperties(VkPhysicalDevic
 		all[n++] = (VkExtensionProperties){VK_KHR_SHADER_FLOAT16_INT8_EXTENSION_NAME, 1};
 	all[n++] = (VkExtensionProperties){VK_KHR_16BIT_STORAGE_EXTENSION_NAME, 1};
 	all[n++] = (VkExtensionProperties){VK_KHR_8BIT_STORAGE_EXTENSION_NAME, 1};
-	if (PD(pd)->vertex_layer)
-		all[n++] = (VkExtensionProperties){VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME, 1};
+	all[n++] = (VkExtensionProperties){VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME, 1};
 	all[n++] = (VkExtensionProperties){VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME, 12};
 	if (PD(pd)->dxvk)
 		all[n++] = (VkExtensionProperties){VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME, 1};
@@ -317,19 +316,14 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
 	memcpy(p->pipelineCacheUUID, "kwvk-webgpu-0001", 16);
 
 	/* The subgroup size: what the host translates the subgroup builtins for
-	 * (graphics/kwvk/PROTOCOL.md, Amendments, "Subgroup size"); an older host says
-	 * nothing and gets 1, as before (KWVK_SUBGROUP_SIZE then has no effect). */
+	 * (graphics/kwvk/PROTOCOL.md, Amendments, "Subgroup size"). */
 	{
 		double sg = js_num(js_get(rep->json, "subgroupSize"), 1);
 		uint32_t n = sg >= 1 && sg <= 128 ? (uint32_t)sg : 1;
 		pd->subgroup_size = n & (n - 1) ? 1 : n;
-		uint32_t want = kw_subgroup_request();
-		if (want && want != pd->subgroup_size)
-			kw_err("KWVK_SUBGROUP_SIZE=%u: the host did not take it (an older host); the subgroup size reported is %u", want, pd->subgroup_size);
 	}
 	/* the host turns swapchain images into a page compositor's pictures (wsi.c, external buffers) */
 	pd->ext_token = (uint32_t)js_num(js_get(js_get(rep->json, "external"), "token"), 0);
-	pd->submit_readback = js_num(js_get(rep->json, "submitReadback"), 0) == 1;
 	uint32_t t2 = lim(L, "maxTextureDimension2D", 8192);
 	pd->max2d = t2;
 	l->maxImageDimension1D = lim(L, "maxTextureDimension1D", 8192);
@@ -339,11 +333,11 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
 	l->maxImageArrayLayers = lim(L, "maxTextureArrayLayers", 256);
 	/* texel buffers: the host's formats and limit; a view's offset is a
 	 * multiple of 16 (the host binds from the storage alignment below it
-	 * and tells the shader the rest); none from an older host */
+	 * and tells the shader the rest) */
 	{
 		const char *tb = js_get(rep->json, "texelBuffers");
 		double me = js_num(js_get(tb, "maxElements"), 0);
-		l->maxTexelBufferElements = tb && me >= 65536 ? (me > 4294967295.0 ? 0xffffffffu : (uint32_t)me) : 65536;
+		l->maxTexelBufferElements = me >= 65536 ? (me > 4294967295.0 ? 0xffffffffu : (uint32_t)me) : 65536;
 		const char *tf = js_get(tb, "formats"), *tk, *tv, *tq = tf;
 		size_t tkl;
 		while (tq && (tq = js_member(tq, &tk, &tkl, &tv))) {
@@ -351,7 +345,7 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
 			if (n > 0 && n < 256)
 				pd->texelcaps[n] = (uint8_t)js_num(tv, 0);
 		}
-		l->minTexelBufferOffsetAlignment = tb ? 16 : 256;
+		l->minTexelBufferOffsetAlignment = 16;
 	}
 	l->maxUniformBufferRange = lim(L, "maxUniformBufferBindingSize", 65536);
 	l->maxStorageBufferRange = lim(L, "maxStorageBufferBindingSize", 134217728);
@@ -478,9 +472,7 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
 	pd->f16 = HAS("shader-f16");
 	/* layered rendering from the vertex stage (graphics/kwvk/PROTOCOL.md, Amendments,
 	 * "Layer from the vertex stage") */
-	pd->vertex_layer = js_num(js_get(rep->json, "vertexLayer"), 0) != 0;
-	if (pd->vertex_layer)
-		pd->props.limits.maxFramebufferLayers = pd->props.limits.maxImageArrayLayers;
+	pd->props.limits.maxFramebufferLayers = pd->props.limits.maxImageArrayLayers;
 	if (HAS("timestamp-query")) {
 		l->timestampComputeAndGraphics = VK_TRUE;
 		pd->timestamp_bits = 64;
@@ -579,12 +571,10 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
 	m->memoryTypes[1].heapIndex = 1;
 }
 
-/* Open the link and agree on the highest protocol version, `version` or
- * below, that both sides speak (graphics/kwvk/PROTOCOL.md, "Versions"): the hello's
- * reply, or NULL (no link, or no common version, which is printed). A host that serves only older versions
- * refuses the hello with its range and ends the stream, so the next hello
- * goes over a new one. */
-static struct kw_reply *hello(const VkApplicationInfo *ai, int version, struct kw_link **out)
+/* Open the link and ask for the newest protocol version this ICD speaks
+ * (graphics/kwvk/PROTOCOL.md, "Versions"): the hello's reply, or NULL (no
+ * link, or a host that does not serve that version, which is printed). */
+static struct kw_reply *hello(const VkApplicationInfo *ai, struct kw_link **out)
 {
 	struct kw_link *l = link_open();
 	if (!l)
@@ -592,7 +582,7 @@ static struct kw_reply *hello(const VkApplicationInfo *ai, int version, struct k
 	struct jb b = {0};
 	/* the subgroup size to report: KWVK_SUBGROUP_SIZE, else 0 (the host's
 	 * choice); the reply says what the host translates for (pd_init) */
-	jb_printf(&b, "{\"op\":\"hello\",\"version\":%d,\"subgroupSize\":%u", version, kw_subgroup_request());
+	jb_printf(&b, "{\"op\":\"hello\",\"version\":%d,\"subgroupSize\":%u", KWVK_VERSION, kw_subgroup_request());
 	/* the engine's name: a hint for which way the app's viewports point,
 	 * so pipelines are made for that first (graphics/kwvk/PROTOCOL.md, Amendments,
 	 * "Y flip hint") */
@@ -610,16 +600,10 @@ static struct kw_reply *hello(const VkApplicationInfo *ai, int version, struct k
 	const char *err = js_get(rep->json, "err");
 	double got = js_num(js_get(rep->json, "version"), 0);
 	double lo = js_num(js_get(rep->json, "minVersion"), 0), hi = js_num(js_get(rep->json, "maxVersion"), 0);
-	/* a host that predates the negotiation answers 1, without a range */
-	if (!err && got >= KWVK_VERSION_MIN && got <= version) {
+	if (!err && got >= KWVK_VERSION_MIN && got <= KWVK_VERSION) {
 		kw_log("protocol version %.0f", got);
 		*out = l;
 		return rep;
-	}
-	if (err && hi >= KWVK_VERSION_MIN && hi < version) {
-		reply_free(rep);
-		link_close(l);
-		return hello(ai, (int)hi, out);
 	}
 	if (err && !hi) {
 		char why[768];
@@ -641,7 +625,7 @@ static API VkResult CALL kw_vkCreateInstance(const VkInstanceCreateInfo *ci, con
 	(void)a;
 	const VkApplicationInfo *ai = ci ? ci->pApplicationInfo : NULL;
 	struct kw_link *l;
-	struct kw_reply *rep = hello(ai, KWVK_VERSION, &l);
+	struct kw_reply *rep = hello(ai, &l);
 	if (!rep)
 		return VK_ERROR_INCOMPATIBLE_DRIVER;
 	struct kw_instance *inst = calloc(1, sizeof *inst);
@@ -725,7 +709,7 @@ static VkFormatFeatureFlags fmt_features(uint32_t c)
 
 /* what a linear-tiling image of a format with caps bit 128 can do: be
  * sampled, copied and blitted from (graphics/kwvk/PROTOCOL.md, Amendments,
- * "Linear-tiling images"); nothing without the bit (an older host) */
+ * "Linear-tiling images"); nothing without the bit */
 #define KW_CAP_LINEAR 128u
 /* images of one sample only (Amendments, "One sample only") */
 #define KW_CAP_ONE_SAMPLE 256u
@@ -4281,7 +4265,7 @@ static void submit_send(struct kw_device *d, struct kw_cmdbuf *const *cbs, uint3
 	uint32_t fast = 0;
 	if (f) {
 		f->seq = seq;
-		if (slow && d->pd->submit_readback)
+		if (slow)
 			submit_readback_list(d, f, &j);
 	}
 	JS(&j, "}");
@@ -4618,7 +4602,7 @@ static API void CALL kw_vkGetPhysicalDeviceFeatures2(VkPhysicalDevice pd, VkPhys
 			x->subgroupBroadcastDynamicId = VK_TRUE;
 			x->shaderFloat16 = PD(pd)->f16;
 			x->storageBuffer8BitAccess = VK_TRUE; /* emulated as u32 words too */
-			x->shaderOutputLayer = x->shaderOutputViewportIndex = PD(pd)->vertex_layer;
+			x->shaderOutputLayer = x->shaderOutputViewportIndex = VK_TRUE;
 			break;
 		}
 		case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES: {

@@ -568,11 +568,11 @@ export interface VirglGpuApi {
 	format(f: number): number;
 	fence(): number;
 	fencesDone(): number;
-	/** Host GL errors of guests' commands so far (GpuRendererStats.glErrors). Absent in a module from before it. */
-	glErrors?(): number;
+	/** Host GL errors of guests' commands so far (GpuRendererStats.glErrors). */
+	glErrors(): number;
 	info(res: number): { texture: WebGLTexture | null; width: number; height: number; format: number; yTop: boolean; alpha?: boolean } | null;
-	/** Absent in a module from before window images (GpuRenderer.image() then gives null). */
-	blit?(res: number, x: number, y: number, w: number, h: number, flags?: number): number;
+	/** Blit a part of a resource to the context's drawing buffer (GpuRenderer.image()). */
+	blit(res: number, x: number, y: number, w: number, h: number, flags?: number): number;
 	present(res: number, x: number, y: number, w: number, h: number): number;
 	read(res: number, x: number, y: number, w: number, h: number, bpp?: number): Uint8Array | null;
 }
@@ -1076,7 +1076,7 @@ export class GpuRenderer {
 		if (this.#lost) return null;
 		const i = c.gpu.info(resource);
 		const canvas = c.gl.canvas as OffscreenCanvas;
-		if (!i?.texture || !c.gpu.blit || typeof canvas.transferToImageBitmap !== "function") return null;
+		if (!i?.texture || typeof canvas.transferToImageBitmap !== "function") return null;
 		const x = Math.max(0, Math.floor(opts.x ?? 0)), y = Math.max(0, Math.floor(opts.y ?? 0));
 		const w = Math.min(Math.floor(opts.width ?? i.width), i.width - x), h = Math.min(Math.floor(opts.height ?? i.height), i.height - y);
 		if (!(w > 0 && h > 0)) return null;
@@ -1129,7 +1129,7 @@ export class GpuRenderer {
 				// A submit that fails may have made objects before the command that failed.
 				if (type === GPU_CMD.SUBMIT_3D) this.#submitted.add(dv.getUint32(16, true));
 				code = c.gpu.command(req.cmd, req.data);
-				if (type === GPU_CMD.SUBMIT_3D && c.gpu.glErrors) {
+				if (type === GPU_CMD.SUBMIT_3D) {
 					const n = c.gpu.glErrors();
 					this.stats.glErrors += (n - this.#glErrorsSeen) >>> 0;
 					this.#glErrorsSeen = n;
@@ -1210,7 +1210,7 @@ export class GpuRenderer {
 	/** A core is the current one: listen for its context's loss. */
 	#attach(c: GpuRendererCore): void {
 		this.#core = c;
-		this.#glErrorsSeen = c.gpu.glErrors?.() ?? 0;
+		this.#glErrorsSeen = c.gpu.glErrors();
 		this.#listening?.abort();
 		const ac = new AbortController();
 		this.#listening = ac;

@@ -686,31 +686,20 @@ test("kwsparse round trip (zero blocks dropped, gzip, validation)", async () => 
 	assert.deepEqual(base.read(6 * B, B), new Uint8Array(B));
 });
 
-/** A module that only imports `unkernel` functions of type () -> (): the constructor reads its imports (which drivers the kernel has). */
-function kernelModule(...names: string[]): WebAssembly.Module {
-	const str = (s: string) => [s.length, ...new TextEncoder().encode(s)];
-	const section = (id: number, body: number[]) => [id, body.length, ...body];
-	const imports = names.flatMap((n) => [...str("unkernel"), ...str(n), 0, 0]);
-	return new WebAssembly.Module(new Uint8Array([
-		0, 0x61, 0x73, 0x6d, 1, 0, 0, 0,
-		...section(1, [1, 0x60, 0, 0]),
-		...section(2, [names.length, ...imports]),
-	]));
-}
+/** An empty module: the Kernel constructor only reads its imports. */
+const emptyModule = () => new WebAssembly.Module(Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0));
 
-function fakeKernel(disks: ConstructorParameters<typeof Kernel>[0]["disks"], module = kernelModule()) {
-	const k = new Kernel({ module, disks, write: () => {}, log: () => {} });
+function fakeKernel(disks: ConstructorParameters<typeof Kernel>[0]["disks"]) {
+	const k = new Kernel({ module: emptyModule(), disks, write: () => {}, log: () => {} });
 	k.memory = new WebAssembly.Memory({ initial: 1 });
 	k.irqAddr = 64;
 	return k;
 }
 const irqBits = (k: Kernel) => k.dv().getUint32(k.irqAddr!, true);
 
-const syncKernel = (disks: ConstructorParameters<typeof Kernel>[0]["disks"]) => fakeKernel(disks, kernelModule("wasm_sync_begin", "wasm_sync_end"));
-
 test("requestSync: a flush before the kernel's sync ends does not count", async () => {
 	const { d } = await openDisk();
-	const k = syncKernel([d]);
+	const k = fakeKernel([d]);
 	await wr(d, 0, fill(1));
 	let result: boolean | undefined;
 	const p = k.requestSync({ timeout: 2000 }).then((r) => (result = r));
@@ -728,7 +717,7 @@ test("requestSync: a flush before the kernel's sync ends does not count", async 
 
 test("requestSync: a sync that began before the request does not count", async () => {
 	const { d } = await openDisk();
-	const k = syncKernel([d]);
+	const k = fakeKernel([d]);
 	k.syncBegan();
 	let result: boolean | undefined;
 	const p = k.requestSync({ timeout: 2000 }).then((r) => (result = r));
@@ -742,7 +731,7 @@ test("requestSync: a sync that began before the request does not count", async (
 
 test("requestSync starts no save of its own: a snapshot may seal the disks at any time", async () => {
 	const { d, store } = await openDisk();
-	const k = syncKernel([d]);
+	const k = fakeKernel([d]);
 	const p = k.requestSync({ timeout: 2000 });
 	k.syncBegan();
 	await d.flush(); // the sync's flush
@@ -756,7 +745,7 @@ test("requestSync starts no save of its own: a snapshot may seal the disks at an
 
 test("requestSync: false when the last flush before the sync ended failed", async () => {
 	const { d, store } = await openDisk();
-	const k = syncKernel([d]);
+	const k = fakeKernel([d]);
 	await wr(d, 0, fill(1));
 	store.failNext = 1;
 	const p = k.requestSync({ timeout: 100 });
@@ -764,19 +753,6 @@ test("requestSync: false when the last flush before the sync ended failed", asyn
 	await assert.rejects(d.flush() as Promise<unknown>, /simulated/); // the sync's flush
 	k.syncEnded();
 	assert.equal(await p, false);
-});
-
-test("requestSync with a kernel that does not report its sync: true after a later flush of every persistent disk", async () => {
-	const { d } = await openDisk();
-	const mem = new CowDisk(new ZeroBase(8 * B)); // not persistent: ignored
-	const k = fakeKernel([d, mem]);
-	await wr(d, 0, fill(1));
-	const p = k.requestSync({ timeout: 2000 });
-	assert.equal(irqBits(k) & (1 << IRQ_SYNC), 1 << IRQ_SYNC);
-	// The kernel takes the request: clears the bit and syncs.
-	k.dv().setUint32(k.irqAddr!, irqBits(k) & ~(1 << IRQ_SYNC), true);
-	await d.flush();
-	assert.equal(await p, true);
 });
 
 test("requestSync: false on a timeout, and the bit is cleared", async () => {
@@ -1141,7 +1117,7 @@ test("snapshots: a fork preserves discarded blocks and partial writes while each
 	await original.discard(0, B);
 	await wr(original, 2 * B + 511, Uint8Array.of(3));
 	const { state } = original.forkSnapshotSeal();
-	const encoded = encodeSnapshot({ version: 1, fingerprint: "test", memory64: false, memory: new Uint8Array(65536),
+	const encoded = encodeSnapshot({ version: 1, fingerprint: "test", cpus: 1, memory64: false, memory: new Uint8Array(65536),
 		monotonicMs: 0, consoleSize: 0, input: new Uint8Array(), disks: [state], devices: {} });
 	assert.throws(() => decodeSnapshot(encoded.subarray(0, -1)), /invalid disk overlay length/);
 	const saved = decodeSnapshot(encoded).disks[0]!;
@@ -1264,7 +1240,7 @@ test("snapshots: decodeSnapshot refuses an overlay whose records do not match it
 	const disk = new CowDisk(Object.assign(new ZeroBase(4 * B), { identity: "zero v1" }));
 	disk.mem.set(0, fill(3));
 	const { state } = disk.forkSnapshotSeal();
-	const snap = { version: 1 as const, fingerprint: "test", memory64: false, memory: new Uint8Array(65536),
+	const snap = { version: 1 as const, fingerprint: "test", cpus: 1, memory64: false, memory: new Uint8Array(65536),
 		monotonicMs: 0, consoleSize: 0, input: new Uint8Array(), disks: [state], devices: {} };
 	const bytes = encodeSnapshot(snap);
 	const at = bytes.length - (4 + 8 + B);
@@ -1275,11 +1251,19 @@ test("snapshots: decodeSnapshot refuses an overlay whose records do not match it
 	assert.deepEqual(decodeSnapshot(bytes).disks[0]!.overlay!.get(0), fill(3));
 });
 
+test("snapshots: decodeSnapshot refuses a header without a CPU count or the devices", () => {
+	const snap = { version: 1 as const, fingerprint: "test", cpus: 1, memory64: false, memory: new Uint8Array(65536),
+		monotonicMs: 0, consoleSize: 0, input: new Uint8Array(), disks: [], devices: {} };
+	assert.equal(decodeSnapshot(encodeSnapshot(snap)).cpus, 1);
+	assert.throws(() => decodeSnapshot(encodeSnapshot({ ...snap, cpus: undefined } as never)), /snapshot: invalid CPU count undefined/);
+	assert.throws(() => decodeSnapshot(encodeSnapshot({ ...snap, devices: undefined } as never)), /snapshot: its header has no devices/);
+});
+
 test("snapshots: a fork overlay read from a Node Buffer decodes, and a fork write never reaches the shared Buffer", async () => {
 	const disk = new CowDisk(Object.assign(new ZeroBase(4 * B), { identity: "zero v1" }));
 	disk.mem.set(1, fill(7));
 	const { state } = disk.forkSnapshotSeal();
-	const bytes = encodeSnapshot({ version: 1, fingerprint: "test", memory64: false, memory: new Uint8Array(65536),
+	const bytes = encodeSnapshot({ version: 1, fingerprint: "test", cpus: 1, memory64: false, memory: new Uint8Array(65536),
 		monotonicMs: 0, consoleSize: 0, input: new Uint8Array(), disks: [state], devices: {} });
 	// readFile() gives a Buffer, often a view into a larger pool.
 	const file = Buffer.concat([Buffer.alloc(24), Buffer.from(bytes)]).subarray(24);

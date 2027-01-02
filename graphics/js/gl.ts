@@ -278,7 +278,7 @@ export class GlHost {
 		} catch (e) {
 			const msg = (e as Error)?.message ?? String(e);
 			if (e instanceof GxNoProgramError)
-				throw new Error(`the guest has no ${GL_FORWARDER[0]} (a base from before kwbox); start a forwarder yourself`, { cause: e.cause ?? e });
+				throw new Error(`the guest has no ${GL_FORWARDER[0]} (an initramfs without it); start a forwarder yourself`, { cause: e.cause ?? e });
 			throw new Error(`cannot start the guest's forwarder: ${msg}`, { cause: e });
 		}
 		if (r.exitCode !== 0)
@@ -331,16 +331,12 @@ function describe(c: GlCore): string {
 const WEBGL_ATTRS: WebGLContextAttributes = { alpha: false, depth: false, stencil: false, antialias: false, powerPreference: "high-performance" };
 
 /**
- * The renderer's: with alpha, premultiplied, where the module has
- * kw_vgpu_blit (GpuRenderer.image(): a client's translucent ARGB buffer as
- * a translucent ImageBitmap; without alpha in the drawing buffer every
- * image would be opaque). The scanout stays opaque: kw_vgpu_present writes
- * alpha 1 after its blit. A module without blit keeps alpha: false, as
- * its present copies an X format's undefined fourth byte.
+ * The renderer's: with alpha, premultiplied (GpuRenderer.image(): a
+ * client's translucent ARGB buffer as a translucent ImageBitmap; without
+ * alpha in the drawing buffer every image would be opaque). The scanout
+ * stays opaque: kw_vgpu_present writes alpha 1 after its blit.
  */
-function rendererAttrs(module: VirglModule): WebGLContextAttributes {
-	return module.virgl.gpu.blit ? { ...WEBGL_ATTRS, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false } : WEBGL_ATTRS;
-}
+const RENDERER_ATTRS: WebGLContextAttributes = { ...WEBGL_ATTRS, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: false };
 
 /**
  * Load the module and start its renderer on a WebGL2 context of an
@@ -357,7 +353,7 @@ async function loadGlCore(url: string, wasm: string | undefined, log: (msg: stri
 	// `wasm`: virgl.wasm where the entry named it (a bundler moves and renames
 	// it), in place of the module's own new URL("virgl.wasm", import.meta.url).
 	const Module = await mod.default({ print: say, printErr: say, ...(wasm ? { locateFile: (p: string) => p.endsWith(".wasm") ? wasm : p } : {}) });
-	const gl = new OffscreenCanvas(1, 1).getContext("webgl2", rendererAttrs(Module));
+	const gl = new OffscreenCanvas(1, 1).getContext("webgl2", RENDERER_ATTRS);
 	if (!gl) throw new Error("no WebGL2 context (OffscreenCanvas.getContext(\"webgl2\") gave none)");
 	// Made while the GPU is away (its process restarting after a crash): the
 	// context comes lost, and the browser restores it once the GPU is back.

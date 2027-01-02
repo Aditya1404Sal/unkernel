@@ -647,8 +647,8 @@ the parent is the platform device `kwbt`.
   (no WQ_MEM_RECLAIM) and the driver's work items run on CPU 0
   (`system_percpu_wq`); BT core starts none with RFCOMM, BNEP and HIDP
   off.
-- A host without the imports (an SDK older than kwbt) leaves them
-  unresolved; the SDK's stub for any unresolved `wasm_driver_*_init`
+- A host without the imports leaves them unresolved; the SDK's stub for
+  any unresolved `wasm_driver_*_init`
   answers -ENODEV (../js/core/kernel.ts), so the guest has no adapter and the
   boot goes on.
 - kw_defconfig: BT (with BT_BREDR, BT_LE and BT_LE_L2CAP_ECRED, the

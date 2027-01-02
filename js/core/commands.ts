@@ -109,7 +109,7 @@ export type HostCommand = (ctx: HostCommandContext) => HostCommandResult | Promi
 export type CommandErrorCode =
 	/** The instance has no vsock device. */
 	| "ENODEV"
-	/** The guest has no kwbox (a base from before it). */
+	/** The guest has no kwbox (a custom initramfs). */
 	| "ENOENT"
 	/** A name that is not a command name, or a handler that is not a function. */
 	| "EINVAL"
@@ -389,7 +389,7 @@ export class CommandTable {
 				const msg = (e as Error)?.message ?? String(e);
 				if (this.#down || code === "ECONNABORTED" || code === "ECONNRESET") throw new CommandError("ECONNABORTED", "host commands: the kernel exited", e);
 				if (code === "ETIMEDOUT") throw new CommandError("ETIMEDOUT", `host commands: ${/killed/.test(msg) ? msg : `no answer from the guest's kwtty within ${timeout} ms (an image without kwtty, or still booting?)`}`, e);
-				if (code === "EREMOTE" && noKwbox(msg)) throw new CommandError("ENOENT", `host commands: the guest has no ${KWBOX} (a base from before kwbox)`, e);
+				if (code === "EREMOTE" && noKwbox(msg)) throw new CommandError("ENOENT", `host commands: the guest has no ${KWBOX} (an initramfs without it)`, e);
 				throw new CommandError("EREMOTE", `host commands: ${msg}`, e);
 			}
 			if (r.exitCode !== 0) {

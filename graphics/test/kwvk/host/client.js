@@ -211,9 +211,9 @@ async function suite(device, adapter, translator, label, shaderBytes) {
 	const nid = () => id++;
 
 	// (a) hello
-	const hello = await cl.req({ op: "hello", version: 1 });
+	const hello = await cl.req({ op: "hello", version: 2 });
 	const h = hello.json;
-	check(`${label} hello`, h.version === 1 && h.limits.maxBindGroups >= 4 && (h.formats["37"] & 5) === 5 && (h.formats["44"] & 4) && (h.formats["126"] & 16) && (h.formats["106"] & 64), `adapter ${JSON.stringify(h.adapter)} formats ${Object.keys(h.formats).length}`);
+	check(`${label} hello`, h.version === 2 && h.limits.maxBindGroups >= 4 && (h.formats["37"] & 5) === 5 && (h.formats["44"] & 4) && (h.formats["126"] & 16) && (h.formats["106"] & 64), `adapter ${JSON.stringify(h.adapter)} formats ${Object.keys(h.formats).length}`);
 
 	// (b) buffer round trip
 	const buf = nid();
@@ -1334,7 +1334,7 @@ async function suite(device, adapter, translator, label, shaderBytes) {
 async function linearImages(renderer, label) {
 	const cl = new Client(renderer);
 	cl.chunky = false;
-	const h = (await cl.req({ op: "hello", version: 1, subgroupSize: 0 })).json;
+	const h = (await cl.req({ op: "hello", version: 2, subgroupSize: 0 })).json;
 	check(`${label} linear images: caps bit 128 on rgba8uint, not on depth32float or BC1`, h.formats["41"] & 128 && !(h.formats["126"] & 128) && !(h.formats["131"] & 128), `${h.formats["41"]} ${h.formats["126"]} ${h.formats["131"]}`);
 	const W = 5, H = 3;
 	const texel = (seed, x, y) => [seed + x, 16 * y + 1, x * y + 2, 255 - seed];
@@ -1402,7 +1402,7 @@ async function widened(renderer, label, shaderBytes) {
 	const W = 5, H = 3, ROW = 7;
 	const srgb = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 	const probe = new Client(renderer);
-	const h = (await probe.req({ op: "hello", version: 1, subgroupSize: 0 })).json;
+	const h = (await probe.req({ op: "hello", version: 2, subgroupSize: 0 })).json;
 	probe.conn.close();
 	// VkFormat, channels, bytes a channel, a format of the same texel size
 	for (const [fmt, n, size, other] of [[15, 1, 1, 9], [22, 2, 1, 16], [70, 1, 2, 74], [77, 2, 2, 37], [91, 4, 2, 97]]) {
@@ -1416,7 +1416,7 @@ async function widened(renderer, label, shaderBytes) {
 		const OFF = 3 * bpb;
 		const cl = new Client(renderer);
 		cl.chunky = false;
-		await cl.req({ op: "hello", version: 1, subgroupSize: 0 });
+		await cl.req({ op: "hello", version: 2, subgroupSize: 0 });
 		const total = OFF + ROW * bpb * H + 4;
 		const src = Uint8Array.from({ length: total }, (_, i) => (i * 73 + 41) & 255);
 		const sub = { aspectMask: 1, mipLevel: 0, baseArrayLayer: 0, layerCount: 1 };
@@ -1502,7 +1502,7 @@ async function widenedUse(renderer, label, shaderBytes) {
 	const start = async (r = renderer) => {
 		const cl = new Client(r);
 		cl.chunky = false;
-		cl.formats = (await cl.req({ op: "hello", version: 1, subgroupSize: 0 })).json.formats;
+		cl.formats = (await cl.req({ op: "hello", version: 2, subgroupSize: 0 })).json.formats;
 		cl.image = (id, format, w, h, usage, more = {}) => {
 			cl.post({ op: "vkCreateImage", id, imageType: 1, format, extent: { width: w, height: h, depth: 1 }, mipLevels: 1, arrayLayers: 1, samples: 1, usage, ...more });
 			cl.post({ op: "vkCreateImageView", id: id + 1, image: id, viewType: 1, format, subresourceRange: { ...range, aspectMask: format === 126 ? 2 : 1 } });
@@ -2061,7 +2061,7 @@ async function layered(renderer, label, shaderBytes) {
 	{
 		// the vertex stage writes gl_Layer (VK_EXT_shader_viewport_index_layer)
 		const cl = setup();
-		const h = (await cl.req({ op: "hello", version: 1, subgroupSize: 0 })).json;
+		const h = (await cl.req({ op: "hello", version: 2, subgroupSize: 0 })).json;
 		const r = await run(cl, false, 4, 0, 2, 20);
 		const ok = !r.err && r.layers[0] === BLUE && near(r.layers[1], [64, 128, 0, 255]) && near(r.layers[2], [128, 128, 0, 255]) && r.layers[3] === BLUE;
 		check(`${label} layered rendering: the vertex stage picks the layer (hello's vertexLayer ${h.vertexLayer})`, ok && h.vertexLayer === 1 && !cl.lost, `${r.err ?? r.layers.join(" | ")}; lost ${cl.lost}`);
@@ -2100,7 +2100,7 @@ async function storageAcrossStages(renderer, label, shaderBytes) {
 	const W = 8, H = 8;
 	const cl = new Client(renderer);
 	cl.chunky = false;
-	await cl.req({ op: "hello", version: 1, subgroupSize: 0 });
+	await cl.req({ op: "hello", version: 2, subgroupSize: 0 });
 	cl.post({ op: "vkCreateShaderModule", id: 1 }, shaderBytes("fs.vert"));
 	cl.post({ op: "vkCreateShaderModule", id: 2 }, shaderBytes("simg.vert"));
 	cl.post({ op: "vkCreateShaderModule", id: 3 }, shaderBytes("simgw.frag"));
@@ -2170,7 +2170,7 @@ async function framebufferFetch(renderer, label, shaderBytes) {
 	const setup = async (frag, extra = {}) => {
 		const cl = new Client(renderer);
 		cl.chunky = false;
-		await cl.req({ op: "hello", version: 1, subgroupSize: 0 });
+		await cl.req({ op: "hello", version: 2, subgroupSize: 0 });
 		cl.post({ op: "vkCreateShaderModule", id: 1 }, shaderBytes("fs.vert"));
 		cl.post({ op: "vkCreateShaderModule", id: 2 }, shaderBytes(frag));
 		cl.post({ op: "vkCreateDescriptorSetLayout", id: 3, bindings: [{ binding: 0, descriptorType: 10, descriptorCount: 1, stageFlags: 0x10 }] });
@@ -2536,7 +2536,7 @@ async function viewFormats(renderer, label, shaderBytes) {
 	const W = 4, H = 2;
 	const cl = new Client(renderer);
 	cl.chunky = false;
-	const hello = (await cl.req({ op: "hello", version: 1, subgroupSize: 0 })).json;
+	const hello = (await cl.req({ op: "hello", version: 2, subgroupSize: 0 })).json;
 	const image = (id, format, usage) => cl.post({ op: "vkCreateImage", id, imageType: 1, format, extent: { width: W, height: H, depth: 1 }, mipLevels: 1, arrayLayers: 1, samples: 1, usage });
 	const view = (id, img, format) => cl.post({ op: "vkCreateImageView", id, image: img, viewType: 1, format, subresourceRange: { aspectMask: 1, levelCount: 1, layerCount: 1 } });
 	const region = { bufferOffset: 0, bufferRowLength: 0, imageSubresource: { aspectMask: 1, layerCount: 1 }, imageOffset: { x: 0, y: 0, z: 0 }, imageExtent: { width: W, height: H, depth: 1 } };
@@ -2615,7 +2615,7 @@ async function largePoints(renderer, label, shaderBytes) {
 	for (const flip of [false, true]) {
 		const cl = new Client(renderer);
 		cl.chunky = false;
-		await cl.req({ op: "hello", version: 1, subgroupSize: 0 });
+		await cl.req({ op: "hello", version: 2, subgroupSize: 0 });
 		cl.post({ op: "vkCreateShaderModule", id: 1 }, shaderBytes("points.vert"));
 		cl.post({ op: "vkCreateShaderModule", id: 2 }, shaderBytes("points.frag"));
 		cl.post({ op: "vkCreatePipelineLayout", id: 3, setLayouts: [] });
@@ -2666,7 +2666,7 @@ async function indirectBases(renderer, label, shaderBytes) {
 	const W = 8, H = 2;
 	const cl = new Client(renderer);
 	cl.chunky = false;
-	await cl.req({ op: "hello", version: 1, subgroupSize: 0 });
+	await cl.req({ op: "hello", version: 2, subgroupSize: 0 });
 	cl.post({ op: "vkCreateShaderModule", id: 1 }, shaderBytes("bases.vert"));
 	cl.post({ op: "vkCreateShaderModule", id: 2 }, shaderBytes("flatcolor.frag"));
 	cl.post({ op: "vkCreatePipelineLayout", id: 3, setLayouts: [], pushConstantRanges: [{ stageFlags: 1, offset: 0, size: 4 }] });
@@ -2704,7 +2704,7 @@ async function indirectBases(renderer, label, shaderBytes) {
 async function borderGather(renderer, label, shaderBytes) {
 	const cl = new Client(renderer);
 	cl.chunky = false;
-	await cl.req({ op: "hello", version: 1, subgroupSize: 0 });
+	await cl.req({ op: "hello", version: 2, subgroupSize: 0 });
 	const image = (id, format, usage, aspectMask) => {
 		cl.post({ op: "vkCreateImage", id, imageType: 1, format, extent: { width: 2, height: 2, depth: 1 }, mipLevels: 1, arrayLayers: 1, samples: 1, usage });
 		cl.post({ op: "vkCreateImageView", id: id + 1, image: id, viewType: 1, format, subresourceRange: { aspectMask, levelCount: 1, layerCount: 1 } });
@@ -2751,7 +2751,7 @@ async function flipHint(renderer, label, shaderBytes) {
 		const cl = new Client(renderer);
 		let id = 1;
 		const nid = () => id++;
-		await cl.req({ op: "hello", version: 1, subgroupSize: 0, ...(engine ? { engineName: engine } : {}) });
+		await cl.req({ op: "hello", version: 2, subgroupSize: 0, ...(engine ? { engineName: engine } : {}) });
 		const img = nid(), view = nid(), rp = nid(), fb = nid(), vs = nid(), fs = nid(), dsl = nid(), pl = nid(), pipe = nid(), set = nid(), ubo = nid(), vbo = nid();
 		cl.post({ op: "vkCreateImage", id: img, imageType: 1, format: 37, extent: { width: W, height: H, depth: 1 }, mipLevels: 1, arrayLayers: 1, samples: 1, tiling: 0, usage: 0x10 | 0x1 | 0x4 });
 		cl.post({ op: "vkCreateImageView", id: view, image: img, viewType: 1, format: 37, subresourceRange: { aspectMask: 1, baseMipLevel: 0, levelCount: 1, baseArrayLayer: 0, layerCount: 1 } });
@@ -2871,14 +2871,13 @@ async function loud(renderer, label, shaderBytes) {
 		check(`${label} pipeline refused: 512-wide workgroup, barrier in another function`, neg.err && /workgroup size 512.*virtual invocations: a barrier in a function/.test(neg.err.message), neg.err?.message ?? "created");
 		neg.cl.conn.close();
 	}
-	// the subgroup size (hello): an ICD that asks nothing (older ones) reports
-	// 1, 0 takes the host's, a power of two its own; compute stages get the
+	// the subgroup size (hello): none or 0 takes the host's, a power of two its own; compute stages get the
 	// subgroup builtins as subgroups of exactly that size in local index order
 	if (label === "spirv") {
-		for (const [ask, want] of [[undefined, 1], [0, VK_SUBGROUP_SIZE], [8, 8], [3, VK_SUBGROUP_SIZE]]) {
+		for (const [ask, want] of [[undefined, VK_SUBGROUP_SIZE], [0, VK_SUBGROUP_SIZE], [8, 8], [3, VK_SUBGROUP_SIZE]]) {
 			const cl = new Client(renderer);
 			cl.chunky = false;
-			const h = (await cl.req({ op: "hello", version: 1, ...(ask === undefined ? {} : { subgroupSize: ask }) })).json;
+			const h = (await cl.req({ op: "hello", version: 2, ...(ask === undefined ? {} : { subgroupSize: ask }) })).json;
 			cl.post({ op: "vkCreateShaderModule", id: 1 }, shaderBytes("sgids.comp"));
 			cl.post({ op: "vkCreateDescriptorSetLayout", id: 2, bindings: [{ binding: 0, descriptorType: 7, descriptorCount: 1, stageFlags: 0x20 }] });
 			cl.post({ op: "vkCreatePipelineLayout", id: 3, setLayouts: [2], pushConstantRanges: [] });
@@ -2972,7 +2971,7 @@ async function texelCases(device, adapter, translatorP, spirvUrls) {
 		return cl;
 	};
 	const sync = (cl) => cl.req({ op: "sync" }).then(() => "answered", (e) => e.message);
-	const h = (await fresh(fakeR).req({ op: "hello", version: 1 })).json;
+	const h = (await fresh(fakeR).req({ op: "hello", version: 2 })).json;
 	const tb = h.texelBuffers || {};
 	check("texel: hello lists texel buffer formats and maxElements", tb.formats?.[122] === 1 && tb.formats?.[9] === 3 && tb.formats?.[109] === 3 && tb.formats?.[98] === 7 && !tb.formats?.[43] && tb.maxElements >= 65536, JSON.stringify(tb).slice(0, 200));
 	// a stage with every storage buffer slot taken and a texel buffer more: refused, named
@@ -3179,7 +3178,7 @@ async function hostCases(device, adapter) {
 		{ c: "vkCmdBindDescriptorSets", pipelineBindPoint: 1, layout: 3, firstSet: 0, descriptorSets: [set], dynamicOffsets: [] },
 		{ c: "vkCmdDispatch", groupCountX: 1, groupCountY: 1, groupCountZ: 1 },
 	] });
-	const h = (await fresh().req({ op: "hello", version: 1 })).json;
+	const h = (await fresh().req({ op: "hello", version: 2 })).json;
 	log(`[rules] adapter features: ${[...adapter.features].filter((f) => f.startsWith("texture-compression")).join(" ")}; minStorageBufferOffsetAlignment ${h.limits.minStorageBufferOffsetAlignment}, minUniformBufferOffsetAlignment ${h.limits.minUniformBufferOffsetAlignment}`);
 
 	// #4: a 252-byte uniform buffer bound with range 252 (GZDoom) and whole,
@@ -3595,7 +3594,7 @@ async function robustness(device, adapter) {
 	let alive = false;
 	try {
 		const fresh = new Client(renderer);
-		await Promise.race([fresh.req({ op: "hello", version: 1 }), new Promise((_, j) => setTimeout(() => j(new Error("no reply")), 20000))]);
+		await Promise.race([fresh.req({ op: "hello", version: 2 }), new Promise((_, j) => setTimeout(() => j(new Error("no reply")), 20000))]);
 		alive = true;
 		fresh.conn.close();
 	} catch (e) {
@@ -3623,11 +3622,11 @@ async function robustness(device, adapter) {
 async function externalPresent(device, adapter) {
 	const renderer = new VkRenderer({ device, adapter, shaders: fakeTranslator, log: (l) => logs.push(`[ext] ${l}`) });
 	const cl = new Client(renderer);
-	const h = (await cl.req({ op: "hello", version: 1 })).json;
+	const h = (await cl.req({ op: "hello", version: 2 })).json;
 	const token = h.external?.token;
 	check("external: hello carries a token", Number.isInteger(token) && token > 0 && token <= 0xffffffff, JSON.stringify(h.external));
 	const other = new Client(renderer);
-	const t2 = (await other.req({ op: "hello", version: 1 })).json.external?.token;
+	const t2 = (await other.req({ op: "hello", version: 2 })).json.external?.token;
 	check("external: tokens differ per connection", t2 && t2 !== token, `${token} ${t2}`);
 	const W = 8, H = 6, AR24 = 0x34325241, XR24 = 0x34325258, AB24 = 0x34324241;
 	const image = (id) => cl.post({ op: "vkCreateImage", id, imageType: 1, format: 44 /* B8G8R8A8_UNORM */, extent: { width: W, height: H, depth: 1 }, mipLevels: 1, arrayLayers: 1, samples: 1, tiling: 0, usage: 0x10 | 0x1 | 0x2 });
@@ -3695,7 +3694,7 @@ async function externalPresent(device, adapter) {
 	// a renderer told not to offer it (the SDK's canvas probe failed): no token, exportImages refused
 	const off = new VkRenderer({ device, adapter, shaders: fakeTranslator, external: false, log: (l) => logs.push(`[ext-off] ${l}`) });
 	const co = new Client(off);
-	const ho = (await co.req({ op: "hello", version: 1 })).json;
+	const ho = (await co.req({ op: "hello", version: 2 })).json;
 	co.post({ op: "vkCreateImage", id: 1, imageType: 1, format: 44, extent: { width: W, height: H, depth: 1 }, mipLevels: 1, arrayLayers: 1, samples: 1, tiling: 0, usage: 0x10 | 0x1 | 0x2 });
 	let refused = "";
 	await co.req({ op: "exportImages", images: [1] }).catch((e) => (refused = e.message));
@@ -3717,7 +3716,7 @@ async function timestamps(device, adapter) {
 	if (!device.features.has("timestamp-query")) return log("skip timestamps (the device has no timestamp-query)");
 	const renderer = new VkRenderer({ device, adapter, shaders: fakeTranslator, log: (l) => log(`[ts] ${l}`) });
 	const cl = new Client(renderer);
-	await cl.req({ op: "hello", version: 1 });
+	await cl.req({ op: "hello", version: 2 });
 	const E = GPUCommandEncoder.prototype, D = GPUDevice.prototype, P = GPUComputePassEncoder.prototype;
 	const orig = { resolve: E.resolveQuerySet, begin: E.beginComputePass, createBuffer: D.createBuffer, dispatch: P.dispatchWorkgroups, end: P.end };
 	const shift = device.createComputePipeline({
@@ -3864,7 +3863,7 @@ async function imageCases(device, adapter) {
 	const packed = (0x3c0 | (0x380 << 11) | (0x1a0 << 22)) >>> 0;
 	const rg11 = async (r, label) => {
 		const cl = fresh(r);
-		const caps = (await cl.req({ op: "hello", version: 1 })).json.formats["122"] ?? 0;
+		const caps = (await cl.req({ op: "hello", version: 2 })).json.formats["122"] ?? 0;
 		const want = r.device.features.has("rg11b10ufloat-renderable");
 		const res = { caps };
 		if (caps & 4) {
@@ -3953,7 +3952,7 @@ async function clearByCopy(renderer, label, only) {
 	for (const k of cases) {
 		const cl = new Client(renderer);
 		cl.chunky = false;
-		const caps = (await cl.req({ op: "hello", version: 1 })).json.formats[String(k.fmt)] ?? 0;
+		const caps = (await cl.req({ op: "hello", version: 2 })).json.formats[String(k.fmt)] ?? 0;
 		if (!(caps & 1)) {
 			log(`skip clear of ${k.name}: not offered here`);
 			cl.conn.close();
@@ -4001,7 +4000,7 @@ async function clearByCopy(renderer, label, only) {
 	// a block-compressed image: Vulkan clears none (its features lack the clear); refused, named
 	const cl = new Client(renderer);
 	cl.chunky = false;
-	const h = (await cl.req({ op: "hello", version: 1 })).json;
+	const h = (await cl.req({ op: "hello", version: 2 })).json;
 	const bc = h.formats["131"] ? 131 : h.formats["147"] ? 147 : 0;
 	if (bc) {
 		cl.post({ op: "vkCreateImage", id: 1, imageType: 1, format: bc, extent: { width: 8, height: 8, depth: 1 }, mipLevels: 1, arrayLayers: 1, samples: 1, usage: 0x4 | 0x1 | 0x2 });

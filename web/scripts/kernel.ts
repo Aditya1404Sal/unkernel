@@ -16,8 +16,8 @@
 //      in vendor/build/distro/ (kernel/build.sh base and distro, or all).
 //   3. KW_KERNEL_RELEASE=<tag>: that SDK release of this repository (v*),
 //      which must carry page.json (web/scripts/page-assets.ts; the release
-//      workflow attaches it); a release without it (every one before
-//      v0.2.0-261127-3b71fa5) is refused with what to do instead.
+//      workflow attaches it); a release without it is refused with
+//      what to do instead.
 //   4. Else the newest releases of the components the page is made of
 //      (.github/workflows/release.yml): base-v* (the kernels: base.json),
 //      distros-v* (the images: distros.json) and graphics-v* (the GL
@@ -227,7 +227,7 @@ export interface PageArtifactFiles {
 
 /** One entry of distros.json (distros/tools/distros-json.mjs). */
 interface IndexEntry { name: string; file: string; size: number; sha256: string; image?: string | null }
-/** distros.json (one from an older release has more fields, which nothing reads). */
+/** distros.json. */
 interface DistrosIndex { distros: IndexEntry[] }
 const UA = { "user-agent": "unkernel-web-build" };
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -384,8 +384,7 @@ const apiHeaders = () => {
 
 /** The error for a release without page.json. */
 const notThisLayout = (tag: string, missing: string, why: string) => new Error(
-	`release ${tag} of ${REPO} has no ${missing}: it predates the page loading its files from the release mirror ` +
-	`(every release before v0.2.0-261127-3b71fa5), or is incomplete. Build locally (kernel/build.sh all; ` +
+	`release ${tag} of ${REPO} has no ${missing}, which the page needs. Build locally (kernel/build.sh all; ` +
 	`a page build then uses vendor/build, or point KW_KERNEL and KW_DISTROS at a build) or cut a release ` +
 	`(.github/workflows/release.yml with sdk checked), or pick a release that has it (KW_KERNEL_RELEASE=<tag>). ` +
 	`No local build was used (${why})`);
@@ -556,12 +555,12 @@ async function componentsSource(why: string): Promise<PageSource> {
 	const tag = (c: Component) => tags.get(c)!.tag;
 	const url = (c: Component, name: string) => `${MIRROR}/${encodeURIComponent(tag(c))}/${name}`;
 	const [base, images, graphics] = await Promise.all([
-		componentIndex<{ abi: number | null; linux: string; kernel: PageFile; kernelSmp: PageFile | null; files?: PageFile[] }>("base", tag("base")),
+		componentIndex<{ abi: number | null; linux: string; kernel: PageFile; kernelSmp: PageFile | null; files: PageFile[] }>("base", tag("base")),
 		componentIndex<DistrosIndex>("distros", tag("distros")),
 		componentIndex<{ files?: PageFile[] }>("graphics", tag("graphics")),
 	]);
 	checkAbi(base.abi, `release ${tag("base")}: base.json`, await wantAbi());
-	if (!okFile(base.kernel) || (base.kernelSmp && !okFile(base.kernelSmp))) throw new Error(`release ${tag("base")}: base.json: a bad file entry`);
+	if (!okFile(base.kernel) || (base.kernelSmp && !okFile(base.kernelSmp)) || !Array.isArray(base.files)) throw new Error(`release ${tag("base")}: base.json: a bad file entry`);
 	const entries = checkImages(images.distros, `release ${tag("distros")}: distros.json`);
 	if (!Array.isArray(graphics.files) || !graphics.files.every(okFile)) throw new Error(`release ${tag("graphics")}: graphics.json: a bad file entry`);
 	const has = new Set(graphics.files.map((f) => f.file));
@@ -578,7 +577,7 @@ async function componentsSource(why: string): Promise<PageSource> {
 	})).sort(byName);
 	return {
 		why: `releases ${all.map(tag).join(", ")} on the mirror ${MIRROR} (${why})`,
-		kernel: { tag: tag("base"), date: tags.get("base")!.date, sha256: base.files?.find((f) => f.file === BASE_ASSET)?.sha256 ?? "" },
+		kernel: { tag: tag("base"), date: tags.get("base")!.date, sha256: base.files.find((f) => f.file === BASE_ASSET)?.sha256 ?? "" },
 		linux: base.linux, base: "", distros,
 		gx: eachGx((a) => ({ local: null, why: gx[a.key] ? `release ${tag("graphics")} on the mirror` : `release ${tag("graphics")} has no ${a.files.join(" and ")}` })),
 		winePrograms: null, wineProgramsWhy: "",
@@ -650,7 +649,6 @@ async function withWinePrograms(s: PageSource): Promise<PageSource> {
 
 async function choose(): Promise<PageSource> {
 	const kk = process.env.KW_KERNEL, kd = process.env.KW_DISTROS;
-	if (kd === "0") throw new Error("KW_DISTROS=0 is gone: the page always boots a distro image (?distro=none is the base shell)");
 	if (kk || kd) {
 		const base = kk ? path.resolve(kk) : LOCAL_BASE, dir = kd ? path.resolve(kd) : LOCAL_DISTROS;
 		if (!(await isFile(base))) throw new Error(`no base bundle ${base}${kk ? " (KW_KERNEL)" : " (kernel/build.sh base, or KW_KERNEL)"}`);

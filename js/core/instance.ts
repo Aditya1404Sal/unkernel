@@ -589,9 +589,8 @@ export interface KernelHandle extends GxHosts {
 	 * typically after createKernel({ restore }): a live Pty on the same
 	 * program and pty, whose output starts with the session's recent output
 	 * unless `replay: false` (tty.ts attachPty()). Rejects with a PtyError
-	 * ENOENT when the guest has no such session (or cannot reattach: an
-	 * image from before the feature), ENODEV without vsock. Does not wait
-	 * for createKernel's `mounts` or `commands`.
+	 * ENOENT when the guest has no such session, ENODEV without vsock. Does
+	 * not wait for createKernel's `mounts` or `commands`.
 	 */
 	attach(session: string | TtySessionSnapshot, opts?: AttachOptions): Promise<Pty>;
 	/**
@@ -1175,7 +1174,7 @@ export function prepareKernelBoot<T extends CreateKernelOptions>(opts: T): BootC
 		throw new BootError("boot", "snapshot: its memory is empty (transferRestore gave it to an earlier restore)");
 	if (restoring) {
 		// A snapshot of an SMP machine boots the SMP kernel with its CPUs, unless told otherwise.
-		if (opts.cpus === undefined) opts = { ...opts, cpus: restoring.cpus ?? 1 };
+		if (opts.cpus === undefined) opts = { ...opts, cpus: restoring.cpus };
 		const why = snapshotCpuMismatch(restoring, Math.max(1, Math.floor(opts.cpus ?? 1)));
 		if (why) throw new BootError("boot", `snapshot: ${why}`);
 	}

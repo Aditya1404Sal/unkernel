@@ -269,7 +269,7 @@ export class DisplayHost {
 
 /**
  * Convert a kwfb or scanout frame to straight RGBA for ImageData.
- * Older callers supply packed XRGB rows, whose unused bits must stay opaque.
+ * The defaults are packed XRGB rows; XRGB's unused bits come out opaque.
  */
 export function xrgbToRgba(src: Uint8Array, width: number, height: number, out?: Uint8ClampedArray,
 	format = FOURCC_XRGB8888, stride = width * 4): Uint8ClampedArray {

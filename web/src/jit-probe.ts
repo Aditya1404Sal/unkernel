@@ -37,8 +37,7 @@ type Transfer = ReturnType<typeof jitTransfer>;
 interface Run { row: string; ms: number; hostMs: number; rc: number; compiled: number; bytes: number; compileMs: number }
 interface Boot {
 	variant: Variant; round: number; bootMs: number; runs: Run[]; jit: Record<string, number>; hidden: boolean;
-	transfer?: Transfer;
-	tail?: boolean; // Older reports only recorded whether tail calls were requested.
+	transfer: Transfer;
 }
 interface Env {
 	ua: string; label: string; origin: string; secure: boolean; isolated: boolean; threads: number;
@@ -75,12 +74,7 @@ const status = (m: string) => { $("status").textContent = m; };
 function load(): State | null {
 	try {
 		const s = JSON.parse(localStorage.getItem(KEY) ?? "null") as State | null;
-		if (s && !s.env.transferDefault) {
-			// Reports saved before transferDefault used separate flags.
-			const old = s.env as Env & { tailDefault: boolean; loopDefault?: boolean };
-			s.env.transferDefault = old.loopDefault ? "loop" : old.tailDefault ? "tail" : "off";
-		}
-		return s;
+		return s?.env.transferDefault ? s : null; // another format: starts over
 	} catch {
 		return null;
 	}
@@ -125,8 +119,7 @@ function reportText(s: State): string {
 	for (const b of s.boots) {
 		const c = b.runs.reduce((a, r) => ({ n: a.n + r.compiled, kb: a.kb + r.bytes / 1024, ms: a.ms + r.compileMs }), { n: 0, kb: 0, ms: 0 });
 		const bad = b.runs.filter((r) => r.rc !== 0).length;
-		const mode = b.transfer ? `requested ${b.transfer}` : `tail calls ${b.tail}`;
-		L.push(`  round ${b.round} ${b.variant.padEnd(3)} (${mode}): shell after ${Math.round(b.bootMs)} ms; rows compiled ${c.n} modules, ${Math.round(c.kb)} KiB, ${Math.round(c.ms)} ms; failed ${b.jit.failed ?? 0}, refused ${b.jit.refused ?? 0}${bad ? `; ${bad} runs FAILED` : ""}${b.hidden ? "; TAB WAS HIDDEN" : ""}`);
+		L.push(`  round ${b.round} ${b.variant.padEnd(3)} (requested ${b.transfer}): shell after ${Math.round(b.bootMs)} ms; rows compiled ${c.n} modules, ${Math.round(c.kb)} KiB, ${Math.round(c.ms)} ms; failed ${b.jit.failed ?? 0}, refused ${b.jit.refused ?? 0}${bad ? `; ${bad} runs FAILED` : ""}${b.hidden ? "; TAB WAS HIDDEN" : ""}`);
 	}
 	if (s.error) L.push("", `ERROR: ${s.error}`);
 	return L.join("\n");

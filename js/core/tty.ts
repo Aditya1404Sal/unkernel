@@ -22,23 +22,19 @@
 // pipes instead of a pty), CONNECT 6 (u16 TCP port: the guest connects to
 // 127.0.0.1:port before OPENED; other options are ignored), USER 7 (the
 // user to run as: a name or a decimal uid, empty for the guest's default
-// user; without it the guest runs root's session, as before USER); the host
-// marks ARG, CWD, PIPES, CONNECT and a USER other than "", "root" and "0"
-// critical, and always sends USER (empty unless `user` is given), so an old
-// guest, whose sessions are root's, refuses only a request for another
-// user), DETACH 8 (u32 timeout in ms, 0 for the guest's 60 s, then the
-// session id; not critical: a guest without it opens a session that is not
-// detachable, and OPENED lacks feature bit 3), ATTACH 9 (critical: a
-// session id; reattach to that detachable session, with the size of the
-// OPEN), REPLAY 10 (with ATTACH: the guest sends the session's recent
-// output first), DATA
+// user; without it the guest runs root's session, so the host always sends
+// it, empty unless `user` is given), DETACH 8 (u32 timeout in ms, 0 for the
+// guest's 60 s, then the session id), ATTACH 9 (a session id; reattach to
+// that detachable session, with the size of the OPEN), REPLAY 10 (with
+// ATTACH: the guest sends the session's recent output first); the host marks
+// all but TERM, ENV and REPLAY critical), DATA
 // (2: at most 4096 bytes from the host, for the pty or stdin; zero length is
 // a no-op), RESIZE (3: u16 rows, cols, xpixel, ypixel), SIGNAL (6, critical:
 // a signal name without "SIG", for the program), EOF (7: with PIPES, close
 // the program's stdin). Guest -> host: OPENED (1: u16 version, u32 features
 // (bit 0: PIPES, EOF and STDERR; bit 1: CONNECT; bit 2: USER; bit 3: DETACH,
 // ATTACH and REPLAY), u32 pid (0 with CONNECT),
-// u32 pts (0xffffffff with PIPES or CONNECT), and on ATTACH an optional u32
+// u32 pts (0xffffffff with PIPES or CONNECT), and on ATTACH a u32
 // byte count of replay at the start of output), DATA (2: the pty, or
 // stdout), EXIT (4: u8 how (0 exited, 1 signal), u8 code, u8 core_dumped),
 // ERROR (5: a UTF-8 message, then the guest closes), STDERR (8: with
@@ -57,8 +53,7 @@
 // host does not keep) detaches it instead of hanging it up, and an ATTACH
 // within its timeout takes it over again: same program, pid and pty. The
 // host's own close still hangs it up. An unknown or ended session is an
-// ERROR "ENOENT: ...", a guest from before ATTACH refuses the critical
-// option ("unknown critical OPEN option"); both are PtyError ENOENT here.
+// ERROR "ENOENT: ...", which is PtyError ENOENT here.
 // REPLAY: the last 64 KiB of output, cut where a fresh terminal can start,
 // behind the terminal modes in force there; a full-screen program (the
 // alternate screen) then gets SIGWINCH twice (one row short, then the
@@ -150,7 +145,7 @@ export type PtyErrorCode =
 	| "EPIPE"
 	/** spawn(), exec() or connect() on an instance created with `vsock: false`. */
 	| "ENODEV"
-	/** attach(): no such detachable session (an unknown id, one that ended or was hung up after its timeout), or a guest whose kwtty cannot reattach (older than ATTACH). */
+	/** attach(): no such detachable session (an unknown id, or one that ended or was hung up after its timeout). */
 	| "ENOENT"
 	/** exec(): stdout or stderr went over `maxBuffer` (the program is killed). */
 	| "ENOBUFS";
@@ -258,8 +253,7 @@ export interface SpawnOptions {
 	 * kernel through createKernel's `log`).
 	 * "root" or 0 for root. The program gets that user's groups, HOME, USER,
 	 * LOGNAME, SHELL and PATH. A user the guest does not have is a PtyError
-	 * EREMOTE ("no user NAME", `stage` "user"), and so is a user other than
-	 * root on a guest from before this option (its sessions are root's).
+	 * EREMOTE ("no user NAME", `stage` "user").
 	 */
 	user?: string | number;
 	/** Extra environment, applied after the defaults (HOME, USER, LOGNAME, SHELL, PATH, and TERM on a pty), so it may override them. */
@@ -285,8 +279,7 @@ export interface PtyOptions extends SpawnOptions, Partial<PtySize> {
 	 * connection is reset under it (a restored kernel resets every vsock
 	 * connection), the guest keeps the program and its pty, detached, for
 	 * `detachTimeout`, and attach() with `Pty.sessionId` takes it over in the
-	 * restored machine. close() and kill() still end it. A guest without
-	 * the feature opens an ordinary session (`sessionId` undefined).
+	 * restored machine. close() and kill() still end it.
 	 */
 	detachable?: boolean;
 	/** How long a detached session waits for attach() before it is hung up, in ms of the guest's monotonic time (which a restore continues). Default TTY_DETACH_TIMEOUT (60 s). */
@@ -371,13 +364,12 @@ export interface Pty extends AsyncDisposable {
 	readonly features: number;
 	/**
 	 * The id attach() takes after a snapshot restore: set for a session
-	 * spawned with `detachable` on a guest that has the feature, and for
-	 * one attach() gave, else undefined. After a snapshot with `stop` this
+	 * spawned with `detachable` and for one attach() gave, else undefined. After a snapshot with `stop` this
 	 * Pty ends "lost" with the kernel, while the session lives on in the
 	 * snapshot.
 	 */
 	readonly sessionId: string | undefined;
-	/** On attach, the byte count of history at the start of output. Older guests omit it. */
+	/** On attach, the byte count of history at the start of output; undefined for a session spawn() gave. */
 	readonly replayBytes?: number;
 	/**
 	 * What the pty prints. A pull stream: vsock credit follows what is read,
@@ -488,12 +480,11 @@ export function encodeTtyResize(s: PtySize): Uint8Array {
 /**
  * OPEN's payload: max_version, the size, then TERM, one ENV option per
  * entry, ARG options (`file`, then `args`), CWD, PIPES, CONNECT, USER
- * (always but with `connect`: empty for the default user; not critical
- * with `asDefault`) and DETACH. With
+ * (always but with `connect`: empty for the default user) and DETACH. With
  * `pipes` or `connect`, TERM goes only when `term` is given. Throws a
  * RangeError for values the guest would refuse.
  */
-export function encodeTtyOpen(opts: PtySize & { term?: string; env?: Record<string, string>; cwd?: string; file?: string; args?: readonly string[]; pipes?: boolean; connect?: number; user?: string | number; asDefault?: boolean; detach?: { id: string; timeout?: number } }): Uint8Array {
+export function encodeTtyOpen(opts: PtySize & { term?: string; env?: Record<string, string>; cwd?: string; file?: string; args?: readonly string[]; pipes?: boolean; connect?: number; user?: string | number; detach?: { id: string; timeout?: number } }): Uint8Array {
 	const enc = new TextEncoder();
 	const { parts, opt } = openParts(opts);
 	const term = opts.term ?? (opts.pipes || opts.connect !== undefined ? undefined : DEFAULT_TERM);
@@ -527,9 +518,7 @@ export function encodeTtyOpen(opts: PtySize & { term?: string; env?: Record<stri
 		const u = opts.user === undefined ? "" : String(opts.user);
 		if (typeof opts.user === "number" ? !Number.isInteger(opts.user) || opts.user < 0 || opts.user > 0xffffffff : !/^[^\0:\n]{0,64}$/.test(u) || (opts.user !== undefined && !u))
 			throw new RangeError(`kwtty: user ${JSON.stringify(opts.user)} is not a uid or a name of 1 to 64 characters without ":", newline or NUL`);
-		// A guest from before USER runs every session as root: it may ignore a request for root or for its default
-		// (`asDefault`: the default user's name, asked for by name).
-		opt(TTY_OPT_USER | (u === "" || u === "root" || u === "0" || opts.asDefault ? 0 : TTY_OPT_CRITICAL), enc.encode(u));
+		opt(TTY_OPT_USER | TTY_OPT_CRITICAL, enc.encode(u));
 	}
 	if (opts.detach) {
 		if (opts.pipes || opts.connect !== undefined) throw new RangeError("kwtty: only a session on a pty can be detachable");
@@ -539,7 +528,7 @@ export function encodeTtyOpen(opts: PtySize & { term?: string; env?: Record<stri
 		const v = new Uint8Array(4 + id.length);
 		new DataView(v.buffer).setUint32(0, t, true);
 		v.set(id, 4);
-		opt(TTY_OPT_DETACH, v); // not critical: a guest without it opens an ordinary session
+		opt(TTY_OPT_DETACH | TTY_OPT_CRITICAL, v);
 	}
 	return joinParts(parts);
 }
@@ -1192,18 +1181,17 @@ const defaultUsers = new WeakMap<object, { log: (msg: string) => void; settled: 
 /**
  * Warn once (through `log`) when a program that names no user runs as root
  * because the guest has no account `user`. The first such spawn asks for
- * `user` by name (not critical, so a guest from before USER runs it as root
- * as always), and kwtty's "no user user" means the account is missing: the
- * warning, then the same OPEN with the default. Later spawns send the
- * default as before. For kernels that boot a distro image (the base shell
+ * `user` by name, and kwtty's "no user user" means the account is missing:
+ * the warning, then the same OPEN with the default. Later spawns send the
+ * default. For kernels that boot a distro image (the base shell
  * is root's by design).
  */
 export function watchDefaultUser(vsock: Vsock, log: (msg: string) => void): void {
 	defaultUsers.set(vsock, { log, settled: false });
 }
 
-/** openSession() for a program (OPEN built by `payload`), with watchDefaultUser()'s check while it is not settled. */
-async function openProgram(vsock: Vsock, payload: (asDefault: boolean) => Uint8Array, opts: SpawnOptions) {
+/** openSession() for a program (OPEN built by `payload`; `byName`: with the default user's name), with watchDefaultUser()'s check while it is not settled. */
+async function openProgram(vsock: Vsock, payload: (byName: boolean) => Uint8Array, opts: SpawnOptions) {
 	const w = opts.user === undefined ? defaultUsers.get(vsock) : undefined;
 	if (!w || w.settled) return openSession(vsock, payload(false), opts);
 	const start = performance.now();
@@ -1235,10 +1223,8 @@ export async function spawnPty(vsock: Vsock, file?: string, args: readonly strin
 	const size: PtySize = { cols: opts.cols ?? DEFAULT_COLS, rows: opts.rows ?? DEFAULT_ROWS, xpixel: opts.xpixel, ypixel: opts.ypixel };
 	const { detachable, detachTimeout, ...rest } = opts;
 	const detach = detachable ? { id: newSessionId(), timeout: detachTimeout } : undefined;
-	const s = await openProgram(vsock, (asDefault) => encodeTtyOpen({ ...rest, ...size, file, args, detach, ...(asDefault ? { user: DEFAULT_USER, asDefault } : {}) }), opts);
-	// A guest without DETACH ignored the option: an ordinary session.
-	const id = detach && s.opened.features & TTY_FEATURE_DETACH ? detach.id : undefined;
-	return new PtySession(s.conn, s.reader, s.writer, s.parser, s.opened, size, vsock, id);
+	const s = await openProgram(vsock, (byName) => encodeTtyOpen({ ...rest, ...size, file, args, detach, ...(byName ? { user: DEFAULT_USER } : {}) }), opts);
+	return new PtySession(s.conn, s.reader, s.writer, s.parser, s.opened, size, vsock, detach?.id);
 }
 
 /** 128 random bits as 32 hex digits: a session id nobody can guess. */
@@ -1257,8 +1243,7 @@ function newSessionId(): string {
  * starts with the session's recent output) once the guest took it over; a
  * connection that still had the session is closed (its Pty ends "lost").
  * Rejects with PtyError ENOENT when there is no such session (never
- * spawned in this machine, ended, or hung up after its timeout) or the
- * guest's kwtty cannot reattach (an image from before ATTACH), and
+ * spawned in this machine, ended, or hung up after its timeout), and
  * otherwise as spawnPty().
  */
 export async function attachPty(vsock: Vsock, session: string | TtySessionSnapshot, opts: AttachOptions = {}): Promise<Pty> {
@@ -1270,11 +1255,7 @@ export async function attachPty(vsock: Vsock, session: string | TtySessionSnapsh
 	try {
 		s = await openSession(vsock, payload, { port: opts.port, timeout: opts.timeout, signal: opts.signal });
 	} catch (e) {
-		if (e instanceof PtyError && e.code === "EREMOTE") {
-			if (e.message.startsWith("kwtty: ENOENT:")) throw new PtyError("ENOENT", e.message);
-			if (e.message === "kwtty: unknown critical OPEN option")
-				throw new PtyError("ENOENT", "kwtty: the guest's kwtty cannot reattach sessions (it is older than ATTACH)", e);
-		}
+		if (e instanceof PtyError && e.code === "EREMOTE" && e.message.startsWith("kwtty: ENOENT:")) throw new PtyError("ENOENT", e.message);
 		throw e;
 	}
 	return new PtySession(s.conn, s.reader, s.writer, s.parser, s.opened, size, vsock, id);
@@ -1282,13 +1263,12 @@ export async function attachPty(vsock: Vsock, session: string | TtySessionSnapsh
 
 /**
  * Run `file` with `args` in the guest on pipes (stdin, stdout and stderr;
- * no file: the user's login shell, reading stdin), as spawnPty() otherwise. A
- * guest without PIPES (a kernel from before them) refuses it: EREMOTE.
+ * no file: the user's login shell, reading stdin), as spawnPty() otherwise.
  */
 export async function spawnSubprocess(vsock: Vsock, file?: string, args: readonly string[] = [], opts: SpawnOptions = {}): Promise<Subprocess> {
 	// Not in the type, but plain JavaScript can pass it: refuse rather than open a session that does not survive a restore.
 	if ((opts as PtyOptions).detachable) throw new RangeError("kwtty: only a session on a pty can be detachable");
-	const s = await openProgram(vsock, (asDefault) => encodeTtyOpen({ ...opts, cols: 0, rows: 0, file, args, pipes: true, ...(asDefault ? { user: DEFAULT_USER, asDefault } : {}) }), opts);
+	const s = await openProgram(vsock, (byName) => encodeTtyOpen({ ...opts, cols: 0, rows: 0, file, args, pipes: true, ...(byName ? { user: DEFAULT_USER } : {}) }), opts);
 	return new PipeSession(s.conn, s.reader, s.writer, s.parser, s.opened);
 }
 
@@ -1409,8 +1389,7 @@ export interface GuestSocket extends AsyncDisposable {
  * server (CONNECT; retrying while kwtty is not up yet). The guest connects
  * before it answers, so the promise resolves with a connected GuestSocket,
  * or rejects with a PtyError: ECONNREFUSED (nothing listens on the port),
- * EREMOTE (another connect error, with the guest's message, or a guest
- * without CONNECT), ETIMEDOUT, ABORTED, ECONNRESET, ECONNABORTED, EPROTO;
+ * EREMOTE (another connect error, with the guest's message), ETIMEDOUT, ABORTED, ECONNRESET, ECONNABORTED, EPROTO;
  * a RangeError for a port outside 1 to 65535.
  */
 export async function connectGuest(vsock: Vsock, port: number, opts: ConnectOptions = {}): Promise<GuestSocket> {
@@ -1423,11 +1402,7 @@ export async function connectGuest(vsock: Vsock, port: number, opts: ConnectOpti
 			throw new PtyError("ECONNREFUSED", e.message);
 		throw e;
 	}
-	const { conn, reader, writer, parser, opened } = s;
-	if (!(opened.features & TTY_FEATURE_CONNECT)) {
-		conn.reset();
-		throw new PtyError("EPROTO", "kwtty: the guest opened a session without the CONNECT feature");
-	}
+	const { conn, reader, writer, parser } = s;
 	// Bytes that came with OPENED belong to the stream: hand them out first.
 	// A stream of its own also because the connection's has been read
 	// (disturbed), which `new Response(readable)` refuses.

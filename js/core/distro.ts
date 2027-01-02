@@ -51,7 +51,6 @@ import { BootError } from "./load.ts";
 /**
  * distros.json: the index of distro images, next to them in a release and in
  * a build's vendor/build/distro/ (distros/tools/distros-json.mjs writes it).
- * An older release's has more fields, which nothing reads.
  */
 export interface DistroIndex {
 	/** Alpine first, then by name. */

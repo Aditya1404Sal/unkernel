@@ -239,7 +239,7 @@ test("handshake: OPEN carries the version, the size, TERM and ENV options; OPENE
 	const tlv = (tag: number, v: string) => [tag, ...le16(v.length), ...enc.encode(v)];
 	assert.deepEqual([...open!.payload], [
 		...le16(1), ...le16(30), ...le16(100), ...le16(800), ...le16(600),
-		...tlv(1, "vt100"), ...tlv(2, "LANG=C.UTF-8"), ...tlv(2, "FOO=a=b"), ...tlv(7, ""),
+		...tlv(1, "vt100"), ...tlv(2, "LANG=C.UTF-8"), ...tlv(2, "FOO=a=b"), ...tlv(0x87, ""),
 	]);
 	// OPENED split over two chunks.
 	const o = OPENED(1234, 7);
@@ -257,7 +257,7 @@ test("handshake: OPEN carries the version, the size, TERM and ENV options; OPENE
 	const c2 = await g.next();
 	const [open2] = await c2.waitFrames(1);
 	assert.equal(g.calls[0]!.port, 5555);
-	assert.deepEqual([...open2!.payload], [...le16(1), ...le16(1), ...le16(2), 0, 0, 0, 0, ...tlv(1, "xterm-256color"), ...tlv(7, "")]);
+	assert.deepEqual([...open2!.payload], [...le16(1), ...le16(1), ...le16(2), 0, 0, 0, 0, ...tlv(1, "xterm-256color"), ...tlv(0x87, "")]);
 	c2.send(OPENED(1, 0));
 	await (await p2).close();
 
@@ -333,7 +333,7 @@ test("spawn(file, args, { cwd }): critical ARG and CWD options after TERM and EN
 	assert.deepEqual([...open!.payload], [
 		...le16(1), ...le16(24), ...le16(80), 0, 0, 0, 0,
 		...tlv(1, "xterm-256color"), ...tlv(2, "A=1"),
-		...tlv(0x83, "ls"), ...tlv(0x83, "-l"), ...tlv(0x83, ""), ...tlv(0x83, "a b"), ...tlv(0x84, "/tmp"), ...tlv(7, ""),
+		...tlv(0x83, "ls"), ...tlv(0x83, "-l"), ...tlv(0x83, ""), ...tlv(0x83, "a b"), ...tlv(0x84, "/tmp"), ...tlv(0x87, ""),
 	]);
 	c.send(OPENED(9, 1));
 	const s = await p;
@@ -665,13 +665,13 @@ test("spawn(file, args, { pty: false }): a critical PIPES option and no TERM; DA
 	const tlv = (tag: number, v: string) => [tag, ...le16(enc.encode(v).length), ...enc.encode(v)];
 	assert.deepEqual([...open!.payload], [
 		...le16(1), 0, 0, 0, 0, 0, 0, 0, 0,
-		...tlv(2, "A=1"), ...tlv(0x83, "sh"), ...tlv(0x83, "-c"), ...tlv(0x83, "x"), ...tlv(0x84, "/"), 0x85, 0, 0, ...tlv(7, ""),
+		...tlv(2, "A=1"), ...tlv(0x83, "sh"), ...tlv(0x83, "-c"), ...tlv(0x83, "x"), ...tlv(0x84, "/"), 0x85, 0, 0, ...tlv(0x87, ""),
 	]);
-	assert.deepEqual([...encodeTtyOpen({ rows: 0, cols: 0, pipes: true, term: "dumb" }).subarray(10)], [...tlv(1, "dumb"), 0x85, 0, 0, ...tlv(7, "")], "TERM only when given");
-	// USER: empty for the default user; root (by name or uid 0) not critical, as an old guest's sessions are root's; another user critical.
+	assert.deepEqual([...encodeTtyOpen({ rows: 0, cols: 0, pipes: true, term: "dumb" }).subarray(10)], [...tlv(1, "dumb"), 0x85, 0, 0, ...tlv(0x87, "")], "TERM only when given");
+	// USER: always critical; empty for the default user, else a name or a uid.
 	const user = (u: string | number) => [...encodeTtyOpen({ rows: 0, cols: 0, pipes: true, user: u }).subarray(10)];
-	assert.deepEqual(user("root"), [0x85, 0, 0, ...tlv(7, "root")]);
-	assert.deepEqual(user(0), [0x85, 0, 0, ...tlv(7, "0")]);
+	assert.deepEqual(user("root"), [0x85, 0, 0, ...tlv(0x87, "root")]);
+	assert.deepEqual(user(0), [0x85, 0, 0, ...tlv(0x87, "0")]);
 	assert.deepEqual(user("user"), [0x85, 0, 0, ...tlv(0x87, "user")]);
 	assert.deepEqual(user(1000), [0x85, 0, 0, ...tlv(0x87, "1000")]);
 	assert.deepEqual([...encodeTtyOpen({ rows: 0, cols: 0, connect: 80, user: "x" }).subarray(10)], [0x86, 2, 0, 80, 0], "no USER with CONNECT");
@@ -771,15 +771,15 @@ test("exec(): maxBuffer kills with SIGKILL (ENOBUFS); abort kills (ABORTED); a l
 	e.end();
 	await assert.rejects(rl, isPtyError("ECONNRESET"));
 
-	const old = fakeVsock();
-	const ro = execSubprocess(old.vsock, "true");
-	const o = await old.next();
+	const bad = fakeVsock();
+	const ro = execSubprocess(bad.vsock, "true");
+	const o = await bad.next();
 	await o.waitFrames(1);
-	o.send(ERROR("unknown critical OPEN option"));
-	await assert.rejects(ro, isPtyError("EREMOTE", /unknown critical OPEN option/));
+	o.send(ERROR("no user bob"));
+	await assert.rejects(ro, isPtyError("EREMOTE", /no user bob/));
 
 	await assert.rejects(execOn(undefined, "true"), isPtyError("ENODEV", /vsock: false/));
-	await assert.rejects(execSubprocess(old.vsock, ""), RangeError);
+	await assert.rejects(execSubprocess(bad.vsock, ""), RangeError);
 });
 
 // CONNECT: connectGuest(), a raw byte stream to a guest TCP port.
@@ -844,7 +844,7 @@ test("connectGuest(): a critical CONNECT option, then raw bytes both ways (bytes
 	assert.equal(d.hostEnd, "close");
 });
 
-test("connectGuest(): ECONNREFUSED, other guest errors EREMOTE, an old guest EREMOTE, no feature EPROTO, bad ports, ENODEV", async () => {
+test("connectGuest(): ECONNREFUSED, other guest errors EREMOTE, bad ports, ENODEV", async () => {
 	const answer = async (port: number, ...reply: Uint8Array[]) => {
 		const f = fakeVsock();
 		const p = connectGuest(f.vsock, port);
@@ -857,10 +857,6 @@ test("connectGuest(): ECONNREFUSED, other guest errors EREMOTE, an old guest ERE
 	await assert.rejects(refused.p, isPtyError("ECONNREFUSED", /127\.0\.0\.1:81/));
 	assert.equal(refused.c.hostEnd, "reset");
 	await assert.rejects((await answer(81, ERROR("ETIMEDOUT: connect to 127.0.0.1:81: Operation timed out"))).p, isPtyError("EREMOTE", /ETIMEDOUT/));
-	await assert.rejects((await answer(81, ERROR("unknown critical OPEN option"))).p, isPtyError("EREMOTE", /unknown critical OPEN option/));
-	const nofeat = await answer(81, OPENED(0, 0xffffffff, 1, 1));
-	await assert.rejects(nofeat.p, isPtyError("EPROTO", /CONNECT/));
-	assert.equal(nofeat.c.hostEnd, "reset");
 	for (const bad of [0, 65536, 1.5, NaN, -1]) {
 		const f = fakeVsock();
 		await assert.rejects(connectGuest(f.vsock, bad), RangeError, String(bad));
@@ -879,16 +875,16 @@ test("connectGuest(): ECONNREFUSED, other guest errors EREMOTE, an old guest ERE
 const FEAT_DETACH = 8;
 const tlvBytes = (tag: number, v: ArrayLike<number>) => [tag, ...le16(v.length), ...Array.from(v)];
 
-test("detachable: a DETACH option (not critical: u32 timeout, then a random id); sessionId only when the guest has the feature; ttySessions() lists the live ones", async () => {
+test("detachable: a critical DETACH option (u32 timeout, then a random id), whose id is sessionId; ttySessions() lists the live ones", async () => {
 	const f = fakeVsock();
 	const p = spawnPty(f.vsock, undefined, [], { rows: 24, cols: 80, detachable: true, detachTimeout: 5000 });
 	const c = await f.next();
 	const [open] = await c.waitFrames(1);
 	const pl = [...open!.payload];
-	const head = [...le16(1), ...le16(24), ...le16(80), 0, 0, 0, 0, ...tlvBytes(1, enc.encode("xterm-256color")), ...tlvBytes(7, [])];
+	const head = [...le16(1), ...le16(24), ...le16(80), 0, 0, 0, 0, ...tlvBytes(1, enc.encode("xterm-256color")), ...tlvBytes(0x87, [])];
 	assert.deepEqual(pl.slice(0, head.length), head);
 	const rest = pl.slice(head.length);
-	assert.equal(rest[0], 8, "DETACH, not critical");
+	assert.equal(rest[0], 0x88, "DETACH, critical");
 	assert.equal(rest[1]! | (rest[2]! << 8), 4 + 32);
 	assert.deepEqual(rest.slice(3, 7), le32(5000));
 	const id = dec.decode(Uint8Array.from(rest.slice(7)));
@@ -904,20 +900,17 @@ test("detachable: a DETACH option (not critical: u32 timeout, then a random id);
 	await tick();
 	assert.deepEqual(ttySessions(f.vsock), [], "an ended session is not listed");
 
-	// Another spawn gets another id; a guest without the feature: an ordinary session.
+	// Another spawn gets another id.
 	const g = fakeVsock();
 	const p2 = spawnPty(g.vsock, undefined, [], { detachable: true });
 	const c2 = await g.next();
 	const [open2] = await c2.waitFrames(1);
 	assert.notEqual(dec.decode(open2!.payload.slice(-32)), id);
-	c2.send(OPENED(5, 1, 1, 7));
-	const s2 = await p2;
-	assert.equal(s2.sessionId, undefined);
-	assert.deepEqual(ttySessions(g.vsock), []);
-	await s2.close();
+	c2.send(OPENED(5, 1, 1, FEAT_DETACH | 7));
+	await (await p2).close();
 	// Not detachable: no DETACH, no sessionId.
 	const { s: s3, c: c3 } = await session();
-	assert.deepEqual([...c3.frames[0]!.payload.slice(-3)], [7, 0, 0], "USER is the last option");
+	assert.deepEqual([...c3.frames[0]!.payload.slice(-3)], [0x87, 0, 0], "USER is the last option");
 	assert.equal(s3.sessionId, undefined);
 	await s3.close();
 
@@ -926,7 +919,7 @@ test("detachable: a DETACH option (not critical: u32 timeout, then a random id);
 	for (const bad of ["", "a/b", "x".repeat(65), "a b", "\u00e9"]) assert.throws(() => encodeTtyAttach({ rows: 1, cols: 1, id: bad }), RangeError, bad);
 });
 
-test("attach(): OPEN with the size, a critical ATTACH and REPLAY; a live Pty with the id; ENOENT for an unknown session and for a guest without ATTACH; ENODEV", async () => {
+test("attach(): OPEN with the size, a critical ATTACH and REPLAY; a live Pty with the id; ENOENT for an unknown session; ENODEV", async () => {
 	const f = fakeVsock();
 	const p = attachPty(f.vsock, { id: "abc.DEF_1-2", pid: 9, pts: 4, cols: 120, rows: 40 }, { xpixel: 960 });
 	const c = await f.next();
@@ -963,11 +956,7 @@ test("attach(): OPEN with the size, a critical ATTACH and REPLAY; a live Pty wit
 		d.send(...reply);
 		return q;
 	};
-	const legacy = await answer(OPENED(1, 2, 1, FEAT_DETACH), DATA("legacy output"), EXIT(0, 0));
-	assert.equal(legacy.replayBytes, undefined);
-	assert.equal(await readAll(legacy), "legacy output");
 	await assert.rejects(answer(ERROR("ENOENT: no detachable session gone")), isPtyError("ENOENT", /no detachable session gone/));
-	await assert.rejects(answer(ERROR("unknown critical OPEN option")), isPtyError("ENOENT", /older than ATTACH/));
 	await assert.rejects(answer(ERROR("something else")), isPtyError("EREMOTE", /something else/));
 	await assert.rejects(attachOn(undefined, "x"), isPtyError("ENODEV", /attach\(\)/));
 	await assert.rejects(attachPty(fakeVsock().vsock, "a b"), RangeError);

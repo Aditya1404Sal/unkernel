@@ -85,7 +85,7 @@ export type {
 	VkExternalRef, VkGpuAdapter, VkGpuDevice, VkOption, VkOptions, VkRendererStatus, VkStats, VtestRenderer,
 } from "../../graphics/js/index.ts";
 export { SHM_PAGE_SIZE, ShmClient, ShmDevice, ShmError, ShmInPlace, ShmShareServer, inlineShm } from "./shm.ts";
-export type { InlineShmFile, Shm, ShmBackend, ShmCall, ShmCallResult, ShmCloseReason, ShmDeviceOptions, ShmDeviceStats, ShmFile, ShmInfo, ShmLocal, ShmPlace, ShmStats } from "./shm.ts";
+export type { Shm, ShmBackend, ShmCall, ShmCallResult, ShmCloseReason, ShmDeviceOptions, ShmDeviceStats, ShmFile, ShmInfo, ShmLocal, ShmPlace, ShmStats } from "./shm.ts";
 export { FakeSerialBackend, IRQ_SERIAL, SERIAL_MAX_PORTS, SerialDevice, SerialHost, decodeSerialConfig, encodeSerialConfig } from "./serial.ts";
 export type { FakeSerialCall, FakeSerialOptions, Serial, SerialBackend, SerialBackendInfo, SerialConfig, SerialDeviceOptions, SerialDeviceStats, SerialInputSignals, SerialOption, SerialOutputSignals, SerialPhase, SerialPortState, SerialSnapshot, SerialStats } from "./serial.ts";
 export { BT_RX_WINDOW, BT_TX_WINDOW, BluetoothDevice, BluetoothHost, H4Framer, H4StreamController, IRQ_BT, h4Length } from "./bluetooth.ts";

@@ -12,7 +12,7 @@
 //
 // - Sections: each app shows one section at a time (the store's Tab names all
 //   of them; the old dialog's tabs keep their names: status, env, log,
-//   errors, keys; guest, its Guest tab, is an alias of Settings' storage). SECTION_APP says which app has which; openSection() opens
+//   errors, keys). SECTION_APP says which app has which; openSection() opens
 //   (or focuses: each app is a singleton window) that app on that section;
 //   openSettings() and showSystem() open each app where it was.
 // - Content: each app renders, through a portal, into one element that lives
@@ -46,16 +46,13 @@ export type AppId = "settings" | "system";
 
 export const SECTION_APP: Record<Tab, AppId> = {
 	boot: "settings", distro: "settings", storage: "settings", network: "settings", display: "settings", serial: "settings", bluetooth: "settings", usb: "settings", desktop: "settings", session: "settings",
-	keys: "settings", about: "settings", guest: "settings",
+	keys: "settings", about: "settings",
 	status: "system", env: "system", log: "system", errors: "system",
 };
 /** The two apps' descriptors (their windows' wm.ts meta, and their launcher entries': apps/system/). */
 export const SETTINGS: AppMeta = { id: "settings", title: "Settings", glyph: SysIcon, cmd: "settings" };
 export const SYSTEM: AppMeta = { id: "system", title: "System", glyph: ActivityIcon, cmd: "system" };
 const META: Record<AppId, AppMeta> = { settings: SETTINGS, system: SYSTEM };
-/** Old names of sections: the dialog's Guest tab had the data disk. */
-const ALIAS: Partial<Record<Tab, Tab>> = { guest: "storage" };
-const resolve = (t: Tab): Tab => ALIAS[t] ?? t;
 
 /** The section a first open shows. */
 const FIRST: Record<AppId, Tab> = { settings: "boot", system: "status" };
@@ -124,7 +121,6 @@ function onFocus(app: AppId): void {
 
 /** Open (or show and focus) the app that has this section, on it; in any state of the machine. */
 export function openSection(section?: Tab): void {
-	if (section) section = resolve(section);
 	const app = section ? SECTION_APP[section] : "system";
 	const id = appWinId(app);
 	if (wm.focused() !== id) {
@@ -169,7 +165,6 @@ export function focusedApp(): AppId | null {
 
 /** The top bar's Errors: close the app when that section is the one focused, else open it there. */
 export function toggleSection(section: Tab): void {
-	section = resolve(section);
 	const app = SECTION_APP[section];
 	if (focusedApp() === app && apps$.get()[app] === section) closeApp(app);
 	else openSection(section);
@@ -177,7 +172,6 @@ export function toggleSection(section: Tab): void {
 
 /** Select a section of an app that is open (its own navigation). */
 export function selectSection(section: Tab): void {
-	section = resolve(section);
 	const app = SECTION_APP[section];
 	if (apps$.get()[app] !== section) apps$.set({ [app]: section });
 }

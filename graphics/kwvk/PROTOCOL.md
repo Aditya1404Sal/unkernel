@@ -62,7 +62,7 @@ processes requests strictly in order.
 
 `{"op":"hello","r":1,"version":2,"subgroupSize":N,"engineName":"..."}` ->
 ```
-{"r":1,"version":2,"minVersion":1,"maxVersion":2,   ("Versions"; to version 1: "version":1 and no range)
+{"r":1,"version":2,"minVersion":2,"maxVersion":2,   ("Versions")
  "adapter":{"vendor":"","architecture":"","device":"","description":""},
  "limits":{ every GPUSupportedLimits member of the device },
  "features":[ GPUFeatureName of the device ],
@@ -88,49 +88,44 @@ compute, transfer), one queue.
 
 ## Versions
 
-| Version | Protocol |
-| --- | --- |
-| 1 | everything in this file but the negotiation: the host reads no version and answers `"version":1` without a range |
-| 2 | 1 plus the negotiated hello, below; every other message is the same |
-
-The newest version is `VK_VERSION` in graphics/js/vk-host.ts and
-`KWVK_VERSION` in graphics/kwvk/icd/kwvk.h, both 2. The oldest one each
-side works with is `VK_VERSION_MIN` and `KWVK_VERSION_MIN`, both 1.
+The protocol in this file is version 2. The newest version is `VK_VERSION`
+in graphics/js/vk-host.ts and `KWVK_VERSION` in graphics/kwvk/icd/kwvk.h,
+both 2. The oldest one each side works with is `VK_VERSION_MIN` and
+`KWVK_VERSION_MIN`, both 2.
 
 - The hello's `version` is the version the ICD asks for. The host serves
   any from its oldest to its newest, as that version says, and its reply
-  has the `version` of the connection (the one asked for) and, from
-  version 2, its range as `minVersion` and `maxVersion`.
+  has the `version` of the connection (the one asked for) and its range as
+  `minVersion` and `maxVersion`.
 - A version outside the range, or none (not an integer), is refused:
-  `{"r":N,"err":"the ICD speaks protocol version 3, the host speaks 1 to 2:
-  update the SDK","minVersion":1,"maxVersion":2}`, then `{"r":0,"lost":...}`
+  `{"r":N,"err":"the ICD speaks protocol version 3, the host speaks 2 to 2:
+  update the SDK","minVersion":2,"maxVersion":2}`, then `{"r":0,"lost":...}`
   with the same text and the close (a hello without `r` gets only these).
   Nothing else on the connection is served, and the host logs one line.
-- The ICD asks for its newest. Refused by a host whose newest is lower but
-  not below the ICD's oldest, it asks for that one on a new connection. A
-  reply without an error whose `version` is from the ICD's oldest to the
-  one asked for is taken, so a host of version 1, which does not look at
-  the hello's version, is spoken to in version 1. Otherwise there is no
-  common version: vkCreateInstance returns VK_ERROR_INCOMPATIBLE_DRIVER and
-  the ICD prints, whatever `KWVK_DEBUG` says, `kwvk: the host speaks
-  protocol versions 3 to 4, this ICD 1 to 2: update the distro image` (or
-  `the SDK`, when the host is the older one). An ICD of version 1 returns
-  the same error and prints the reason with `KWVK_DEBUG` only.
+- The ICD asks for its newest and takes a reply without an error whose
+  `version` is from its oldest to its newest. Otherwise there is no common
+  version: vkCreateInstance returns VK_ERROR_INCOMPATIBLE_DRIVER and the
+  ICD prints, whatever `KWVK_DEBUG` says, `kwvk: the host speaks protocol
+  versions 3 to 4, this ICD 2 to 2: update the distro image` (or `the SDK`,
+  when the host is the older one).
 
 When to bump:
 
 - A change an older peer would misread takes a new version: a new message
   or field the other side must understand, a changed encoding or meaning, a
   removed one. An optional field whose absence has a defined meaning does
-  not (`subgroupSize`, `submitReadback`), nor does a field the other side
-  may ignore.
-- `VK_VERSION` and `KWVK_VERSION` go up together, with a row in the table
-  above and an amendment that says what differs.
+  not (`external`, `engineName`), nor does a field the other side may
+  ignore.
+- `VK_VERSION` and `KWVK_VERSION` go up together, with an amendment that
+  says what differs.
 - An image's ICD is as old as the SDK's host or older, so the host serves
   every version from `VK_VERSION_MIN` up: code for the new version is
   conditional on the connection's. `VK_VERSION_MIN` goes up only to drop
-  the ICDs of existing images, on purpose and stated here;
-  `KWVK_VERSION_MIN` when the ICD can no longer work with a host that old.
+  the ICDs of existing images, on purpose and stated here (2: an image
+  whose ICD speaks version 1 needs an update); `KWVK_VERSION_MIN` when the
+  ICD can no longer work with a host that old. The ICD asks only for its
+  newest version, so a new one that is to run on older hosts must also ask
+  again, on a new connection, for the newest in a refusal's range.
 
 ## Memory and buffers
 
@@ -728,7 +723,7 @@ sides can (Amendments, "External present").
     lacks, which a program may declare
     in pipelines it makes at start-up; none now: the ICD returns VK_SUCCESS and a
     command buffer that binds it makes vkQueueSubmit lose the device). Without
-    `r` (older ICDs) the host marks a failed pipeline and binding it fails
+    `r` the host marks a failed pipeline and binding it fails
     the submit. Pipeline variants made at draw time are checked with their
     submit. Adjacency and patch-list topologies are refused with `result`
     -8 (VK_ERROR_FEATURE_NOT_PRESENT).
@@ -952,14 +947,11 @@ sides can (Amendments, "External present").
   - The ICD sends `"subgroupSize":N`: N = `KWVK_SUBGROUP_SIZE` (a power of
     two up to 128), else 0, the host's choice. It reports the reply's
     `subgroupSize` (in VkPhysicalDeviceSubgroupProperties and
-    VkPhysicalDeviceVulkan11Properties), or 1 when the reply has none (an
-    older host, which translates as before; a `KWVK_SUBGROUP_SIZE` it
-    cannot take is reported on stderr).
+    VkPhysicalDeviceVulkan11Properties).
   - The host answers N when it is a power of two up to 128, else its own
     (`VK_SUBGROUP_SIZE`, 32: ggml's largest multiple of it, 4x, stays
-    within the 256 invocations every WebGPU device allows), and 1 to a
-    hello without the field (older ICDs report 1). It translates every
-    compute stage of the connection with `opts.subgroupSize` = that size.
+    within the 256 invocations every WebGPU device allows). It translates
+    every compute stage of the connection with `opts.subgroupSize` = that size.
   - Translator (graphics/kwvk/naga/src/subgroup.rs): a compute module that reads
     SubgroupSize, SubgroupLocalInvocationId, SubgroupId or NumSubgroups
     and has no subgroup or group operation, no subgroup-scoped barrier,
@@ -980,12 +972,12 @@ sides can (Amendments, "External present").
   wgpu (Zed) makes its pipelines with dynamic viewports before its first
   draw, then draws every pass with a negative height.
   - The ICD sends `"engineName"` in the hello: VkApplicationInfo's
-    pEngineName, when the app gave one (an older host ignores it).
+    pEngineName, when the app gave one.
   - The host makes the graphics pipelines of a connection whose engine
     it knows to draw with negative heights (`wgpu-hal`) with the vertex
     stage translated without the flip, and builds that variant at
     vkCreateGraphicsPipelines (its errors reported there); other
-    connections, an older ICD's included, get the flipped one as before.
+    connections get the flipped one.
     The other orientation is a variant made at the first draw that uses
     it (checked with its submit), so a wrong hint costs only time.
 - Translator (2026-11-28): a storage buffer variable (StorageBuffer, or
@@ -1068,8 +1060,7 @@ sides can (Amendments, "External present").
     `maxElements`: (maxStorageBufferBindingSize - 256) / 16. The ICD
     reports bufferFeatures UNIFORM_TEXEL_BUFFER, STORAGE_TEXEL_BUFFER and
     STORAGE_TEXEL_BUFFER_ATOMIC from the bits, maxTexelBufferElements =
-    N and minTexelBufferOffsetAlignment 16; without the field (an older
-    host) none, 65536 and 256.
+    N and minTexelBufferOffsetAlignment 16.
   - `vkCreateBufferView {id, buffer, format, offset, range}` (range -1 =
     VK_WHOLE_SIZE): the ICD refuses a format whose bits lack a texel usage
     of the buffer (VK_ERROR_FORMAT_NOT_SUPPORTED, a stderr line). The host
@@ -1176,19 +1167,17 @@ sides can (Amendments, "External present").
     CPU writes are sent at every submit (any command may read the texels:
     copies, blits, descriptors that sample them), and the commands above
     mark it GPU-written, read back at the next fence wait or map.
-  - Compatibility: an older ICD sends no linearBuffer and gets the image
-    as optimal, logged, as before; it ignores bit 128. A new ICD on an
-    older host sees no bit 128, reports no linear features and keeps the
-    old behaviour (an image the host cannot make linear is treated as
-    optimal, with the warning).
+  - A linear-tiling image the host cannot make linear (a format without
+    bit 128, other usage, more levels, layers or samples) is sent with
+    `tiling` 1 and no linearBuffer and made as an optimal one; both sides
+    log it.
 - Layer from the vertex stage (2026-12-29, ICD, host): `"vertexLayer":1`
   in the hello reply says that the host draws pipelines whose vertex
   stage writes BuiltIn Layer into the layer it chose. The ICD then lists
   VK_EXT_shader_viewport_index_layer, reports Vulkan 1.2's
   shaderOutputLayer and shaderOutputViewportIndex (maxViewports stays 1)
   and maxFramebufferLayers = maxImageArrayLayers. The SPIR-V is sent as it
-  is; no message changes. An older host sends no such field and the ICD
-  offers none of it; an older ICD ignores the field.
+  is; no message changes.
 - Formats WebGPU lacks (2026-12-29, host): R8_SRGB (15) and R8G8_SRGB (22)
   are listed as sampled and filterable, R16_UNORM (70), R16G16_UNORM (77)
   and R16G16B16A16_UNORM (91) also as attachments and storage images where
@@ -1200,8 +1189,7 @@ sides can (Amendments, "External present").
   makes no multisampled image of the format although it is an attachment
   one (the 16-bit UNORM formats, which WebGPU does not resolve). The ICD
   reports VK_SAMPLE_COUNT_1_BIT for it and refuses vkCreateImage with more
-  (VK_ERROR_FORMAT_NOT_SUPPORTED). An older ICD ignores the bit; the
-  host then refuses the image, and its first use loses the device, named.
+  (VK_ERROR_FORMAT_NOT_SUPPORTED); the host refuses such an image too.
 - Features for DXVK (2026-12-30, ICD, host). DXVK 1.10.3 makes no Direct3D
   10 or 11 device without features WebGPU has not, which most programs
   never use. To an instance whose engine name is `DXVK` (or any with
@@ -1248,7 +1236,7 @@ sides can (Amendments, "External present").
   VK_BORDER_COLOR_FLOAT_CUSTOM_EXT (1000287003; the ICD lists
   VK_EXT_custom_border_color and maxSamplerLodBias 15). The host takes
   border colours, unnormalizedCoordinates and mipLodBias into the shaders
-  that sample; an older host clamps to the edge and ignores the others.
+  that sample.
 - Readback at submit (2026-12-27, ICD, host): the hello reply has
   `submitReadback: 1`. A vkQueueSubmit whose fence signals at its reply
   ("Fences at submit") then carries `readback`, when there is any:

@@ -204,15 +204,15 @@ describe("CameraHost", () => {
 		});
 		const im = h.imports() as Record<string, (...a: unknown[]) => unknown>;
 		assert.equal(im.wasm_driver_camera_init!(), 0n);
-		im.wasm_driver_camera_stream!(CAMERA_FOURCC_NV12, 16, 8, 1, 30);
+		im.wasm_driver_camera_stream!(CAMERA_FOURCC_NV12, 16, 8, 1, 30, 0, 0);
 		assert.deepEqual(told, [{ pixelFormat: "NV12", width: 16, height: 8, fps: 30, bytes: 192 }]);
-		assert.equal(im.wasm_driver_camera_frame!(1024n, 192n), 192n);
+		assert.equal(im.wasm_driver_camera_frame!(1024n, 192n, 0n, 0n), 192n);
 		assert.equal(new Uint8Array(memory.buffer, 1024, 192).every((v) => v === 16), true);
-		assert.equal(im.wasm_driver_camera_frame!(1024n, 100n), 0n, "not the stream's size");
+		assert.equal(im.wasm_driver_camera_frame!(1024n, 100n, 0n, 0n), 0n, "not the stream's size");
 		have = false;
-		assert.equal(im.wasm_driver_camera_frame!(1024n, 192n), 0n, "the source has none");
+		assert.equal(im.wasm_driver_camera_frame!(1024n, 192n, 0n, 0n), 0n, "the source has none");
 		assert.deepEqual(h.saveState(), { format: told[0] });
-		im.wasm_driver_camera_stream!(0, 0, 0, 0, 0);
+		im.wasm_driver_camera_stream!(0, 0, 0, 0, 0, 0, 0);
 		assert.equal(told.at(-1), null);
 		assert.deepEqual(h.stats, { starts: 1, stops: 1, frames: 3, blackFrames: 2 });
 		// A restore replays the stream to the (new) source.

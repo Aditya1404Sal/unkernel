@@ -1726,7 +1726,7 @@ console.log(r.stdout + r.stderr);
 			assert.equal(sha(content), await guestSha("/dev/shm/big"), "the host read what the guest wrote");
 			assert.equal(sha(await big.read(4095, 10000)), sha(content.subarray(4095, 14095)), "an unaligned read across pages");
 			if (!worker) {
-				const views = (big as import("../js/node.ts").InlineShmFile).views(100, BIG - 200);
+				const views = big.views(100, BIG - 200);
 				assert.ok(views.length >= 1 && views.every((v) => v.buffer === (vm as import("../js/node.ts").KernelInstance).kernel.memory.buffer), "views of the kernel's memory");
 				assert.equal(sha(Buffer.concat(views)), sha(content.subarray(100, BIG - 100)), "the views cover the range in order");
 			} else if ((testCpus ?? 1) > 1) {
@@ -3467,12 +3467,7 @@ console.log(r.stdout + r.stderr);
 		await a.waitFor(PROMPT);
 		const isNoEnt = (re?: RegExp) => (e: Error & { code?: string }) => e.name === "PtyError" && e.code === "ENOENT" && (!re || re.test(e.message));
 		const d = await vm.spawn(undefined, [], { cols: 80, rows: 24, detachable: true });
-		if (d.sessionId === undefined) {
-			// An image from before DETACH (UNKERNEL_TEST_KERNEL=an older bundle): ordinary sessions, and attach() is ENOENT.
-			assert.equal(d.features & sdk.TTY_FEATURE_DETACH, 0);
-			await assert.rejects(vm.attach("abc"), isNoEnt(/older than ATTACH/));
-			return;
-		}
+		assert.ok(d.sessionId);
 		assert.match(d.sessionId, /^[0-9a-f]{32}$/);
 		const alive = async (vmx: Instance, pid: number) => (await vmx.exec("sh", ["-c", `[ -d /proc/${pid} ] && echo yes || echo no`])).stdout.trim() === "yes";
 		const until = async (what: string, ok: () => Promise<boolean>, ms = 15000) => {
@@ -4673,23 +4668,6 @@ console.log(r.stdout + r.stderr);
 		assert.equal(snap.cpus, 1);
 		await assert.rejects(boot(t, { kernel: up, cpus: 2, vsock: false, restore: snap, log: () => {} }), /the snapshot has 1 CPU, this machine has 2/);
 		await assert.rejects(boot(t, { kernel: smp, cpus: 1, vsock: false, restore: snap, log: () => {} }), /saved by another kernel build/);
-		// A header without a CPU count (a file from before SMP snapshots) is one CPU.
-		const bytes = sdk.encodeSnapshot(snap), dv = new DataView(bytes.buffer, bytes.byteOffset);
-		const hlen = dv.getUint32(8, true), header = JSON.parse(new TextDecoder().decode(bytes.subarray(12, 12 + hlen)));
-		assert.equal(header.cpus, 1);
-		delete header.cpus;
-		const h2 = new TextEncoder().encode(JSON.stringify(header)), old = new Uint8Array(12 + h2.length + bytes.length - 12 - hlen);
-		old.set(bytes.subarray(0, 8));
-		new DataView(old.buffer).setUint32(8, h2.length, true);
-		old.set(h2, 12);
-		old.set(bytes.subarray(12 + hlen), 12 + h2.length);
-		const oldSnap = sdk.decodeSnapshot(old);
-		assert.equal(oldSnap.cpus, 1);
-		const vmOld = await boot(t, { kernel: up, cpus: 1, vsock: false, restore: oldSnap, log: () => {} });
-		const o = screen(vmOld);
-		vmOld.write("echo old-file-$((6*7))\n");
-		await o.waitFor(/old-file-42/);
-		await vmOld.stop({ reason: "test" });
 		const vmSmp = await boot(t, { kernel: smp, cpus: 2, vsock: false, log: () => {} });
 		await settled(vmSmp);
 		const snapSmp = await vmSmp.snapshot({ stop: true });

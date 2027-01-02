@@ -325,7 +325,7 @@ try {
 	}
 	const relayFeatures = (await sh("/usr/lib/kw/wlandr --version 2>/dev/null | sed -n 's/^features: //p'")).out;
 	const relayExt = / external-buffers( |$)/.test(` ${relayFeatures}`);
-	say(`guest relay features: ${relayFeatures || "(none: an older relay)"}`);
+	say(`guest relay features: ${relayFeatures || "(none)"}`);
 
 	// 2: vulkaninfo names kwvk; the renderer loaded on first use
 	const vulkaninfo = async () => {

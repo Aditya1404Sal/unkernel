@@ -168,7 +168,9 @@ function fakeCore(name: string) {
 		format: () => 0x40101,
 		fence: () => 1,
 		fencesDone: () => 1,
+		glErrors: () => 0,
 		info: () => null,
+		blit: () => 0,
 		present: () => 0,
 		read: () => null,
 	};

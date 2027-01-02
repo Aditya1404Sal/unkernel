@@ -120,12 +120,10 @@ with one floor: an image from before kwbox does not boot on a base with it
   aarch64 release binary pinned in `../distros/debian/pins.sh`
   (`WLANDR_*`; the `--link`-only build, 341 KB; `KW_WLANDR=<file>` builds
   the image with a local one instead, ../.agents/web.md, Wayland desktop). Without it
-  (Alpine, the base shell, a Debian image older than the base) `wland
+  (Alpine, the base shell) `wland
   --boot` does nothing and `wland` fails saying so. One relay per user (`setsid`, its pid in
   `$XDG_RUNTIME_DIR/wlandr.pid`, its log `wlandr.log` there, afresh for
-  each relay) with `--link vsock:2:1023 --buffers kwshm`, plus what its
-  `wlandr --version` features line has (a relay without `--version`, the
-  pinned release, is read from `--help`): `--link-on-demand` (dial at the
+  each relay) with `--link vsock:2:1023 --buffers kwshm`, `--link-on-demand` (dial at the
   first app, not at start; after a drop at the next app; a failed dial
   closes the waiting apps at once), and where `/dev/dri/renderD128` exists
   `--dmabuf virtgpu:/dev/dri/renderD128` (GL apps by GPU resource; a
@@ -133,8 +131,7 @@ with one floor: an image from before kwbox does not boot on a base with it
   `--no-fence-wait`, `--external-buffers` (Vulkan apps' swapchain
   images by id; ../graphics/.agents/vk.md, Presentation), and where the image has
   `/usr/lib/kw/xwayland-satellite` and `/tmp/.X11-unix` is there (the
-  boot makes it) `--xwayland <it> --lodpi --xwayland-display 1` (feature
-  `lodpi`: the relay holds X display :1, :0 being the KMS Xorg's, and
+  boot makes it) `--xwayland <it> --lodpi --xwayland-display 1` (the relay holds X display :1, :0 being the KMS Xorg's, and
   starts satellite for the first X client on its scale-1 socket
   `wayland-0-lodpi`; it writes the display to `wayland-0.x11`, which
   `kw-wayland.sh` exports as `DISPLAY` where `/usr/bin/Xwayland` exists). `wland --boot` (the layer's rc, as root, with
@@ -142,8 +139,7 @@ with one floor: an image from before kwbox does not boot on a base with it
   image's user (`kw.user=`, else `user`, else root, as `kwtty login`
   picks), through busybox `su`, after making `/run/user/UID` (0700, the
   user's) and root's `/run/user/0`; only on a distro (not the base
-  shell), with `/dev/kwshm` and a relay that has `link-on-demand` (else
-  it would dial at once and the page load wland at every boot). `wland
+  shell), with `/dev/kwshm`. `wland
   [CMD...]` starts one where none runs (killed, or not started at boot),
   making `/run/user/UID` (through `sudo -n`) where `XDG_RUNTIME_DIR` is
   unset, then runs CMD with `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY` (default
@@ -151,12 +147,9 @@ with one floor: an image from before kwbox does not boot on a base with it
   CMD it prints them as `export` lines. As root it uses the image user's
   running relay (`WAYLAND_DISPLAY` that socket's path, `XDG_RUNTIME_DIR`
   root's own) instead of starting a second one (the page takes one link
-  at a time). With an on-demand relay CMD runs as a child, and when it
+  at a time). CMD runs as a child, and when it
   fails while the relay's log got a new `wayland client refused` line,
-  `wland` says the page did not take the link; with a relay that dials at
-  once it fails (exit 1, saying why) when the log has not said the link is
-  connected within 3 s (not in the page: an app would wait for a
-  compositor forever). Apps close when the link drops. `wland` fails
+  `wland` says the page did not take the link. Apps close when the link drops. `wland` fails
   without `/dev/kwshm`.
 - `/usr/lib/kw/rc`: cgroup2, devpts, `/dev/shm`, `/run/lock`, the
   hostname (`/etc/hostname` unless empty or `localhost`, else
@@ -404,8 +397,9 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
     each with its `kw_icd.json`, outside that path (../graphics/.agents/vk.md,
     Parts). They link glibc, so Alpine has none.
 
-  The host serves an image's older ICD (../graphics/kwvk/PROTOCOL.md,
-  "Versions"). The kw layer is above the image, so on a base whose layer
+  An image's ICD may be older than the SDK: the host serves protocol
+  version 2, and refuses others saying what to update
+  (../graphics/kwvk/PROTOCOL.md, "Versions"). The kw layer is above the image, so on a base whose layer
   has these files too they hide the image's; an image without them on a
   base without them has no guest Vulkan and does not point Mesa at the
   vtest link: update the image.

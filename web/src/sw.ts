@@ -50,17 +50,3 @@ async function register(): Promise<ServiceWorkerRegistration> {
 	});
 	return r;
 }
-
-/**
- * Builds that kept an offline copy registered the same script at scope /,
- * where it answered / and /assets/ from the Cache API. Drop that
- * registration (the worker itself deleted its caches when the new
- * vm-sw.js reached it). Called on every load, not only once the preview
- * starts, so that the next load cannot come from it.
- */
-export function dropLegacyScope(): void {
-	if (!swSupported()) return;
-	navigator.serviceWorker.getRegistration("/").then((old) => {
-		if (old && new URL(old.scope).pathname === "/") return old.unregister();
-	}).catch(() => {});
-}

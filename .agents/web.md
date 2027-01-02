@@ -161,8 +161,7 @@ programs, which it fetches: below).
   3. `KW_KERNEL_RELEASE=<tag>`: that SDK release of `pithings/unkernel`
      (`.github/workflows/sdk-release.yml`), which must carry `page.json`
      (`web/scripts/page-assets.ts`, which the workflow runs). A release
-     without it (every one before v0.2.0-261127-3b71fa5) fails the build
-     with what to do.
+     without it fails the build with what to do.
   4. Else the newest releases of the components the page is made of
      (`.github/workflows/release.yml`): `base-v*` (the kernels,
      `base.json`), `distros-v*` (the images, `distros.json`) and
@@ -271,9 +270,7 @@ programs, which it fetches: below).
     cached copy anyway (`force-cache` ignores `no-cache`), and after a
     rebuild their old ETag fails the check against the opening one, so
     they are fetched again (below). The list's sizes are read again when
-    an image changes (on the next page load). Earlier dev servers linked the images into
-    `web/public/distros/` (gitignored); that directory is unused, and in
-    Nitro's `ignore`.
+    an image changes (on the next page load).
   - What the SDK asks of the server (js/core/block.ts `HttpBase`): it
     opens an image with one Range request for its first 256 KiB with
     `cache: "no-cache"` (the one request that revalidates), then reads the
@@ -1121,7 +1118,7 @@ programs, which it fetches: below).
   facts; Overview.tsx), Environment (the checks), Kernel log, Errors; its
   footer Copy diagnostics (`#copy`). Each section has a short name (the
   store's `Tab`: boot, distro, storage, ..., about; System's status, env,
-  log, errors; guest is an alias of storage), which `openSection()`, the
+  log, errors), which `openSection()`, the
   tabs' `data-tab` and the tests use.
 - Wallpaper (`desktop.ts`, Wallpaper.tsx, Settings > Desktop): kept in
   localStorage `kw.desktop`, applied at once. The default is Random: a
@@ -1239,7 +1236,7 @@ out, so the guest has the vtest link alone, for comparison.
   that renderer is made, then the ready row again, whose note counts the
   losses and new renderers.
 - A suspended session records GL with the device options (`gl` and `gpu`
-  in `SessionDevices`; absent in older records: off), since its kernel's
+  in `SessionDevices`), since its kernel's
   command line has `kw.gl=1` or not and its devices differ. It is matched
   with its own GL devices (`sessionDevicesFor()`) and resumed with them
   (`adoptSessionGl()`: `cfg.gl` and `cfg.gpu` become the session's for
@@ -1247,7 +1244,7 @@ out, so the guest has the vtest link alone, for comparison.
   it"), unless this load's URL names `?gl=` or `?gpu=` (then they must
   match) or the session had GL and this load cannot; a resume that fails
   boots fresh with this load's own (`dropSessionGl()`). So a session saved
-  before GL was on by default resumes as it was, and a fresh boot uses the
+  without GL resumes as it was, and a fresh boot uses the
   options. The renderer being loaded or not changes nothing in a session
   (graphics/.agents/gl.md, Loading on first use). The SDK refuses a snapshot while the
   device holds resources or 3D contexts that submitted commands (a running
@@ -1639,8 +1636,7 @@ GL; a resume keeps the saved kernel's command line) and, once the kernel
 runs, listens on vsock port 1023 (`WAYLAND_PORT`). Wayland is always
 there in a Debian guest (its image carries the relay, kernel/.agents/kernel/guest.md;
 Alpine and the base shell have none, so nothing starts and `wland` says
-why; with a relay that has `--link-on-demand`: wland after the pinned
-release, below): with `kw.wayland=1` the kw layer's rc starts the relay
+why): with `kw.wayland=1` the kw layer's rc starts the relay
 `/usr/lib/kw/wlandr --link vsock:2:1023 --buffers kwshm --link-on-demand`
 for the image's user (with `--dmabuf virtgpu:/dev/dri/renderD128
 --no-fence-wait` where guest GL's render node is: GL apps, below), which
@@ -1650,11 +1646,8 @@ make toolkits pick Wayland (`WAYLAND_DISPLAY`, `XDG_SESSION_TYPE=wayland`
 and the rest; Debian's chromium gets `--ozone-platform=wayland`), so
 `foot` started plainly maps a window (kernel/.agents/kernel/guest.md, the kw layer).
 `wland CMD` (`/usr/lib/kw/bin/wland`) still works: it starts a relay
-where none runs (killed, or a relay without `--link-on-demand`, which
-the boot leaves out: it would dial at once and load wland at every page
-boot) and runs CMD in the session. The relay tells its features with
-`wlandr --version` (a `features:` line; a relay without it, the pinned
-release, is read from `--help`). The apps' buffers stay in guest memory: the
+where none runs (killed, or not started at boot) and runs CMD in the
+session. The apps' buffers stay in guest memory: the
 relay exports each through `/dev/kwshm` and the compositor reads it in
 place wherever `ShmFile.inPlace` (inline, and worker mode on several CPUs:
 the SMP kernel's memory is shared with the page, js.md, shm): wland takes
@@ -1825,7 +1818,7 @@ answered at the kernel's next yield.
   Every other drop is cancelled, since the browser would open it over
   the machine. Folders are not copied.
 - Sessions: kwshm is a device of the snapshot, so a session records it
-  (`SessionDevices.shm`; absent in older ones: off) and resumes with its
+  (`SessionDevices.shm`) and resumes with its
   own (`adoptSessionGl()`); a fresh boot has it unless `?shm=0` (this
   load only, config.ts), which boots without it as the page did before
   the desktop. Without kwshm the page does not listen, the foot tile is
@@ -1833,9 +1826,7 @@ answered at the kernel's next yield.
   `kw.wayland=1`, so no relay at boot. A resume resets vsock: the
   relay's apps of the old link are gone and it dials again at the next
   app (`link ... closed; dialing again for the next app`); the resumed
-  page fetches nothing of wland until then. A session saved before the
-  relay started at boot resumes as it was (its relay, started by `wland`,
-  dials at once and the page loads wland).
+  page fetches nothing of wland until then.
 - **GL apps by GPU resource** (`gpuSource()`): with guest GL's virtio-gpu
   device (graphics/.agents/gl.md, The DRM path) the relay starts with
   `--dmabuf virtgpu:/dev/dri/renderD128` where that node exists and the
@@ -1903,7 +1894,8 @@ answered at the kernel's next yield.
   together (the link protocol is theirs). The relay comes with the Debian
   image, so it matches the page only where the image is the same
   release's (the page's own images are); nothing checks the link's
-  version, and `wland` reads only the relay's features for its own flags. The page needs wland
+  version, and `wland` passes its flags without asking, so the relay must
+  have them all (distros/debian/pins.sh). The page needs wland
   0.1.0-261122-6617578 or later (createWland's embedder
   options and hooks, `setBounds`, `setTiled`, `setVisible`,
   `setWindowPosition`, besides the `gpu` source, `view`, `readv` and the
@@ -1912,9 +1904,7 @@ answered at the kernel's next yield.
   build, its entry `wlandr`). The relay at boot needs `--link-on-demand`
   (and `--version`, `--no-fence-wait`), and Firefox's input the core that
   sends seat events to every pointer and keyboard of a client: both in
-  wland 0.1.0-261122-632f589. Both pins are 0.1.0-261208-e72f4c9. With an older relay the boot
-  starts none and shells get no session (plain apps fail as outside the
-  page; `wland CMD` works as before). A new release: `WLANDR_VERSION` and
+  wland 0.1.0-261122-632f589. Both pins are 0.1.0-261208-e72f4c9. A new release: `WLANDR_VERSION` and
   `WLANDR_SHA256` in pins.sh and the npm version in `web/package.json`
   (and the lockfile), then `kernel/build.sh distro debian`
   without `KW_WLANDR`. To try a local wland build:
@@ -2215,7 +2205,7 @@ other options.
   while CPU 0 spins, median 9.4 and 0.57 ms; lines printed in turn on
   CPUs 0 and 1 in order either way; the default load unchanged.
 - Suspend works with several CPUs (Suspend and resume, below). The
-  session records its CPU count (none in sessions saved before: one), and
+  session records its CPU count, and
   resumes only on as many, with the kernel for that count. A load whose
   count differs offers it before the download (`offerResumeCpus()`):
   "Resume on N CPUs" reloads once on N (sessionStorage `kw-cpus-once`,
@@ -2291,9 +2281,9 @@ plain load resumes it) and asks with one (Resume, or Boot fresh, which
 deletes it: the fresh boot changes the disk; autosuspend.ts
 `resumeChoice()`). So Reboot never leads to the same session again.
 
-- `session.ts` keeps one session in IndexedDB `kwsnap:session-v2`, its own
-  database (the first open on a page deletes `kwsnap:session-v1` and any
-  other older version, unawaited): `meta` (time, the page's kernel URL, UP
+- `session.ts` keeps one session in IndexedDB `kwsnap:session-v3`, its own
+  database (the first open on a page deletes those of older versions,
+  unawaited): `meta` (time, the page's kernel URL, UP
   or SMP, the CPU count, the banner, the device
   options, the disks' snapshot state, the console's last 64 KiB, the
   Browser window (port, path, shown), the terminals 1-9 whose sessions
@@ -2323,8 +2313,7 @@ deletes it: the fresh boot changes the disk; autosuspend.ts
   (js.md), which the restore's reset of their vsock connections detaches
   instead of hanging up, so their shells and programs run on. The resume
   opens each saved terminal again with its number and name, as tabs
-  grouped in Terminal windows as they were (older records: all in the
-  console's window), `attach()`es its session (`wterms.ts` `reattach()`)
+  grouped in Terminal windows as they were, `attach()`es its session (`wterms.ts` `reattach()`)
   and selects the terminal that was current at the suspend. The screen comes from kwtty: it replays the last 64 KiB of the
   session's output into the fresh wterm (from a line start, behind the
   terminal modes in force there), and a full-screen program on the
@@ -2527,17 +2516,6 @@ fails.
   hour. `/vm-sw.js` is `no-cache` and registered with
   `updateViaCache: "none"`. A new script activates at once (`skipWaiting`,
   `clients.claim`), so the relay's messages must stay compatible.
-- Legacy scope `/`: earlier builds registered the same script at `/` and
-  answered `/` and `/assets/` from the Cache API `kw-app-v1`. The browser
-  checks that registration's script on each navigation to `/`, so it gets
-  the new `vm-sw.js`, which then answers nothing outside `/vm/` (as at
-  any scope), deletes `kw-app-*` caches on
-  activation, and (`LEGACY` in the worker) answers the old page's
-  `{t: "kw-check"}` with `update`,
-  so that page's status line offers a reload. The load that brought the
-  new script still ran the old cached page; the next one comes from the
-  network, and its `boot.ts` calls `dropLegacyScope()`, which unregisters
-  `/`. Activation never deletes other caches (`kw-apk-index-v1` is apk.ts's).
 
 ## Guest preview
 

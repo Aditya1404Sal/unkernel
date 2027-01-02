@@ -8,5 +8,4 @@ web/.output/
 web/.wland-local/
 web/.vercel/
 web/kernel/
-web/public/distros/
 tmp/

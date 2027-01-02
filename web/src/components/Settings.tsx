@@ -6,7 +6,7 @@
 // - Machine (boot): CPUs, memory, worker thread, JIT, verbose boot, the
 //   kernel command line;
 // - Distro: the image, safe mode;
-// - Storage (the old Guest tab's name opens it): the data disk option, its
+// - Storage: the data disk option, its
 //   size, its state with the site's storage quota (StorageQuota.tsx), the
 //   safe-mode note and its actions (Export, Import, Reset, Safe mode);
 // - Network: Wisp, Tailscale (TailscaleSettings.tsx: set up, or the node's

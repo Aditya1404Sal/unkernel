@@ -52,25 +52,9 @@ const SHIM = "/vm-ws.js";
 /** How far into a document the doctype is looked for before the shim goes at the start. */
 const SNIFF_BYTES = 1024;
 
-/**
- * Running in the old scope-/ registration of builds that kept an offline
- * copy. Such a worker only serves pages of those builds: it leaves their
- * requests to the network like any other outside /vm/, so the next load of
- * / is the newest page (whose sw.ts unregisters this scope), and tells them
- * an update is ready.
- */
-const LEGACY = self.registration.scope === `${location.origin}/`;
-
 // A new vm-sw.js takes over at once: the relay's messages stay compatible.
 self.addEventListener("install", () => { self.skipWaiting(); });
-self.addEventListener("activate", (event) => {
-	event.waitUntil((async () => {
-		await self.clients.claim();
-		// The old offline copy's caches (kw-app-v1). kw-apk-index-v1 is apk.ts's: never touched.
-		const names = await caches.keys();
-		await Promise.all(names.filter((n) => n.startsWith("kw-app-")).map((n) => caches.delete(n)));
-	})());
-});
+self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()); });
 
 self.addEventListener("fetch", (event) => {
 	const url = new URL(event.request.url);
@@ -79,22 +63,12 @@ self.addEventListener("fetch", (event) => {
 	if (!m) {
 		// A preview document's root-relative request: to its guest port. Its
 		// clientId is that document (or a worker it started); a navigation has none.
-		if (!LEGACY && event.clientId && url.pathname !== SHIM && event.request.mode !== "navigate") event.respondWith(fromPreview(event, url));
+		if (event.clientId && url.pathname !== SHIM && event.request.mode !== "navigate") event.respondWith(fromPreview(event, url));
 		return; // otherwise not a preview URL: the network, as if there were no worker
 	}
 	// /vm/<id>/<port> without the slash: relative URLs in the page need it.
 	if (m[3] === undefined) event.respondWith(Response.redirect(new URL(`${url.pathname}/${url.search}`, url).href, 308));
 	else event.respondWith(relay(event, m[1], Number(m[2]), m[3] + url.search));
-});
-
-// {t: "kw-check", entry} with a MessagePort: the update check of builds that
-// kept an offline copy. Such a page is outdated by definition, so under
-// LEGACY the answer is "update" (its status line offers a reload, which now
-// loads the newest page from the network).
-self.addEventListener("message", (event) => {
-	const d = event.data, port = event.ports[0];
-	if (!port || d?.t !== "kw-check") return;
-	port.postMessage({ t: "kw-check", update: LEGACY, offline: false });
 });
 
 /** A request of a document this worker controls: relayed if that document is a preview, else from the network. */

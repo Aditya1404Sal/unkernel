@@ -262,9 +262,6 @@ export default defineConfig({
 			// it does not know count as text), which is why the distro images
 			// are copied in only afterwards (unkernel:distro-images).
 			compressPublicAssets: true,
-			// An earlier dev server's links to the images (web/public/distros/,
-			// gitignored): never part of a build.
-			ignore: ["public/distros/**"],
 			handlers: [
 				// The guest preview (src/preview.ts): /vm/** reaches the server only when the
 				// service worker (public/vm-sw.js, served at /vm-sw.js) did not answer.

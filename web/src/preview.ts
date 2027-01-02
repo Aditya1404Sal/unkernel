@@ -184,7 +184,7 @@ export function previewEscape(): string | null {
 	return m ? m[0] + location.pathname + location.search + location.hash : null;
 }
 
-// ---- the Browser window (Ctrl-A p, the Guest tab, the Dock, open, KW.preview) ----
+// ---- the Browser window (Ctrl-A p, Settings, the Dock, open, KW.preview) ----
 // The preview is a desktop window (wm.ts) whose body is components/Preview.tsx
 // Browser: a toolbar (reload, the address, open in a tab) over the iframe.
 // Each Browser window's navigation lives in browsers$ under its window id, so

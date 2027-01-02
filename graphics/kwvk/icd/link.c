@@ -553,7 +553,7 @@ static void read_one(struct kw_link *l)
 	pthread_mutex_lock(&l->mu);
 	l->reading = 0;
 	if (!rep) {
-		if (!l->lost) /* no reason given (a renderer that predates "lost", or a reset stream) */
+		if (!l->lost) /* no reason given (a reset stream) */
 			kw_err("device lost: the host closed the link");
 		l->lost = 1;
 		l->dead = 1;

@@ -128,8 +128,7 @@ ln -sfn "$R/ubuntu12_64" "$HOME/.steam/bin64"
 ln -sfn "$R/linux32" "$HOME/.steam/sdk32"
 ln -sfn "$R/linux64" "$HOME/.steam/sdk64"
 # The compatibility tool that runs a game as it is (README), where the
-# client looks for such tools; the one an earlier steam.sh put there goes.
-rm -rf "$R/compatibilitytools.d/box64"
+# client looks for such tools.
 mkdir -p "$R/compatibilitytools.d/kw-native"
 cp -p "$here"/kw-native/* "$R/compatibilitytools.d/kw-native/"
 # Games run as they are: Steam's FEX tool (it comes with the first game)

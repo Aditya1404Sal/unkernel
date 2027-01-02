@@ -44,12 +44,10 @@ main/Contents-all.gz   6e22294506feb918d3cd53c3296512911c2fb7ce6bb695d8ee6020a45
 # (the kw layer's /usr/lib/kw/bin/wland starts it; Wayland apps as windows
 # in the page). Only this image has it: the base and Alpine have no relay.
 # The asset is the --link-only build (wlandr-link-linux-arm64.tar.gz, entry
-# wlandr; no HTTP server). GL apps by GPU resource (--dmabuf virtgpu, which
-# bin/wland passes only to a relay that has it) need 0.1.0-261122 or later,
-# as does the page (web/package.json; .agents/web.md, Wayland desktop).
-# The relay at boot (wland --boot: --link-on-demand, read from wlandr
-# --version, as --no-fence-wait is) needs 0.1.0-261122-632f589 or later;
-# with an older one the boot starts none and wland CMD works as before.
+# wlandr; no HTTP server). bin/wland passes it --link-on-demand,
+# --external-buffers, --dmabuf virtgpu, --no-fence-wait, --lodpi and
+# --xwayland-display without asking: a relay needs them all in the features
+# line of its --version.
 # Bump together: WLANDR_VERSION, WLANDR_SHA256 and wland's version in
 # web/package.json. build.sh takes a local relay from KW_WLANDR instead
 # (development).
@@ -60,8 +58,7 @@ WLANDR_SHA256=eacd7d46be71dc0631159e0c95a999e6e480c795a42dacad14503b24dccf6916
 # xwayland-satellite (https://github.com/Supreeeme/xwayland-satellite,
 # MPL-2.0): rootless Xwayland for wland, X apps' windows as Wayland windows,
 # installed as /usr/lib/kw/xwayland-satellite, which wland's relay starts
-# when an X client connects (bin/wland, where the relay has lodpi: wland
-# 0.1.0-261125-0023837 or later). Neither
+# when an X client connects (bin/wland). Neither
 # Debian nor upstream ships a binary: this is Fedora 43's aarch64 build,
 # whose newest glibc symbol is 2.34 (Arch Linux ARM's needs 2.43, trixie has
 # 2.41), from Koji, which keeps every build. This is the build's unsigned

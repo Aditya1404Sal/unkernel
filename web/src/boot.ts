@@ -46,9 +46,8 @@ import { desktop } from "./wm.ts";
 import { currentTerminal } from "./termtabs.ts";
 import { openFind } from "./termfind.ts";
 import { writeHistory } from "./termreplay.ts";
-import { ScreenTail, clearSession, loadSession, saveSession, sessionCpus, sessionInfo, sessionMismatch, type SessionDevices, type SessionMeta } from "./session.ts";
+import { ScreenTail, clearSession, loadSession, saveSession, sessionInfo, sessionMismatch, type SessionDevices, type SessionMeta } from "./session.ts";
 import { APPLE, CHORD, keyFor, PREFIX } from "./keys.ts";
-import { dropLegacyScope } from "./sw.ts";
 import { clearResumeRequest, setResumeRequest, takeResumeRequest } from "./ui.ts";
 import { createTerminals, ctrlCInterrupts, pasteText, setTermFont, termText, TERM_OPTIONS } from "./wterms.ts";
 import { attachWayland, waylandApi } from "./wayland.ts";
@@ -847,7 +846,7 @@ export function start(): void {
 	const cmdlineNote = () => (cfg.cmdlineGiven ? `: ${SGR.dim}${cfg.cmdline}${SGR.off}` : "");
 	let replayTimer: ReturnType<typeof setTimeout> | undefined;
 	/** Set when the kernel resumed a suspended session: what markRunning says instead of "Started Linux", and the old screen. */
-	let resumed: { note: string; saved: number; screen?: string; preview?: SessionMeta["preview"]; windows?: SessionMeta["windows"]; win?: number } | null = null;
+	let resumed: { note: string; saved: number; screen: string; preview: SessionMeta["preview"]; windows: SessionMeta["windows"]; win: number } | null = null;
 	function markRunning(why: string) {
 		if (running) return;
 		running = true;
@@ -871,7 +870,7 @@ export function start(): void {
 				// Else (the boot lines showed after all: a plain load whose session took long to read) a line too.
 				if (quietResume) { quietResume = false; held = ""; }
 				else write(okLine(resumed.note) + "\r\n\r\n" + summary() + "\r\n");
-				if (resumed.screen?.length) writeHistory(term, resumed.screen); // the guest does not redraw the console
+				if (resumed.screen) writeHistory(term, resumed.screen); // the guest does not redraw the console
 				write(replay);
 			} else {
 				unquiet(); // not the resume asked for (a fresh boot): its lines after all
@@ -1005,15 +1004,14 @@ export function start(): void {
 	 * with its own; adoptSessionGl()) unless this load's URL names ?gl= or
 	 * ?gpu=, or the session had GL and this load cannot (no WebGL2, no
 	 * renderer, another distro: the distro is matched anyway). So a session
-	 * saved before GL was on by default (no gl, no gpu) still resumes, as it
-	 * was; a fresh boot uses the options. kwshm and the camera always follow
-	 * the session's (a session saved before the camera resumes without one;
-	 * nothing asks for the user's camera until a program streams anyway).
+	 * saved without GL resumes as it was; a fresh boot uses the options.
+	 * kwshm and the camera always follow the session's (nothing asks for the
+	 * user's camera until a program streams anyway).
 	 */
 	const sessionDevicesFor = (m: SessionMeta): SessionDevices => {
-		const d = { ...sessionDevices(), shm: !!m.devices.shm, cam: !!m.devices.cam };
+		const d = { ...sessionDevices(), shm: m.devices.shm, cam: m.devices.cam };
 		if (cfg.glFromUrl) return d;
-		const gl = !!m.devices.gl, gpu = !!m.devices.gpu;
+		const { gl, gpu } = m.devices;
 		if (gl && (cfg.glBlocked || !GL_DISTROS.includes(cfg.guest))) return d;
 		return { ...d, gl, gpu };
 	};
@@ -1022,20 +1020,20 @@ export function start(): void {
 	/** Resume `m` with its own guest GL devices and kwshm (sessionDevicesFor()). */
 	const adoptSessionGl = (m: SessionMeta) => {
 		const d = sessionDevicesFor(m);
-		if (!!d.shm !== shm) {
+		if (d.shm !== shm) {
 			shmOwn = shm;
-			shm = !!d.shm;
+			shm = d.shm;
 			ui.hostLog(`[host] suspended session: resumed ${shm ? "with" : "without"} kwshm (the Wayland desktop), as it was saved; a fresh boot ${cfg.shm ? "has" : "has not"} it`);
 		}
-		if (!!d.cam !== cam) {
+		if (d.cam !== cam) {
 			camOwn = cam;
-			cam = !!d.cam;
+			cam = d.cam;
 			ui.hostLog(`[host] suspended session: resumed ${cam ? "with" : "without"} the camera, as it was saved; a fresh boot ${cfg.cam ? "has" : "has not"} it`);
 		}
-		if (!!d.gl === cfg.gl && !!d.gpu === cfg.gpu) return;
+		if (d.gl === cfg.gl && d.gpu === cfg.gpu) return;
 		glOwn = { gl: cfg.gl, gpu: cfg.gpu, why: cfg.glWhy };
-		cfg.gl = !!d.gl;
-		cfg.gpu = !!d.gpu;
+		cfg.gl = d.gl;
+		cfg.gpu = d.gpu;
 		cfg.glWhy = cfg.gl ? null : "the resumed session was saved without it; a fresh boot (Reboot) has it";
 		ui.hostLog(`[host] suspended session: resumed with guest GL ${cfg.gl ? `on${cfg.gpu ? "" : ", without virtio-gpu"}` : "off"}, as it was saved; a fresh boot uses the options`);
 	};
@@ -1073,7 +1071,7 @@ export function start(): void {
 			ui.hostLog(`[host] suspended session: cannot read it: ${(e as Error)?.message ?? e}`);
 			return null;
 		}
-		if (!meta || sessionCpus(meta) !== cfg.cpus) return null;
+		if (!meta || meta.cpus !== cfg.cpus) return null;
 		const label = `saved ${agoSince(meta.saved)}, ${fmtMiB(meta.bytes)}`;
 		// Inline: the disks as the snapshot lists them, the distro image first.
 		const inlineDisks = !cfg.worker ? [...(distroDisk ? [distroDisk] : []), ...disks as BlockDevice[]] : null;
@@ -1122,7 +1120,7 @@ export function start(): void {
 		if (!p || !previewSupported() || previewState()) return;
 		waitPort(handle, p.port, 15000).then(() => {
 			if (ended() || previewState()) return;
-			openPreview(p.port, p.path ?? "/", { show: p.shown });
+			openPreview(p.port, p.path, { show: p.shown });
 			ui.hostLog(`[host] preview: port ${p.port} opened again after the resume`);
 		}, (e: Error) => {
 			ui.hostLog(`[host] preview: not opened again (${e.message})`);
@@ -1200,7 +1198,7 @@ export function start(): void {
 				saved = Date.now();
 				bytes = await saveSession(snap, {
 					saved, kernelUrl, devices: sessionDevices(), screen: screenTail.text(), worker: cfg.worker, distro: distroRef, preview: previewState(),
-					// The terminals' sessions, detached by the restore (wterms.ts), and the current terminal (the record's names stay: saved sessions load).
+					// The terminals' sessions, detached by the restore (wterms.ts), and the current terminal.
 					windows: terminals.saved(snap.ttys ?? []), win: currentTerminal(),
 				}, signal);
 				wrote = true;
@@ -1507,13 +1505,12 @@ export function start(): void {
 	}
 	/**
 	 * A suspended session saved on another CPU count than this load's (a
-	 * task resumes on the CPU it ran on, so it needs exactly its count;
-	 * sessions from before SMP ones ran on one): offer to reload on that
-	 * count, where this page can start it now. Where it cannot, this load
-	 * boots its own count, and asks first if the session has a data disk:
-	 * that boot changes the disk, which makes the session useless. True:
-	 * the page reloads or stops here. Asked before the kernel is needed,
-	 * since the answer picks it.
+	 * task resumes on the CPU it ran on, so it needs exactly its count):
+	 * offer to reload on that count, where this page can start it now. Where
+	 * it cannot, this load boots its own count, and asks first if the
+	 * session has a data disk: that boot changes the disk, which makes the
+	 * session useless. True: the page reloads or stops here. Asked before
+	 * the kernel is needed, since the answer picks it.
 	 */
 	async function offerResumeCpus(info: Promise<SessionMeta | null>): Promise<boolean> {
 		let meta: SessionMeta | null;
@@ -1523,7 +1520,7 @@ export function start(): void {
 			ui.hostLog(`[host] suspended session: cannot read it: ${(e as Error)?.message ?? e}`);
 			return false;
 		}
-		const n = meta ? sessionCpus(meta) : cfg.cpus;
+		const n = meta ? meta.cpus : cfg.cpus;
 		if (!meta || n === cfg.cpus) return false;
 		const label = `saved ${agoSince(meta.saved)}, ${fmtMiB(meta.bytes)}, ${cpusText(n)}`;
 		const why = sessionMismatch(meta, kernelFor(n), sessionDevicesFor(meta), distroRef) ??
@@ -1862,7 +1859,7 @@ export function start(): void {
 			const settle = setTimeout(unquiet, 2000);
 			session.then((m) => {
 				clearTimeout(settle);
-				if (quietResume && m && sessionCpus(m) === cfg.cpus && !sessionMismatch(m, kernelUrl, sessionDevicesFor(m), distroRef) && !(otherTab && m.devices.data))
+				if (quietResume && m && m.cpus === cfg.cpus && !sessionMismatch(m, kernelUrl, sessionDevicesFor(m), distroRef) && !(otherTab && m.devices.data))
 					ui.bootResume(true);
 				else unquiet();
 			}, () => { clearTimeout(settle); unquiet(); });
@@ -1901,7 +1898,6 @@ export function start(): void {
 			if (smp && bootUpOnce(`the SMP kernel did not load (${(e as Error)?.message ?? e})`)) return;
 			throw e;
 		}
-		dropLegacyScope(); // an older build's offline copy (sw.ts)
 		if (ui.stageState("compile") !== "active") ui.stage("compile", "active"); // no progress events (e.g. a cached module)
 		ui.stage("compile", "done", `${WebAssembly.Module.imports(module).length} imports, ${WebAssembly.Module.exports(module).length} exports`);
 		setLive(null);
@@ -2075,7 +2071,7 @@ export function start(): void {
 			if (resume) {
 				try {
 					vm = await create(resume.snap);
-					resumed = { note: resumedNote(agoSince(resume.meta.saved)), saved: resume.meta.saved, screen: resume.meta.screen, preview: resume.meta.preview ?? null, windows: resume.meta.windows, win: resume.meta.win };
+					resumed = { note: resumedNote(agoSince(resume.meta.saved)), saved: resume.meta.saved, screen: resume.meta.screen, preview: resume.meta.preview, windows: resume.meta.windows, win: resume.meta.win };
 					interacted = true; // it was worth saving
 					resumedSaved = resume.meta.saved;
 					if (resume.meta.screen) screenTail.push(resume.meta.screen);
@@ -2085,7 +2081,7 @@ export function start(): void {
 					// Several CPUs that did not start (the worker, its CPU threads; not a refusal of a disk or
 					// device): the session stays, and the page reloads on one CPU, which asks before a boot
 					// changes the session's data disk (offerResumeCpus()).
-					const n = sessionCpus(resume.meta);
+					const n = resume.meta.cpus;
 					if (n > 1 && (!/^snapshot: /.test(why) || /^snapshot: the snapshot has \d+ CPUs?, this machine has/.test(why)) &&
 						bootUpOnce(`resuming on ${n} CPUs failed (${why})`)) return;
 					// Refused (a disk or device that differs, another kernel build) or failed: boot fresh.
@@ -2099,7 +2095,7 @@ export function start(): void {
 				// Resumed or refused, it is used up: the running machine changes the disk. Resumed on several
 				// CPUs, once user space answers: its tasks resume only after every CPU came back, so a CPU
 				// that fails to start meanwhile leaves the disk, and so the session, as saved.
-				if (resumed && sessionCpus(resume.meta) > 1) {
+				if (resumed && resume.meta.cpus > 1) {
 					const saved = resume.meta.saved;
 					void vm.exec("/bin/sh", ["-c", ":"]).then(() => clearSession(saved)).catch(() => {});
 				} else await clearSession().catch(() => {});
@@ -2226,7 +2222,7 @@ export function start(): void {
 			markRunning("resumed"); // the guest prints nothing by itself
 			reopenPreview(vm, resumed.preview);
 			// Terminals 1-9: their sessions wait detached in the guest (wterms.ts).
-			if (Array.isArray(resumed.windows)) terminals.reattach(resumed.windows, resumed.win);
+			terminals.reattach(resumed.windows, resumed.win);
 			// Every resume says so, the same way (a machine that went on in place, never stopped, says nothing).
 			sayResumed(resumed.saved);
 		}

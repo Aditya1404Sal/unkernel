@@ -268,7 +268,7 @@ async function main() {
 	await run("icd", `ls -l ${ICD} ${MANIFEST}; cat ${MANIFEST}; ls /usr/share/vulkan/icd.d/`);
 
 	// (h) the link without the ICD: a hello frame through kwbox vsock to the host's port 1018
-	if (!skip.has("h")) await run("hello", `printf '\\040\\000\\000\\000\\040\\000\\000\\000{"op":"hello","r":1,"version":1}' | timeout 60 kwbox vsock connect 1018 | tail -c +9 | tr -d '\\000' | head -c 100000`);
+	if (!skip.has("h")) await run("hello", `printf '\\040\\000\\000\\000\\040\\000\\000\\000{"op":"hello","r":1,"version":2}' | timeout 60 kwbox vsock connect 1018 | tail -c +9 | tr -d '\\000' | head -c 100000`);
 	result.statusAfterHello = vm.vk.status;
 
 	// (a) the device the guest sees

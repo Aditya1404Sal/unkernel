@@ -664,7 +664,7 @@ const net = !useNet || netSpec ? undefined : new NetStack({
 	hostLoopback: !wisp, mtu: mtu ? Number(mtu) : undefined, log,
 });
 
-if (restorePath && restore) process.stderr.write(`[host] restoring ${rel(restorePath)} (${restore.memory.byteLength / 1048576} MiB${(restore.cpus ?? 1) > 1 ? `, ${restore.cpus} CPUs` : ""})\n`);
+if (restorePath && restore) process.stderr.write(`[host] restoring ${rel(restorePath)} (${restore.memory.byteLength / 1048576} MiB${restore.cpus > 1 ? `, ${restore.cpus} CPUs` : ""})\n`);
 
 const sizeOpt = opt("size")?.match(/^(\d+)x(\d+)$/);
 const consoleSize = sizeOpt ? { cols: Number(sizeOpt[1]), rows: Number(sizeOpt[2]) }

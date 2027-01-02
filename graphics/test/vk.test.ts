@@ -312,38 +312,34 @@ function helloConn() {
 	return { c, sent, logs, made, ended: () => ended };
 }
 
-test("hello: versions 1 and 2 are served, 1 with the reply of the hello without negotiation", async () => {
-	assert.deepEqual([VK_VERSION_MIN, VK_VERSION], [1, 2]);
-	const replies: any[] = [];
-	for (const version of [1, 2]) {
-		const h = helloConn();
-		// both in one chunk: the second is served after the hello
-		h.c.feed(Buffer.concat([frame({ op: "hello", version, subgroupSize: 0, engineName: "wgpu-hal", r: 1 }), frame({ op: "vkCreateBuffer", id: 1, size: 64, usage: 3 }), frame({ op: "sync", r: 2 })]));
-		await h.c.chain;
-		await new Promise((r) => setTimeout(r, 0));
-		assert.deepEqual(h.sent.map((m) => [m.r, m.err]), [[1, undefined], [2, undefined]]);
-		assert.deepEqual([h.ended(), h.made, h.logs], [0, ["buffer"], []]);
-		assert.deepEqual([h.c.noFlip, h.c.subgroupSize], [true, 32]);
-		replies.push(h.sent[0]);
-	}
-	const [one, two] = replies;
-	assert.deepEqual(Object.keys(one).sort(), ["adapter", "features", "formats", "limits", "r", "subgroupSize", "submitReadback", "texelBuffers", "version", "vertexLayer"]);
-	assert.equal(one.version, 1);
-	assert.deepEqual(two, { ...one, version: 2, minVersion: 1, maxVersion: 2 }, "2 differs from 1 only in the negotiation");
+test("hello: version 2 is served, its reply with the host's range", async () => {
+	assert.deepEqual([VK_VERSION_MIN, VK_VERSION], [2, 2]);
+	const h = helloConn();
+	// both in one chunk: the second is served after the hello
+	h.c.feed(Buffer.concat([frame({ op: "hello", version: 2, subgroupSize: 0, engineName: "wgpu-hal", r: 1 }), frame({ op: "vkCreateBuffer", id: 1, size: 64, usage: 3 }), frame({ op: "sync", r: 2 })]));
+	await h.c.chain;
+	await new Promise((r) => setTimeout(r, 0));
+	assert.deepEqual(h.sent.map((m) => [m.r, m.err]), [[1, undefined], [2, undefined]]);
+	assert.deepEqual([h.ended(), h.made, h.logs], [0, ["buffer"], []]);
+	assert.deepEqual([h.c.noFlip, h.c.subgroupSize], [true, 32]);
+	const reply = h.sent[0];
+	assert.deepEqual(Object.keys(reply).sort(), ["adapter", "features", "formats", "limits", "maxVersion", "minVersion", "r", "subgroupSize", "submitReadback", "texelBuffers", "version", "vertexLayer"]);
+	assert.deepEqual([reply.version, reply.minVersion, reply.maxVersion], [2, 2, 2]);
 });
 
 test("hello: a version the host does not serve is refused with its range, and nothing more is served", async () => {
 	const cases: [unknown, RegExp][] = [
-		[0, /ICD speaks protocol version 0, the host speaks 1 to 2: update the distro image/],
-		[VK_VERSION + 1, /ICD speaks protocol version 3, the host speaks 1 to 2: update the SDK/],
-		[undefined, /names no protocol version, the host speaks 1 to 2/],
+		[0, /ICD speaks protocol version 0, the host speaks 2 to 2: update the distro image/],
+		[1, /ICD speaks protocol version 1, the host speaks 2 to 2: update the distro image/],
+		[VK_VERSION + 1, /ICD speaks protocol version 3, the host speaks 2 to 2: update the SDK/],
+		[undefined, /names no protocol version, the host speaks 2 to 2/],
 		["2", /names no protocol version/],
 		[1.5, /names no protocol version/],
 		[null, /names no protocol version/],
 	];
 	for (const [version, why] of cases) {
 		const h = helloConn();
-		const more = [frame({ op: "vkCreateBuffer", id: 1, size: 64, usage: 3 }), frame({ op: "hello", version: 1, r: 2 })];
+		const more = [frame({ op: "vkCreateBuffer", id: 1, size: 64, usage: 3 }), frame({ op: "hello", version: 2, r: 2 })];
 		h.c.feed(Buffer.concat([frame({ op: "hello", version, r: 1 }), ...more]));
 		await h.c.chain;
 		h.c.feed(more[1]!);
@@ -351,7 +347,7 @@ test("hello: a version the host does not serve is refused with its range, and no
 		// the reply first (what the ICD waits for), then why the stream ends
 		assert.equal(h.sent.length, 2, JSON.stringify(h.sent));
 		assert.match(h.sent[0].err, why);
-		assert.deepEqual(h.sent, [{ r: 1, err: h.sent[0].err, minVersion: 1, maxVersion: 2 }, { r: 0, lost: h.sent[0].err }]);
+		assert.deepEqual(h.sent, [{ r: 1, err: h.sent[0].err, minVersion: 2, maxVersion: 2 }, { r: 0, lost: h.sent[0].err }]);
 		assert.deepEqual([h.ended(), h.made], [1, []]);
 		assert.equal(h.logs.length, 1, "logged once");
 		assert.match(h.logs[0]!, /^kwvk: connection 1: refused: /);

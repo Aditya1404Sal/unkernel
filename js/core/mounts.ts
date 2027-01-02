@@ -79,7 +79,7 @@ export type MountsOption = Record<string, FsSource | MountSpec>;
 export type MountErrorCode =
 	/** The instance has no vsock device, or the guest's kernel has no 9p (CONFIG_9P_FS). */
 	| "ENODEV"
-	/** The guest has no kwbox (a base from before it). */
+	/** The guest has no kwbox (a custom initramfs). */
 	| "ENOENT"
 	/** The path is already a mount point (in the guest, or by this SDK), or busy at unmount. */
 	| "EBUSY"
@@ -229,7 +229,7 @@ class MountHandle implements Mount {
 /** @internal The guest's tools as one program (base/src/kwbox.c): `kwbox TOOL ARGS`, in the base's kw layer. */
 export const KWBOX = "/usr/bin/kwbox";
 
-/** @internal A guest without KWBOX: a base from before it (kwtty refused the exec). */
+/** @internal A guest without KWBOX: a custom initramfs (kwtty refused the exec). */
 export const noKwbox = (msg: string) => msg.includes(`exec ${KWBOX}: No such file`);
 
 /** @internal Run `cmd` in the guest as root (mount, umount, kwbox cmd sync: /run/kw/bin) with a deadline over the whole run (exec()'s own covers only reaching kwtty); it is killed when it runs out. */
@@ -441,7 +441,7 @@ export class MountTable {
 			const msg = (e as Error)?.message ?? String(e);
 			if (this.#down || code === "ECONNABORTED" || code === "ECONNRESET") fail(new MountError("ECONNABORTED", `mount ${p}: the kernel exited`, e));
 			if (code === "ETIMEDOUT") fail(new MountError("ETIMEDOUT", `mount ${p}: ${/killed/.test(msg) ? msg : `no answer from the guest's kwtty within ${timeout} ms (an image without kwtty, or still booting?)`}`, e));
-			if (code === "EREMOTE" && noKwbox(msg)) fail(new MountError("ENOENT", `mount ${p}: the guest has no ${KWBOX} (a base from before kwbox)`, e));
+			if (code === "EREMOTE" && noKwbox(msg)) fail(new MountError("ENOENT", `mount ${p}: the guest has no ${KWBOX} (an initramfs without it)`, e));
 			fail(new MountError("EREMOTE", `mount ${p}: ${msg}`, e));
 		}
 		if (r!.exitCode !== 0) {

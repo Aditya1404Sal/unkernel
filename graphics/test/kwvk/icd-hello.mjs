@@ -34,13 +34,15 @@ if (spawnSync("cc", ["-O2", "-Wall", "-o", prog, join(here, "icd-hello.c"), "-lv
 const OK = 0, INCOMPATIBLE = -9;
 /** reply: the host's answer to a hello (null: it closes the stream); versions: what the ICD's hellos say, one per stream. */
 const cases = [
-	{ name: "a host that predates the negotiation", reply: () => ({ version: 1 }), versions: [2], result: OK, err: /^$/ },
-	{ name: "a host of the same version", reply: () => ({ version: 2, minVersion: 1, maxVersion: 2 }), versions: [2], result: OK, err: /^$/ },
+	{ name: "a host that answers version 1", reply: () => ({ version: 1 }), versions: [2], result: INCOMPATIBLE,
+		err: /^kwvk: the host speaks protocol versions 1 to 1, this ICD 2 to 2: update the SDK\n$/ },
+	{ name: "a host of the same version", reply: () => ({ version: 2, minVersion: 2, maxVersion: 2 }), versions: [2], result: OK, err: /^$/ },
 	{ name: "a newer host that serves version 2", reply: () => ({ version: 2, minVersion: 2, maxVersion: 5 }), versions: [2], result: OK, err: /^$/ },
-	{ name: "a host that serves version 1 only", reply: (h) => (h.version === 1 ? { version: 1 } : { err: "no", minVersion: 1, maxVersion: 1 }), versions: [2, 1], result: OK, err: /^$/ },
+	{ name: "a host that serves version 1 only", reply: () => ({ err: "no", minVersion: 1, maxVersion: 1 }), versions: [2], result: INCOMPATIBLE,
+		err: /^kwvk: the host speaks protocol versions 1 to 1, this ICD 2 to 2: update the SDK\n$/ },
 	{ name: "a host that dropped version 2", reply: () => ({ err: "no", minVersion: 3, maxVersion: 4 }), versions: [2], result: INCOMPATIBLE,
-		err: /^kwvk: the host speaks protocol versions 3 to 4, this ICD 1 to 2: update the distro image\n$/ },
-	{ name: "a reply without a version", reply: () => ({}), versions: [2], result: INCOMPATIBLE, err: /^kwvk: the host speaks protocol versions 0 to 0, this ICD 1 to 2: update the SDK\n$/ },
+		err: /^kwvk: the host speaks protocol versions 3 to 4, this ICD 2 to 2: update the distro image\n$/ },
+	{ name: "a reply without a version", reply: () => ({}), versions: [2], result: INCOMPATIBLE, err: /^kwvk: the host speaks protocol versions 0 to 0, this ICD 2 to 2: update the SDK\n$/ },
 	{ name: "a refusal without a range", reply: () => ({ err: "not today" }), versions: [2], result: INCOMPATIBLE, err: /^kwvk: the host refused the link: not today\n$/ },
 	{ name: "a host that closes the stream", reply: () => null, versions: [2], result: INCOMPATIBLE, err: /^kwvk: device lost: the host closed the link\n$/ },
 ];

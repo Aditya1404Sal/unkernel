@@ -41,9 +41,7 @@ app -> Vulkan loader (Debian libvulkan1) -> /usr/lib/kw/libvulkan_kw.so (kwvk/ic
   `dlopen`ed. `KWVK_LINK` picks the link (`vsock:2:1018` default, `tcp:`,
   `unix:`); `KWVK_SUBGROUP_SIZE=N` (a power of two up to 128) asks the
   host for another subgroup size than its 32, which the ICD reports
-  (`KWVK_SUBGROUP_SIZE=1`: the size before 2026-11-24; an older host
-  takes none and the ICD reports 1; kwvk/PROTOCOL.md, Amendments, "Subgroup
-  size"); `KWVK_DEBUG`, `KWVK_TRACE`, `KWVK_STATS`,
+  (kwvk/PROTOCOL.md, Amendments, "Subgroup size"); `KWVK_DEBUG`, `KWVK_TRACE`, `KWVK_STATS`,
   `KWVK_FENCE_SYNC=1` (every fence waits for its submit's reply) and
   `KWVK_SPIRV_DIR=DIR` (keeps every module) are for debugging. Errors and
   wrong-result warnings go to stderr whatever `KWVK_DEBUG` says, each
@@ -625,8 +623,7 @@ also waited for the GPU's queue (`onSubmittedWorkDone`).
   Amendments, "External present"). Where the hello has a token (the SDK's
   canvas probe passed), the compositor advertises
   `wland_external_buffer_manager_v1` (a relay with `--external-buffers`,
-  which the base's `wland` launcher passes where `wlandr --version` lists
-  `external-buffers`, and a page with `resolveExternal`: ../.agents/web.md, Wayland
+  which the base's `wland` launcher passes, and a page with `resolveExternal`: ../.agents/web.md, Wayland
   desktop) and the swapchain is B8G8R8A8, the ICD makes one wl_buffer per
   swapchain image named (token << 32) | export id, and a present is a
   request without pixels whose reply (after the validation of earlier
@@ -638,8 +635,8 @@ also waited for the GPU's queue (`onSubmittedWorkDone`).
   wl_buffer's release; a swapchain's destroy waits up to 250 ms for
   releases before the images go. `KWVK_EXTERNAL=0` forces readback.
 - Else readback: the frame's pixels cross vsock and are copied into a
-  wl_shm buffer (other compositors, e.g. weston in the guest; an older
-  relay; `?wlgpu=0`; the probe failed) or by XPutImage (X11 always).
+  wl_shm buffer (other compositors, e.g. weston in the guest;
+  `?wlgpu=0`; the probe failed) or by XPutImage (X11 always).
 - Measured (test/kwvk/unkernel-check.mjs step w, one CPU, vkcube IMMEDIATE
   through wland/headless after a warm-up, each case twice in alternating
   order, frames/s over 6 s; SwiftShader on this host's CPU):

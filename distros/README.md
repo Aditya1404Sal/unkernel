@@ -75,8 +75,7 @@ the images of the output directory; a release publishes it with them:
 
 One entry per distro: `NAME.erofs`, or `NAME.ext4` without one; Alpine
 first, then by name. `image` is the image id from `NAME.id`. It names no
-base bundle, since an image also runs on a newer one (Conventions); an
-older release's has the fields `abi` and `base`, which readers ignore.
+base bundle, since an image also runs on a newer one (Conventions).
 
 ## Conventions
 

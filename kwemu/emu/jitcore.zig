@@ -613,7 +613,7 @@ fn stubRange(cpu: *Cpu) void {
 /// kw_host_jit_compile's result r > 0: the host's compiles are costly, the
 /// threshold of blocks decoded from now on is the built-in one times
 /// 2^(r - 1), bounded by `max_cost_shift` (an eager host, or none, keeps
-/// its own). 0 (old hosts, the test host) changes nothing.
+/// its own). 0 (the test host) changes nothing.
 pub fn costShift(st: *State, r: i32) void {
     if (r <= 0 or st.caps & cap_available == 0 or st.caps & cap_eager != 0) return;
     const sh: u5 = @intCast(@min(r - 1, max_cost_shift));

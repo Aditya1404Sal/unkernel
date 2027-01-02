@@ -107,10 +107,9 @@ parts that are easy to get wrong.
   flush of every persistent disk has succeeded. The sync flushes the disk
   of every writable file system itself; the host starts no I/O. A device
   flush alone does not say the sync has written back: the guest also
-  flushes for other reasons, before the sync's writeback. A kernel without
-  those imports gets the older wait, for a flush of every persistent disk
-  issued after the call. False after the timeout (3 s by default); it then
-  clears the bit itself, because a kernel without IRQ 4 never does. Host
+  flushes for other reasons, before the sync's writeback. False after the
+  timeout (3 s by default); it then clears the bit itself, so that a kernel
+  that has not taken the request does not sync for it later. Host
   file systems need no sync: each guest write(2) reaches the handler
   before it returns.
 - Snapshots (`js/core/snapshot.ts`; kernel/.agents/kernel/parking.md), inline and in
@@ -215,8 +214,8 @@ parts that are easy to get wrong.
   saved value, on every CPU (`CpuInit.clock` holds it).
   `encodeSnapshot()`
   leaves out zero 64 KiB chunks (4 KiB pages would save another 6%,
-  2026-11-15, so the format stays). Its JSON header has `cpus`; a file
-  without it (from before SMP snapshots) decodes as one CPU. `snapshot()` is on `KernelHandle`.
+  2026-11-15, so the format stays). Its JSON header has `cpus` and
+  `devices`; `decodeSnapshot()` refuses a file without them. `snapshot()` is on `KernelHandle`.
   The CLI's `{save=FILE}`, `{suspend=FILE}` (`--input` tokens) and
   `--restore FILE` (whose `--cpus` defaults to the snapshot's, so an SMP
   snapshot runs in worker mode) are the test hooks; `test/api.test.ts`
@@ -1720,16 +1719,14 @@ parts that are easy to get wrong.
   `close()` sends SIGHUP to the program's process group.
 - Protocol: described at the top of tty.ts and kwtty.c; a change goes in
   both. Unknown frame types and options are skipped unless marked
-  critical, and the host marks every option an old guest must not ignore
-  critical, so a new feature can come within version 1 with a feature bit
-  (as PIPES and CONNECT did).
+  critical, and the host marks every option critical that changes what the
+  session is (all but TERM, ENV and REPLAY), so a new feature can come
+  within version 1 with a feature bit.
 - The user (USER, OPENED feature bit 2 `TTY_FEATURE_USER`;
   `SpawnOptions.user`, a name or uid): the host always sends USER, empty
   for the guest's default (`user`, uid 1000, on the distro images; root
-  on the base shell), and marks it critical only for a user other than
-  root, so a guest from before USER (whose sessions are root's) refuses
-  only that; a guest that gets no USER (a host from before it) runs root's
-  session, as before. The SDK's own programs run as root (`guestRun()`:
+  on the base shell), and critical; a guest that gets no USER runs root's
+  session. The SDK's own programs run as root (`guestRun()`:
   `kwbox 9p`, umount, `kwbox cmd sync`, which links into `/run/kw/bin`), so do
   `distros/tools/vm-run.ts`'s build steps (it loads the SDK that `KW_SDK`
   names, default `js/node.ts`: distros/README.md). The console is not a kwtty session:
@@ -1741,8 +1738,7 @@ parts that are easy to get wrong.
   connects to TCP 127.0.0.1:port (IPv4 only: the kernel has no IPv6)
   before it sends OPENED, so the promise resolves connected. A refusal is
   `PtyError` ECONNREFUSED (the guest's ERROR message starts with the errno
-  name), another connect error EREMOTE, and a guest from before CONNECT
-  refuses the critical option: EREMOTE. After OPENED no frames: a
+  name), another connect error EREMOTE. After OPENED no frames: a
   `GuestSocket` (`port`, `readable`, `writable`, `close()`, `closed`,
   `[Symbol.asyncDispose]`), which is a `ByteDuplex` for `fetchOver()`.
   Bytes that came behind OPENED go out first (`TtyFrameParser.rest()`);
@@ -1764,9 +1760,7 @@ parts that are easy to get wrong.
 - Detachable sessions (DETACH, ATTACH, REPLAY; OPENED feature bit 3
   `TTY_FEATURE_DETACH`; kwtty.c and kernel/.agents/kernel/guest.md have the guest side):
   `spawn(file, args, { detachable: true, detachTimeout })` sends DETACH
-  (not critical) with a random 128-bit id; `Pty.sessionId` is that id when
-  OPENED has the feature bit, else undefined (an image from before it: an
-  ordinary session). The guest keeps such a session through the reset a
+  (critical) with a random 128-bit id, which is `Pty.sessionId`. The guest keeps such a session through the reset a
   snapshot restore does to every vsock connection, detached for
   `detachTimeout` (default `TTY_DETACH_TIMEOUT`, 60 s of guest monotonic
   time, which a restore continues), and `vm.attach(idOrSaved, { cols,
@@ -1780,9 +1774,8 @@ parts that are easy to get wrong.
   arrives), so the snapshot handed to `commit` has them; it is in the
   encoded header, and a snapshot without it decodes with none. A host that
   ignores them lets them time out. After a snapshot with `stop` the old
-  host's Pty ends `lost` with the kernel. `attach()` with an unknown id, a
-  session that ended or timed out, or a guest from before ATTACH (its
-  ERROR "unknown critical OPEN option") rejects with `PtyError` ENOENT.
+  host's Pty ends `lost` with the kernel. `attach()` with an unknown id or a
+  session that ended or timed out rejects with `PtyError` ENOENT.
   REPLAY (default on) sends the session's last 64 KiB of output first,
   for a fresh terminal; ATTACH's size is set (SIGWINCH if it changed), and
   a program on the alternate screen gets a one-row-short size first so
@@ -1822,8 +1815,7 @@ parts that are easy to get wrong.
   idle close, `vm.fetch()` from a shell HTTP server; detachable sessions
   across a snapshot with a commit and its restore, restored twice, with
   a program on the alternate screen, the timeout, `close()` and a plain
-  session; with an older bundle as `UNKERNEL_TEST_KERNEL` it checks the
-  fallback instead). Skipped when the
+  session). Skipped when the
   kernel has no kwvsock.
 
 ## Host file systems (`js/core/fs.ts`, `9p.ts`, `memfs.ts`, `mounts.ts`, `js/node/nodefs.ts`)

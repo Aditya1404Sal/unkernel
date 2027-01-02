@@ -46,16 +46,15 @@
 # before the node existed keeps rendering them in software: kill it
 # (pkill -x wlandr) to start one that takes them, which ends its apps.
 #
-# Vulkan apps: with a relay that has --external-buffers (its --version
-# lists external-buffers) the kw ICD presents each frame by naming the
-# swapchain image, which the page's Vulkan renderer shows without reading
-# it back, where the page offers that; else, and on other compositors,
-# by copying the frame into a wl_shm buffer.
+# Vulkan apps: the relay runs with --external-buffers, so the kw ICD
+# presents each frame by naming the swapchain image, which the page's
+# Vulkan renderer shows without reading it back, where the page offers
+# that; else, and on other compositors, by copying the frame into a
+# wl_shm buffer.
 #
 # X apps: where the image has xwayland-satellite (/usr/lib/kw, the Debian
-# image) and the relay has lodpi (its --version), the relay holds X display
-# :1 (/tmp/.X11-unix/X1; :0 is the KMS Xorg's) and starts satellite for the
-# first X client, which runs Xwayland rootless: each X window a window in
+# image) the relay holds X display :1 (/tmp/.X11-unix/X1; :0 is the KMS
+# Xorg's) and starts satellite for the first X client, which runs Xwayland rootless: each X window a window in
 # the page, at scale 1 (the relay's wayland-0-lodpi socket: the page
 # upscales them on HiDPI, so X apps that know no DPI come out the right
 # size). The relay writes the display to $XDG_RUNTIME_DIR/wayland-0.x11,
@@ -70,40 +69,23 @@ die() { echo "wland: $*" >&2; exit 1; }
 if [ ! -x $relay ]; then
 	# The boot (rc) says nothing where there is no relay.
 	[ "${1-}" != --boot ] || exit 0
-	if [ -e /usr/lib/kw-distro ] && [ "$($bb cat /usr/lib/kw-distro)" = debian ]; then
-		die "this Debian image has no Wayland relay ($relay): it is older than this base, which no longer carries one; a newer Debian image does"
-	fi
 	die "this system has no Wayland relay ($relay): Wayland windows in the page need the Debian image"
 fi
 
-# What the relay can do: the features line of `wlandr --version` (tokens:
-# link-on-demand, dmabuf:virtgpu, no-fence-wait, ...). Relays up to wland
-# v0.1.0-261122 have no --version: dmabuf:virtgpu from their --help.
-feat=
-features() {
-	[ -n "$feat" ] && return
-	feat=" $($relay --version 2>/dev/null | $bb sed -n 's/^features: //p') "
-	[ "$feat" = "  " ] && $relay --help 2>&1 | $bb grep -q "virtgpu\[" && feat=" dmabuf:virtgpu "
-}
-has() { features; case $feat in *" $1 "*) return 0 ;; esac; return 1; }
-
 # Start the relay for $dir (this user's runtime directory) and $disp in its
 # own session (setsid execs it: a background job leads no group, so a
-# terminal that closes does not hang it up): on demand where it can, GPU
-# buffers by resource where the render node is.
+# terminal that closes does not hang it up): on demand, GPU buffers by
+# resource where the render node is. The image's pinned relay
+# (distros/debian/pins.sh) has every option used here.
 start() {
-	flags=
-	has link-on-demand && flags=--link-on-demand
-	if [ -c /dev/dri/renderD128 ] && has dmabuf:virtgpu; then
-		flags="$flags --dmabuf virtgpu:/dev/dri/renderD128"
-		# The page's renderer gets a GL client's work before the relay's commit (one channel).
-		has no-fence-wait && flags="$flags --no-fence-wait"
-	fi
-	# Vulkan apps (the kw ICD) name their swapchain images instead of sending
-	# pixels, where the relay can and the page's Vulkan renderer resolves them.
-	has external-buffers && flags="$flags --external-buffers"
+	# --external-buffers: Vulkan apps (the kw ICD) name their swapchain images
+	# instead of sending pixels, where the page's Vulkan renderer resolves them.
+	flags="--link-on-demand --external-buffers"
+	# --no-fence-wait: the page's renderer gets a GL client's work before the
+	# relay's commit (one channel).
+	[ -c /dev/dri/renderD128 ] && flags="$flags --dmabuf virtgpu:/dev/dri/renderD128 --no-fence-wait"
 	# X apps: X display :1, satellite started for its first client, at scale 1.
-	[ -x $satellite ] && [ -d /tmp/.X11-unix ] && has lodpi && flags="$flags --xwayland $satellite --lodpi --xwayland-display 1"
+	[ -x $satellite ] && [ -d /tmp/.X11-unix ] && flags="$flags --xwayland $satellite --lodpi --xwayland-display 1"
 	# The distro's PATH (the boot's is the kw layer's busybox only): the
 	# satellite it starts runs Xwayland by name (the kw layer's wrapper).
 	PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin XDG_RUNTIME_DIR=$dir $bb setsid $relay --link $link --buffers kwshm $flags --display "$disp" \
@@ -124,11 +106,9 @@ case ${1-} in
 	# The kw layer's rc, as root, with kw.wayland=1 on the kernel command
 	# line (the page adds it when it shows Wayland windows): the relay for
 	# the image's user (kw.user=, else "user", else root, as kwtty login
-	# picks), on demand. Nothing in the base shell (no apps), without
-	# /dev/kwshm, or with a relay that cannot wait for an app to dial (it
-	# would have the page load wland at every boot): there wland CMD
-	# starts one as before.
-	[ -e /usr/lib/kw-distro ] && [ -c /dev/kwshm ] && has link-on-demand || exit 0
+	# picks), on demand. Nothing in the base shell (no apps) or without
+	# /dev/kwshm.
+	[ -e /usr/lib/kw-distro ] && [ -c /dev/kwshm ] || exit 0
 	user=
 	read -r c < /proc/cmdline
 	for w in $c; do case $w in kw.user=*) user=${w#kw.user=} ;; esac; done
@@ -196,25 +176,10 @@ if ! running "$rdir" "$sock"; then
 fi
 cmdline=" $($bb tr '\0' ' ' < "/proc/$pid/cmdline")"
 case $cmdline in *" --dmabuf "*) ;; *)
-	[ -c /dev/dri/renderD128 ] && has dmabuf:virtgpu &&
+	[ -c /dev/dri/renderD128 ] &&
 		echo "wland: the running relay ($pid) renders GL apps in software (it started without /dev/dri/renderD128); pkill -x wlandr, then wland again, starts one that shows them on the page's GPU (its apps close)" >&2
 esac
 log=$rdir/wlandr.log
-ondemand=
-case $cmdline in *" --link-on-demand "*) ondemand=1 ;; esac
-if [ -z "$ondemand" ]; then
-	# A relay that dials at once (no --link-on-demand): fail rather than
-	# leave CMD waiting when it has not reached the page within 3 s (not
-	# in the page: the Node CLI has no compositor). Its latest line about
-	# the link says connected.
-	linked() { $bb grep -F "link $link" "$log" 2>/dev/null | $bb tail -n 1 | $bb grep -q " connected\$"; }
-	i=0
-	until linked; do
-		i=$((i + 1))
-		[ $i -gt 30 ] && die "the relay cannot reach the page on vsock port 1023: Wayland apps show only in the unkernel web page (its log: $log)"
-		$bb sleep 0.1
-	done
-fi
 # Root with the user's relay keeps a runtime directory of its own.
 [ "$rdir" = "$dir" ] || { dir=$own; [ -d "$dir" ] || $bb mkdir -p -m 700 "$dir"; }
 export XDG_RUNTIME_DIR="$dir" WAYLAND_DISPLAY="$disp"
@@ -225,9 +190,8 @@ if [ $# -eq 0 ]; then
 	exit 0
 fi
 export LANG="${LANG:-C.UTF-8}"
-[ -n "$ondemand" ] || exec "$@"
-# On demand: the relay dials the page for CMD; when the page does not take
-# the link it closes CMD's connection and logs why. Say so if CMD failed.
+# The relay dials the page for CMD; when the page does not take the link
+# it closes CMD's connection and logs why. Say so if CMD failed.
 n=$($bb grep -c "wayland client refused" "$log" 2>/dev/null)
 "$@"
 rc=$?

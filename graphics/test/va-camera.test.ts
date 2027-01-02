@@ -183,16 +183,14 @@ function camera(store: CameraFrameStore | undefined, source = patternSource()) {
 	const BUF = 4096, ID = 64;
 	return {
 		host,
-		start: (w: number, h: number, fourcc = FOURCC_NV12) => imp.wasm_driver_camera_stream(fourcc, w, h, 1, 30),
-		stop: () => imp.wasm_driver_camera_stream(0, 0, 0, 0, 0),
+		start: (w: number, h: number, fourcc = FOURCC_NV12) => imp.wasm_driver_camera_stream(fourcc, w, h, 1, 30, 0, 0),
+		stop: () => imp.wasm_driver_camera_stream(0, 0, 0, 0, 0, 0, 0),
 		/** a frame into "a buffer": its pixels and the id the kernel keeps with it */
 		frame: (bytes: number) => {
 			new Uint8Array(mem.buffer, ID, 16).fill(0);
-			const got = Number(imp.wasm_driver_camera_frame(BigInt(BUF), BigInt(bytes), BigInt(ID)));
+			const got = Number(imp.wasm_driver_camera_frame(BigInt(BUF), BigInt(bytes), BigInt(ID), 0n));
 			return { got, pixels: new Uint8Array(mem.buffer, BUF, bytes).slice(), id: new Uint8Array(mem.buffer, ID, 16).slice() };
 		},
-		/** an older kernel: no id argument */
-		frameOld: (bytes: number) => Number(imp.wasm_driver_camera_frame(BigInt(BUF), BigInt(bytes))),
 	};
 }
 
@@ -253,7 +251,6 @@ test("CameraHost: the frame import writes the frame and the store's id of it; no
 	const e = store.take(hex(b.id), 64, 32);
 	assert.ok(typeof e !== "string");
 	assert.deepEqual(e.data, b.pixels, "the store's copy is what the buffer got");
-	assert.equal(cam.frameOld(f.bytes), f.bytes, "a kernel without the id argument still gets frames");
 	// a new stream forgets the last one's frames
 	cam.stop();
 	cam.start(64, 32);

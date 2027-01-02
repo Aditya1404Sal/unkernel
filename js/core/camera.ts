@@ -356,8 +356,8 @@ export class CameraHost {
 				this.#offered = this.#sourceCodecs();
 				return BigInt(cameraInitBits(this.#offered));
 			},
-			// (bitrate, gop: a compressed stream's controls; absent from older kernels)
-			wasm_driver_camera_stream: (fourcc: number, width: number, height: number, num: number, den: number, bitrate?: number, gop?: number): void => {
+			// (bitrate, gop: a compressed stream's controls, 0 for the host's defaults)
+			wasm_driver_camera_stream: (fourcc: number, width: number, height: number, num: number, den: number, bitrate: number, gop: number): void => {
 				if (!fourcc) {
 					if (!this.format) return;
 					this.stats.stops++;
@@ -372,16 +372,16 @@ export class CameraHost {
 				this.stats.starts++;
 				const f: CameraFormat = { pixelFormat: pf, width, height, fps: den / num, bytes: cameraFrameBytes(pf, width, height) };
 				if (cameraCompressed(pf)) {
-					f.bitrate = (bitrate ?? 0) >>> 0 || Math.max(50_000, Math.round(width * height * f.fps / 10));
-					f.keyInterval = (gop ?? 0) >>> 0 || Math.max(1, Math.round(f.fps));
+					f.bitrate = bitrate >>> 0 || Math.max(50_000, Math.round(width * height * f.fps / 10));
+					f.keyInterval = gop >>> 0 || Math.max(1, Math.round(f.fps));
 				}
 				this.#notify(f);
 			},
-			// (idp: the kernel's 16 bytes for the frame's id, left zero where there is none; absent from older kernels;
-			// chunkp: a compressed stream's struct kwcam_chunk)
-			wasm_driver_camera_frame: (buf: bigint, bytes: bigint, idp?: bigint, chunkp?: bigint): bigint => {
+			// (idp: the kernel's 16 bytes for the frame's id, left zero where there is none;
+			// chunkp: a compressed stream's struct kwcam_chunk, else 0)
+			wasm_driver_camera_frame: (buf: bigint, bytes: bigint, idp: bigint, chunkp: bigint): bigint => {
 				const f = this.format, n = Number(bytes);
-				if (f && cameraCompressed(f.pixelFormat)) return this.#chunk(f, Number(buf), n, chunkp === undefined ? 0 : Number(chunkp));
+				if (f && cameraCompressed(f.pixelFormat)) return this.#chunk(f, Number(buf), n, Number(chunkp));
 				this.stats.frames++;
 				if (!f || n !== f.bytes || !this.#source.read) {
 					this.stats.blackFrames++;
@@ -400,7 +400,7 @@ export class CameraHost {
 				try {
 					const src = this.#source;
 					const id = this.#store ? this.#store.add(out, f, src.lastFrame ? () => src.lastFrame!() : undefined) : (src.frameId?.() ?? null);
-					const at = idp === undefined ? 0 : Number(idp);
+					const at = Number(idp);
 					if (id && at > 0 && at + 16 <= mem.byteLength) new Uint8Array(mem, at, 16).set(id);
 				} catch (e) { this.#log(`[camera] frame id: ${e}`); }
 				return bytes;

@@ -267,7 +267,7 @@ describe("CameraHost, compressed", () => {
 		assert.deepEqual(controls.map((c) => [c.bitrate, c.keyInterval]), [[800000, 30]]);
 		assert.equal(keys, 1);
 		assert.equal(im.wasm_driver_camera_frame!(BigInt(BUF), 768n, 0n, BigInt(STRUCT)), 0n);
-		assert.equal(im.wasm_driver_camera_frame!(BigInt(BUF), 768n, 0n), 0n, "an old kernel's call (no record): nothing");
+		assert.equal(im.wasm_driver_camera_frame!(BigInt(BUF), 768n, 0n, 0n), 0n, "no chunk record: nothing");
 		assert.deepEqual(h.saveState(), { format: { ...f, bitrate: 800000, keyInterval: 30 }, compressed: ["H264"] });
 		im.wasm_driver_camera_stream!(0, 0, 0, 0, 0, 0, 0);
 		assert.equal(sink.push(chunk(100, true), true), false, "the stopped stream's sink takes nothing");
