@@ -153,6 +153,8 @@ export interface UiState {
 	dataDetail: { detail?: string; tone?: "warn" | "err" };
 	/** The data disk's blocks in use (non-zero, written at some point) and its size, in bytes; null: none. */
 	disk: { used: number; size: number; saved: boolean } | null;
+	/** The data disk grew but the guest did not take it (KW.growData() failed halfway): the bytes /data still has; null: none. */
+	growPending: number | null;
 	/** The data disk is open in another tab and this tab runs without it (boot.ts claimDisk()): its Disk size is set there. */
 	diskElsewhere: boolean;
 	/**
@@ -252,6 +254,8 @@ export interface Options {
 	data: "on" | "off";
 	/** The data disk's size in GiB (?datasize=; config.ts dataSizeCap()). */
 	datasize: string;
+	/** Grow the data disk when /data is almost full (?autogrow=0: off; autogrow.ts). */
+	autogrow: "on" | "off";
 	root: "overlay" | "safe";
 	worker: "on" | "off";
 	/** CPUs, "1" to "16" (?cpus=). */

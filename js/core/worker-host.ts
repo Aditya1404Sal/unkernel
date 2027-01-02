@@ -451,6 +451,7 @@ export class WorkerKernel extends GxHandle implements KernelHandle {
 		case "stats":
 			this.#setStats(m.stats);
 			this.#disks = m.disks;
+			for (const f of [...this.#statsListeners]) try { f(); } catch (e) { this.#log(`[host] an onStats() listener threw: ${(e as Error)?.message ?? e}`); }
 			break;
 		case "disk-error": {
 			const e = Object.assign(new Error(m.error.message), { name: m.error.name, stack: m.error.stack });
@@ -725,6 +726,18 @@ export class WorkerKernel extends GxHandle implements KernelHandle {
 	/** Call `listener` with console output from now on. Returns the unsubscribe function. */
 	onOutput(listener: (bytes: Uint8Array) => void): () => void {
 		return this.#out.listen(listener);
+	}
+
+	#statsListeners = new Set<() => void>();
+
+	/**
+	 * Call `listener` whenever the worker sent new stats() and disks (every
+	 * 500 ms while it runs). A message, so a browser does not slow it down in
+	 * a hidden tab as it does timers. Returns the unsubscribe function.
+	 */
+	onStats(listener: () => void): () => void {
+		this.#statsListeners.add(listener);
+		return () => { this.#statsListeners.delete(listener); };
 	}
 
 	/** Type into the console (bytes, or text encoded as UTF-8); "\n" or "\r" is Enter. */
@@ -1140,12 +1153,12 @@ export class WorkerKernel extends GxHandle implements KernelHandle {
 		return this.#skipped;
 	}
 
-	#diskOp(index: number, op: DiskOp): Promise<unknown> {
+	#diskOp(index: number, op: DiskOp, size?: number): Promise<unknown> {
 		if (this.#result) return Promise.reject(new Error(`the kernel has exited (${this.#result.reason})`));
 		const id = this.#nextSync++;
 		return new Promise((resolve, reject) => {
 			this.#diskOps.set(id, { resolve, reject });
-			this.#endpoint.post({ t: "disk", id, index, op });
+			this.#endpoint.post({ t: "disk", id, index, op, size });
 		});
 	}
 
@@ -1158,6 +1171,16 @@ export class WorkerKernel extends GxHandle implements KernelHandle {
 	 */
 	async detachDisk(index: number): Promise<void> {
 		await this.#diskOp(index, "detach");
+	}
+
+	/**
+	 * Make disk `index` `size` bytes (BlockDevice.grow() in the worker: a
+	 * file, a CowDisk over a zero or sparse base, an OpfsDisk; never
+	 * smaller). The guest sees it after growGuestData(). Rejects while a
+	 * snapshot is taken.
+	 */
+	async growDisk(index: number, size: number): Promise<void> {
+		await this.#diskOp(index, "grow", size);
 	}
 
 	/**

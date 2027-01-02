@@ -50,7 +50,7 @@
 // was written). Operations on one extent run in submission order: one that
 // has to wait chains on the extent's tail, and later ones wait for it.
 
-import { F_DISCARD, F_FLUSH, F_WRITE_ZEROES, FlushTracker, ZERO_BLOCK, type BlockDevice, type DiskSnapshotState, type MaybePromise } from "./block.ts";
+import { F_DISCARD, F_FLUSH, F_WRITE_ZEROES, FlushTracker, ZERO_BLOCK, checkGrow, resizedIdentity, type BlockDevice, type DiskSnapshotState, type MaybePromise } from "./block.ts";
 import { EXPORT_CHUNK, ExportState, diskExport, exportParts, type DiskExport } from "./disk-export.ts";
 import { isZeroBlock } from "./kwsparse.ts";
 
@@ -880,11 +880,10 @@ export class OpfsDisk implements BlockDevice {
 		await this.completeFormat();
 	}
 
-	/** Grow to `size` bytes (never shrinks), with a new identity; the new space reads as zeros. */
-	grow(size: number, identity: string): void {
+	/** BlockDevice.grow(), with a new identity (default: this one's with the new size). */
+	grow(size: number, identity: string = resizedIdentity(this.identity ?? "", size)): void {
 		this.#check();
-		if (size < this.size) throw new Error(`${this.name}: a disk never shrinks (${this.size} to ${size} bytes)`);
-		if (size % 512) throw new Error(`${this.name}: bad size ${size}`);
+		checkGrow(this.name, this.size, size);
 		this.#writeHeader({ ...this.header!, size, identity });
 		this.size = size;
 	}

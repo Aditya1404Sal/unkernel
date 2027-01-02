@@ -99,6 +99,8 @@ export interface KWGlobal {
 	exportData?: () => Promise<{ name: string; blocks: number; bytes: number }>;
 	importData?: (file: Blob | Uint8Array) => Promise<{ size: number; blocks: number }>;
 	resetData?: () => Promise<void>;
+	/** Grow the data disk to `gib` GiB while the system runs; resolves with its size in GiB. */
+	growData?: (gib: number) => Promise<number>;
 	/**
 	 * Save the running machine in this browser and stop it (session.ts); the next load resumes it.
 	 * `hold`: saved, then held at its snapshot point instead of stopped (a suspend in the background; boot.ts).

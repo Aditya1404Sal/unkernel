@@ -32,7 +32,7 @@ import { AUTO_SUSPEND_CHOICES, autoSuspendLabel } from "../autosuspend.ts";
 import { DATA_SIZE_DEFAULT, DATA_SIZE_UNCAPPED, DEFAULT_CMDLINE, dataSizeCap, DEFAULT_DISTRO, DISTROS_OFFERED, GL_DISTROS, VK_DISTROS, ZRAM_AUTO_MAX_MIB, swapDefault, swapFileMiB } from "../config.ts";
 import { capitalize } from "../format.ts";
 import { KW } from "../kw.ts";
-import { useStore, type Options as Opts } from "../store.ts";
+import { phase, useStore, type Options as Opts } from "../store.ts";
 import { autoFont } from "../ui.ts";
 import { chooseExitNode } from "../tailscale.ts";
 import { THEMES, setTheme, useTheme } from "../themes/index.ts";
@@ -298,8 +298,8 @@ export function DistroOptions() {
 /** Storage: the data disk (/data, saved in this browser). */
 /**
  * Storage: the data disk, and its size (?datasize=, GiB). A size above the
- * saved disk's grows it at the next boot (openDataDisk()'s size, the guest's
- * kwbox growfs). Any whole GiB from the default, or the saved disk's size (a
+ * saved disk's grows it at once with the Grow button (KW.growData()), else at
+ * the next boot (openDataDisk()'s size, the guest's kwbox growfs). Any whole GiB from the default, or the saved disk's size (a
  * disk never shrinks), up to what the disk can fill: the browser's quota for
  * the page less the site's other data (config.ts dataSizeCap(), which boot.ts
  * clamps ?datasize= to, as a larger disk would fail its writes with EIO once
@@ -312,6 +312,8 @@ export function StorageOptions() {
 	const o = useStore((s) => s.options);
 	const disk = useStore((s) => s.disk);
 	const elsewhere = useStore((s) => s.diskElsewhere);
+	const growPending = useStore((s) => s.growPending);
+	const running = useStore((s) => phase(s) === "running");
 	const have = disk?.saved ? Math.floor(disk.size / 1073741824) : 0;
 	const est = useStorageEstimate();
 	const cap = dataSizeCap(est ?? undefined, disk?.saved ? disk.used : 0, have);
@@ -324,10 +326,16 @@ export function StorageOptions() {
 		<OptionsForm>
 			<Checks>
 				<Check id="opt-data" name="data" on="on" off="off" value={o.data} label="Data disk" note="/data, saved in this browser" />
+				<Check id="opt-autogrow" name="autogrow" on="on" off="off" value={o.autogrow} label="Grow automatically" blocked={o.data === "off"}
+					note="before /data is full, up to this browser's storage limit" />
 			</Checks>
 			<div className="mt-4 max-w-sm">
 				<DiskSize value={value} min={min} max={max} disabled={o.data === "off" || elsewhere} onLive={setLive}
 					note={elsewhere ? "Set in the tab that has the data disk" : undefined} />
+				{running && disk?.saved && o.data !== "off" && !elsewhere && (value > have || growPending !== null) && (
+					<button id="data-grow" type="button" className="btn btn-sm mt-2" title="Make /data larger while the system runs; a disk never shrinks"
+						onClick={() => KW.ui!.dataGrow(value)}>Grow to {value} GiB now</button>
+				)}
 			</div>
 			<StorageQuota st={est} size={o.data === "off" || elsewhere ? undefined : live ?? value} cap={cap} asked={asked} />
 		</OptionsForm>
@@ -409,7 +417,7 @@ function DiskSize({ value, min, max, disabled, note, onLive }: { value: number; 
 				<span className="absolute top-0 -translate-x-1/2" style={{ left: at(min) }}>{min}</span>
 				{max > min && <span className="absolute top-0 -translate-x-1/2" style={{ left: at(max) }}>{max}</span>}
 			</div>
-			<small id="opt-datasize-note" className="text-[11.5px] text-faint">{note ?? "Grows when you reboot, never shrinks; space is used as /data fills"}</small>
+			<small id="opt-datasize-note" className="text-[11.5px] text-faint">{note ?? "Grows now or when you reboot, never shrinks; space is used as /data fills"}</small>
 		</div>
 	);
 }

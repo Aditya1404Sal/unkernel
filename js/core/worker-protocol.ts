@@ -158,7 +158,7 @@ export interface WorkerExit {
 }
 
 /** What the owner can ask of a disk (the "disk" message). */
-export type DiskOp = "detach" | "export" | "export-read" | "export-cancel";
+export type DiskOp = "detach" | "export" | "export-read" | "export-cancel" | "grow";
 
 /** Owner -> worker. */
 export type ToWorker =
@@ -176,9 +176,10 @@ export type ToWorker =
 	 * closes its files; later ones fail), before the owner replaces the
 	 * store; "export" starts an export (openExport(); CowDisk or OpfsDisk)
 	 * and returns its size and blocks, each "export-read" the image's next
-	 * bytes (transferred; undefined at the end), and "export-cancel" stops it.
+	 * bytes (transferred; undefined at the end), and "export-cancel" stops it;
+	 * "grow" makes the disk `size` bytes (BlockDevice.grow()).
 	 */
-	| { t: "disk"; id: number; index: number; op: DiskOp }
+	| { t: "disk"; id: number; index: number; op: DiskOp; size?: number }
 	/** Evdev calls, in order (EVDEV_OP triples). */
 	| { t: "evdev"; ops: number[] }
 	/** The display size wanted now (kwfb asks at the next first open); `hotplug`: the virtio-gpu device offers it (updateDisplaySize()). */

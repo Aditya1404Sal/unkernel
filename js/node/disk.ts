@@ -3,7 +3,7 @@
 // kwblk backends that need Node (see core/block.ts for the protocol).
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
-import { BaseDisk, CowDisk, F_FLUSH, FlushTracker, HttpBase, type BlockDevice, type DirectReadSpec, type DiskBase, type DiskSnapshotState } from "../core/block.ts";
+import { BaseDisk, CowDisk, F_FLUSH, FlushTracker, HttpBase, checkGrow, type BlockDevice, type DirectReadSpec, type DiskBase, type DiskSnapshotState } from "../core/block.ts";
 import { DistroDisk } from "../core/distro.ts";
 import { readKwsparse } from "../core/kwsparse.ts";
 import { readFd } from "./fd-read.ts";
@@ -115,6 +115,7 @@ export class FileDisk implements BlockDevice {
 	gen = 0;
 	uid?: string;
 	#sealed = true;
+	#closed = false;
 
 	constructor(path: string, { readOnly = false }: { readOnly?: boolean } = {}) {
 		this.path = path;
@@ -206,13 +207,27 @@ export class FileDisk implements BlockDevice {
 		readFd(this.fd, off, views);
 	}
 
+	/** Before a change: a new generation, durable before the data it covers. */
+	#touch(): void {
+		if (!this.#sealed) return;
+		if (this.uid !== undefined) this.#writeSidecar(this.gen + 1);
+		else this.gen++;
+		this.#sealed = false;
+	}
+
+	/** BlockDevice.grow(): the file made longer, sparse. */
+	grow(size: number): void {
+		checkGrow(this.path, this.size, size);
+		if (this.readOnly) throw new Error(`${this.path}: read-only`);
+		if (this.#closed) throw new Error(`${this.path}: closed`);
+		this.#touch();
+		fs.ftruncateSync(this.fd, size);
+		fs.fsyncSync(this.fd);
+		this.size = size;
+	}
+
 	write(off: number, views: Uint8Array[]): void {
-		if (this.#sealed) {
-			// A new generation, durable before the data it covers.
-			if (this.uid !== undefined) this.#writeSidecar(this.gen + 1);
-			else this.gen++;
-			this.#sealed = false;
-		}
+		this.#touch();
 		let covered = views.length > 1 ? fs.writevSync(this.fd, views, off) : 0;
 		for (const v of views) {
 			const done = Math.min(covered, v.length);
@@ -229,6 +244,7 @@ export class FileDisk implements BlockDevice {
 	}
 
 	close(): void {
+		this.#closed = true;
 		fs.closeSync(this.fd);
 	}
 }

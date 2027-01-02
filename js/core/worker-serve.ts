@@ -342,6 +342,8 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 	/** spec index -> the built disk, and the specs' kinds. */
 	let byIndex = new Map<number, BlockDevice>();
 	let kinds: string[] = [];
+	/** Send the owner the counters and the disks' state now (every statsIntervalMs otherwise). */
+	let report: (() => void) | undefined;
 	const disks = (): DiskState[] => [...byIndex].map(([i, d]) => diskState(d, i, kinds[i] ?? "?"));
 
 	// The display size the owner last sent, and the frame credits waiting.
@@ -520,8 +522,9 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 		void vm.output.pipeTo(new WritableStream()).catch(() => {});
 		const stats = (): InstanceStats => (spec.compileMs === undefined ? vm.stats() : { ...vm.stats(), compileMs: spec.compileMs });
 		post({ t: "started", cmdline: vm.cmdline, memoryMiB: vm.memoryMiB, memory64: vm.memory64, stats: stats(), disks: disks(), skipped: vm.skippedDisks, distro: vm.distro });
+		report = () => post({ t: "stats", stats: stats(), disks: disks() });
 		const timer = setInterval(() => {
-			post({ t: "stats", stats: stats(), disks: disks() });
+			report!();
 			vm.usbWorker?.postState();
 		}, spec.statsIntervalMs);
 		void vm.exited.then(async (res) => {
@@ -554,8 +557,16 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 
 	/** The exports being read, by disk index. */
 	const exports = new Map<number, DiskExport>();
-	const diskOp = async (index: number, op: DiskOp): Promise<unknown> => {
+	const diskOp = async (index: number, op: DiskOp, size?: number): Promise<unknown> => {
 		const d = byIndex.get(index);
+		if (op === "grow") {
+			if (!d?.grow) throw new Error(`disk ${index} ${d ? "cannot grow" : "is not attached"}`);
+			if (!instance || instance.kernel.result) throw new Error("the kernel is not running"); // a snapshot that stopped it has the disk as it is
+			if (snapshots.size) throw new Error("a snapshot is in progress"); // it may have recorded the old size
+			await d.grow(size!);
+			report?.(); // the owner has the new size before the answer
+			return undefined;
+		}
 		if (op === "export-read" || op === "export-cancel") {
 			const e = exports.get(index);
 			if (!e) throw new Error(`disk ${index} is not being exported`);
@@ -617,7 +628,7 @@ export function serveKernel(port: WorkerPort, options: ServeKernelOptions = {}):
 			break;
 		case "disk": {
 			const { id } = msg;
-			diskOp(msg.index, msg.op).then(
+			diskOp(msg.index, msg.op, msg.size).then(
 				(value) => post({ t: "disk-result", id, ok: true, value }, value instanceof Uint8Array ? [value.buffer as ArrayBuffer] : undefined),
 				(e) => post({ t: "disk-result", id, ok: false, error: (e as Error)?.message ?? String(e) }));
 			break;

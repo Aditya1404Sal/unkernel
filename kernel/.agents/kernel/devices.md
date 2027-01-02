@@ -43,7 +43,9 @@ SIGWINCH. The images set `TERM=xterm-256color` for the console shell
 
 `drivers/block/kwblk.c`: blk-mq, one hw queue (depth 32), disks `wda`,
 `wdb`, ... probed at boot (`wasm_driver_block_info`); up to 15 partitions,
-no hot-plug or resize, no FUA (the block layer emulates it with flushes).
+no hot-plug, no FUA (the block layer emulates it with flushes). A write to
+`/sys/block/wdX/rescan` asks the host for the size again and takes a larger
+one (`set_capacity_and_notify()`; never a smaller one).
 `->queue_rq()` writes the request (op, sector, direct-mapped segment
 addresses) into its PDU and calls `wasm_driver_block_submit`, which never
 suspends, so it is fine in blk-mq's atomic dispatch context (no

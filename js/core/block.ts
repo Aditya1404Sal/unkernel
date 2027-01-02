@@ -94,6 +94,13 @@ export interface BlockDevice {
 	discard?(off: number, len: number): MaybePromise<unknown>;
 	writeZeroes?(off: number, len: number): MaybePromise<unknown>;
 	/**
+	 * Make the disk `size` bytes (a multiple of 4096, never smaller than it
+	 * is), durably; the new space reads as zeros. A running guest keeps the
+	 * old size until growGuestData() (guest-disk.ts). Not while a snapshot
+	 * is taken or held: it has the old size and would not restore.
+	 */
+	grow?(size: number): MaybePromise<void>;
+	/**
 	 * Flushes reach storage that outlives the host process or page (a file,
 	 * IndexedDB, OPFS). Kernel.requestSync() waits only for such disks, which must
 	 * also provide flushSeq and whenFlushed.
@@ -498,6 +505,8 @@ export interface DiskBase {
 	snapshotIdentity?(): string;
 	/** The base reads as all zeros (ZeroBase): discarding a block deletes its record instead of storing zeros. */
 	zero?: boolean;
+	/** This base at a larger size, zeros past its end (CowDisk.grow()). Absent: its size is fixed. */
+	grown?(size: number): DiskBase;
 	/** Block indices with content, ascending (SparseBase; used by openExport). */
 	keys?(): number[];
 	read(off: number, len: number): MaybePromise<Uint8Array>;
@@ -554,9 +563,23 @@ export interface OverlayStore {
 	getBlocks(blocks: number[]): Promise<Map<number, Uint8Array>>;
 	/** One atomic transaction: put these records, delete those, and record `meta.gen` (the disk's write generation) if given. */
 	save(puts: Array<[number, Uint8Array]>, dels: number[], meta?: { gen: number }): Promise<void>;
+	/** Replace the identity `from` with `to`, keeping the records; false if the stored one is not `from`. Needed to grow a disk. */
+	relabel?(from: string, to: string): Promise<boolean>;
 	/** Delete everything. */
 	clear(): Promise<void>;
 	close?(): Promise<void>;
+}
+
+/** Throws unless a disk called `name` of `from` bytes can grow to `to`. */
+export function checkGrow(name: string, from: number, to: number): void {
+	if (to < from) throw new Error(`${name}: a disk never shrinks (${from} to ${to} bytes)`);
+	if (!Number.isSafeInteger(to) || to % BLOCK) throw new Error(`${name}: bad size ${to}`);
+}
+
+/** A disk identity ("<name> size=<bytes> bs=4096") with another size. */
+export function resizedIdentity(identity: string, size: number): string {
+	if (!/ size=\d+(?= |$)/.test(identity)) throw new Error(`the disk's identity has no size: "${identity}"`);
+	return identity.replace(/ size=\d+(?= |$)/, ` size=${size}`);
 }
 
 /** A base that reads as zeros (the data disk: its content is all in the store). */
@@ -571,6 +594,10 @@ export class ZeroBase implements DiskBase {
 
 	read(_off: number, len: number): Uint8Array {
 		return new Uint8Array(len);
+	}
+
+	grown(size: number): ZeroBase {
+		return Object.assign(new ZeroBase(size), { identity: this.identity });
 	}
 
 	readInto(_off: number, views: Uint8Array[]): void {
@@ -712,6 +739,10 @@ export class SparseBase implements DiskBase {
 			if (!blk || !blk.length) zeroViewsAt(views, s - off, e - s, cur);
 			else writeViewsAt(views, s - off, blk, s - b * BLOCK, e - s, cur);
 		}
+	}
+
+	grown(size: number): SparseBase {
+		return Object.assign(new SparseBase(size, this.blocks), { identity: this.identity });
 	}
 
 	keys(): number[] {
@@ -1396,6 +1427,24 @@ export class CowDisk implements BlockDevice {
 		const taken = this.#take();
 		this.#sealed = true;
 		return { state, done: this.#chain(() => this.#commit(taken)) };
+	}
+
+	/** BlockDevice.grow(): over a zero or sparse base; a store takes the new identity first, after the save in flight. */
+	async grow(size: number): Promise<void> {
+		const store = this.store, name = store?.name ?? "the disk";
+		checkGrow(name, this.size, size);
+		if (!this.base.grown) throw new Error(`${name}: its base image has a fixed size`);
+		if (this.saveDisabled) throw new Error(`${name}: detached`);
+		if (store) {
+			await this.#chain(async () => {
+				const from = this.storeIdentity ?? "", to = resizedIdentity(from, size);
+				if (!await store.relabel?.(from, to)) throw new Error(`${name}: the store did not take the new size`);
+				this.storeIdentity = to;
+				if (this.identity !== undefined) this.identity = to;
+			});
+		}
+		this.base = this.base.grown(size);
+		this.size = size;
 	}
 
 	/** Stop saving to the store (before replacing or clearing it); the running kernel's further writes stay in memory. */

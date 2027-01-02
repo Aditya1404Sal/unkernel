@@ -8,7 +8,7 @@
 // The system apps' windows (Settings, System) are sysapps.ts's.
 import { flushSync } from "react-dom";
 import { RESUME_AUTO, RESUME_BY_HAND, RESUME_FRESH, allowLeave, resumeAskedFor, resumeRequestKind, type ResumeRequest } from "./autosuspend.ts";
-import { DATA_SIZE_DEFAULT, DEFAULT_CMDLINE, DEFAULT_DISTRO, SETTING_NAMES, glDefault, saveSettings, swapDefault, type Config } from "./config.ts";
+import { DATA_SIZE_DEFAULT, DEFAULT_CMDLINE, DEFAULT_DISTRO, SETTING_NAMES, glDefault, loadSettings, saveSettings, swapDefault, type Config } from "./config.ts";
 import { KW, type KWError } from "./kw.ts";
 import { store } from "./prefs.ts";
 import { initStore, isRunning, isUp, phase, type Ask, type PadLayout, type CheckResult, type Options, type Phase, type State, type SuspendStep, type UiState } from "./store.ts";
@@ -148,6 +148,7 @@ export function createUi(cfg: Config) {
 		append: cfg.baseCmdline,
 		data: cfg.data ? "on" : "off",
 		datasize: String(cfg.dataSizeGiB),
+		autogrow: cfg.autoGrow ? "on" : "off",
 		root: cfg.root === "initramfs" ? "safe" : "overlay",
 		worker: cfg.workerParam ? "on" : "off",
 		cpus: String(cfg.smpParam),
@@ -172,7 +173,7 @@ export function createUi(cfg: Config) {
 		boot: { label: "Starting", detail: "", progress: 0, resuming: resumeAskedFor(peekResumeRequest()) && !cfg.verbose, blank: true, done: false },
 		checks: [], errors: [], fatal: null,
 		toast: null,
-		dataStatus: "Not attached yet.", dataDetail: {}, disk: null, diskElsewhere: false, otherTab: null,
+		dataStatus: "Not attached yet.", dataDetail: {}, disk: null, growPending: null, diskElsewhere: false, otherTab: null,
 		safeNote: cfg.root === "initramfs" && cfg.distro
 			? `Safe mode: the root is the plain ${imageName} (kw.root=initramfs, until you leave safe mode); /data is mounted as usual and your root changes stay in ${upperDir}. kw-overlay status explains, sudo kw-overlay discard starts over from the image.`
 			: null,
@@ -481,6 +482,8 @@ export function createUi(cfg: Config) {
 			if ($.get().dataStatus !== text || d.detail !== detail.detail || d.tone !== detail.tone) $.set({ dataStatus: text, dataDetail: detail });
 		},
 		/** boot.ts: this tab runs without the data disk, which another tab has (Settings' Disk size is that tab's). */
+		/** KW.growData() stopped halfway, with /data still `bytes` (the button then stays), or not (null). */
+		growPending(bytes: number | null) { if ($.get().growPending !== bytes) $.set({ growPending: bytes }); },
 		setDiskElsewhere() { $.set({ diskElsewhere: true }); },
 		/** boot.ts claimDisk(): the card for a tab that gave way to the other one, with `note`; Try again runs `retry`. null hides it. */
 		otherTab(note: string | null, retry?: () => void) {
@@ -592,7 +595,9 @@ export function createUi(cfg: Config) {
 		},
 
 		copyDiagnostics,
-		dataExport, dataImport, dataReset, safeModeToggle,
+		/** The data disk is being grown or replaced. */
+		dataBusy: () => dataBusy || growing,
+		dataExport, dataGrow, autoGrow, dataImport, dataReset, safeModeToggle,
 	};
 
 	function fatal(e: KWError) {
@@ -678,6 +683,7 @@ export function createUi(cfg: Config) {
 		set("append", append && append !== DEFAULT_CMDLINE ? append : null);
 		set("data", o.data === "off" ? "0" : null);
 		set("datasize", o.datasize === String(DATA_SIZE_DEFAULT) ? null : o.datasize);
+		set("autogrow", o.autogrow === "off" ? "0" : null);
 		set("root", o.root === "safe" ? "initramfs" : null);
 		// Worker thread and CPUs: saved only where they differ from this device's defaults (config.ts).
 		set("worker", (o.worker === "on") === cfg.workerDefault ? null : o.worker === "on" ? "1" : "0");
@@ -707,6 +713,8 @@ export function createUi(cfg: Config) {
 	let rebooting = false;
 	/** A data disk reset or import is running (dataAction); it ends in a reload. */
 	let dataBusy = false;
+	/** The data disk is growing (dataGrow). */
+	let growing = false;
 	function reboot() {
 		if (rebooting) return;
 		// A reset or import in progress reloads the page itself; a reload now would cut it off.
@@ -742,10 +750,10 @@ export function createUi(cfg: Config) {
 
 	// ---- data disk ------------------------------------------------------------
 	// The actions live in boot.ts (KW.exportData / importData / resetData).
-	function dataAction(name: "exportData" | "importData" | "resetData", run: () => Promise<unknown>) {
+	function dataAction(name: "exportData" | "importData" | "resetData" | "growData", run: () => Promise<unknown>) {
 		if (!KW[name]) { ui.toast("The data disk is not ready yet"); return; }
-		if (dataBusy) { ui.toast("The data disk is busy; wait for it to finish"); return; }
-		dataBusy = name !== "exportData";
+		if (dataBusy || growing) { ui.toast("The data disk is busy; wait for it to finish"); return; }
+		dataBusy = name === "importData" || name === "resetData";
 		run().finally(() => { dataBusy = false; }).catch((e: Error) => KW.report("data", `Data disk: ${e?.message ?? String(e)}`, e?.stack ?? "", false));
 	}
 	function dataExport() {
@@ -754,6 +762,39 @@ export function createUi(cfg: Config) {
 			const r = await KW.exportData!();
 			ui.toast(`Saved ${r.name} (${fmtMiB(r.bytes)})`);
 		});
+	}
+	/**
+	 * /data grows to `gib` GiB while the system runs, and the size is saved as
+	 * a Reboot would. False: this kernel cannot (the next boot grows it).
+	 */
+	async function growTo(gib: number, done: (gib: string) => string): Promise<boolean> {
+		growing = true;
+		try {
+			const got = String(await KW.growData!(gib));
+			// This boot has the size now: saved, and no longer a change that waits for a reboot (a larger one chosen meanwhile still is).
+			cfg.settings.datasize = got;
+			saveSettings({ ...loadSettings(), datasize: got });
+			if (!(Number($.get().options.datasize) > Number(got))) ui.setOption("datasize", got);
+			ui.toast(done(got));
+			return true;
+		} catch (e) {
+			if ((e as Error)?.name !== "GuestGrowUnsupportedError") throw e;
+			ui.hostLog(`[host] data disk: it cannot grow while the system runs: ${(e as Error).message}`);
+			return false;
+		} finally {
+			growing = false;
+		}
+	}
+	/** Settings' Grow now. */
+	function dataGrow(gib: number) {
+		dataAction("growData", async () => {
+			if (!await growTo(gib, (n) => `/data is ${n} GiB now`)) ui.toast("This kernel cannot grow /data while it runs: it grows when you reboot");
+		});
+	}
+	/** autogrow.ts: /data is almost full. Rejects if it failed. */
+	async function autoGrow(gib: number): Promise<boolean> {
+		if (dataBusy || growing) throw new Error("the data disk is busy");
+		return growTo(gib, (n) => `/data was filling up: it is ${n} GiB now`);
 	}
 	/** Without a file, asks first; true: go on and pick the file (the OK click still counts as a user gesture). */
 	async function dataImport(f?: File): Promise<boolean> {

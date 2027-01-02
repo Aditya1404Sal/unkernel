@@ -31,6 +31,7 @@ import { prefetchApkIndexes } from "./apk.ts";
 import { AUTO_SUSPEND_HOLD_MS, AutoSuspend, AutoSuspendSkip, LEAVE_OFFER_MS, LEAVE_STAYED_MS, Pause, SuspendSaveError, allowLeave, autoSuspendLabel, pageLeaving, quietStart, resumeAskedFor, resumeChoice, resumedNote, sessionRoom, wantLeavePrompt, type SuspendFacts } from "./autosuspend.ts";
 import { CPUS_ONCE_KEY, GL_DISTROS, INLINE_ONCE_KEY, REPO, UP_ONCE_KEY, dataSizeCap, swapCmdline, vkAdapterBlocker } from "./config.ts";
 import { OTHER_TAB, attachDataDisk, dataStores, detachDataDisk, diskLockFreed, downloadExport, importDataDisk, resetDataDisk, resetOpfsDataDisk, runDataJob, storageState, acquireDiskLock, type DataAttach, type DiskLock } from "./data.ts";
+import { AutoGrow, TICK_MS } from "./autogrow.ts";
 import { createDisplayUi } from "./display.ts";
 import { isPageChrome, ownsKeys } from "./focus.ts";
 import { agoSince, capitalize, fmtMiB, fmtS, fmtSize, plural } from "./format.ts";
@@ -57,7 +58,7 @@ import { attachBluetooth } from "./bluetooth.ts";
 import { attachUsb } from "./usb.ts";
 import { cameraIn, micIn, soundOut } from "./media.ts";
 import {
-	BootError, CODE_CACHE_MIB, ConsoleRouter, KernelInstance, SnapshotCommitError, WorkerKernel, bundledBoot, codeCacheOf, createKernel,dataDiskInfo, fenceDataDisk, loadKernelModule, openDistroDisk, opfsAvailable, serveWasiPrograms, snapshotDiskMismatch,
+	BootError, CODE_CACHE_MIB, ConsoleRouter, KernelInstance, SnapshotCommitError, WorkerKernel, bundledBoot, codeCacheOf, createKernel,dataDiskInfo, fenceDataDisk, growGuestData, loadKernelModule, openDistroDisk, opfsAvailable, serveWasiPrograms, snapshotDiskMismatch,
 	type BlockDevice, type DataDiskBackend, type DistroDisk, type BootProgress, type DiskSpec, type DiskState, type DownloadProgress, type Kernel, type KernelHandle, type KernelSnapshot, type SnapshotHoldDecision,
 	type CameraColour, type GlStats, type VirglTotals,
 } from "./sdk.ts";
@@ -565,6 +566,72 @@ export function start(): void {
 		ui.hostLog(`[host] data disk: exported ${r.blocks} blocks as ${r.name} (${fmtSize(r.bytes)})`);
 		return r;
 	};
+	/**
+	 * Grow the saved data disk to `gib` GiB while the system runs (the SDK's
+	 * growGuestData(): the store, then the guest's disk and its /data), at
+	 * most what the disk can fill (dataSizeCap()). A kernel that cannot
+	 * rejects with a GuestGrowUnsupportedError and nothing changed: the next
+	 * boot grows it. Resolves with the size in GiB.
+	 */
+	KW.growData = async (gib) => {
+		if (!vm || ended() || !running || suspending || holdState) throw new Error("the system is not running");
+		const s = savedDisk();
+		if (!s) throw new Error("no saved data disk is attached");
+		const { size, stored } = s, cap = await diskCap(s);
+		if (!Number.isInteger(gib) || gib > cap) throw new Error(`not a size from ${Math.ceil(size / 1073741824)} to ${cap} GiB, what this browser's quota leaves room for`);
+		const t0 = performance.now(), v = vm;
+		let hostDone = false;
+		try {
+			const got = await growGuestData(v, async () => {
+				if (suspending || holdState) throw new Error("the system is being suspended");
+				await (v instanceof WorkerKernel ? v.growDisk(0, gib * 1073741824) : data!.disk!.grow(gib * 1073741824));
+				hostDone = true;
+			});
+			ui.hostLog(`[host] data disk: grew from ${fmtSize(size)} to ${fmtSize(got)} while running, in ${fmtS(performance.now() - t0)}`);
+			ui.growPending(null);
+			ui.diskUsage(stored, got, true); // the worker's own state comes up to 500 ms later
+			return got / 1073741824;
+		} catch (e) {
+			if (hostDone) ui.growPending(Math.floor((ui$().get().growPending ?? size) / 1073741824) * 1073741824);
+			throw e;
+		}
+	};
+	/** The attached data disk, if its changes are saved: its size and the bytes it keeps in the browser's storage. */
+	function savedDisk(): { size: number; stored: number } | undefined {
+		const w = workerData(), d = data?.disk;
+		if (w) return w.persistent ? { size: w.size, stored: w.backend === "opfs" ? w.storedBytes ?? 0 : (w.overlayBlocks ?? 0) * 4096 } : undefined;
+		return d?.persistent ? { size: d.size, stored: d.overlayBlocks * 4096 } : undefined;
+	}
+	/** The largest size in GiB it may have (dataSizeCap(), ?datasize='s limit). */
+	const diskCap = async (s: { size: number; stored: number }) =>
+		Math.min(1024, dataSizeCap(await navigator.storage?.estimate?.().catch(() => undefined), s.stored, Math.floor(s.size / 1073741824)));
+	/** Grow /data by itself when it is almost full (autogrow.ts), until the kernel ends. */
+	function startAutoGrow(vm: KernelHandle) {
+		const g = new AutoGrow({
+			now: () => performance.now(),
+			ready: () => running && !ended() && !suspending && !holdState && !!savedDisk() && isRunning(ui$().get()) && ui$().get().options.autogrow === "on" && !ui.dataBusy(),
+			written: () => vm.stats().block.bytesWritten,
+			df: async () => {
+				const late = new Promise<never>((_, reject) => { setTimeout(() => reject(new Error("the guest's df did not answer")), 21000); });
+				late.catch(() => {});
+				const r = await Promise.race([vm.exec("/bin/sh", ["-c", "df -kP /data"], { timeout: 10000, signal: AbortSignal.timeout(20000) }), late]);
+				const f = r.stdout.trim().split("\n").at(-1)!.split(/\s+/); // device, KiB, used, available, use%, mount
+				return f[5] === "/data" && Number(f[1]) > 0 ? { size: Number(f[1]) * 1024, free: Number(f[3]) * 1024 } : null;
+			},
+			limits: async () => {
+				const s = savedDisk()!;
+				return { gib: Math.floor(s.size / 1073741824), cap: await diskCap(s) };
+			},
+			grow: (gib) => ui.autoGrow(gib),
+			full: (gib, kernel) => ui.toast(kernel ? "/data is almost full: choose a larger Disk size in Settings and reboot"
+				: `/data is almost full, and this browser's storage limit leaves it no more than ${gib} GiB`),
+			log: (m) => ui.hostLog(`[host] data disk: ${m}`),
+		});
+		// In worker mode at its reports: a hidden tab's timers may run once a minute, while the kernel writes on.
+		if (vm instanceof WorkerKernel) { vm.onStats(() => void g.tick()); return; }
+		const t = setInterval(() => void g.tick(), TICK_MS);
+		void vm.exited.then(() => clearInterval(t));
+	}
 	async function takeOverData() {
 		if (data?.lock && !data.lock.held) throw new Error("the data disk is open in another tab; close it first");
 		if (!data?.lock && !(await acquireDiskLock()).held) throw new Error("the data disk is open in another tab; close it first");
@@ -2085,6 +2152,7 @@ export function start(): void {
 		attachBluetooth(vm, (l) => ui.hostLog(l));
 		// USB devices (usb.ts): the WebUSB devices allowed before, and Connect in Settings.
 		attachUsb(vm, (l) => ui.hostLog(l));
+		startAutoGrow(vm);
 		// Wayland apps (wayland.ts): wland's relay connects to vsock port 1023 when the guest's first Wayland app starts.
 		const stopWayland = attachWayland(vm, (l) => ui.hostLog(l));
 		KW.wayland = waylandApi;

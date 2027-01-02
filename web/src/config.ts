@@ -85,12 +85,16 @@
 //                                      once (boot.ts, Data disk migration).
 //   ?datasize=<GiB>                    the data disk's size, 4 (the default, the template's) to
 //                                      1024: a new disk is made this large, a saved one grows to
-//                                      it at the next boot without a suspended session to resume
+//                                      it at once (Settings' Grow button, KW.growData()) or at the
+//                                      next boot without a suspended session to resume
 //                                      (it never shrinks), and the guest's /init grows /data to
 //                                      fill it. The browser's storage is used only as /data fills;
 //                                      the size is clamped to what the disk can fill: the browser's
 //                                      quota for the page less the site's other data (Settings,
 //                                      Storage: Disk size, any whole GiB up to that; dataSizeCap()).
+//   ?autogrow=0                        the data disk keeps its size. By default it grows by itself
+//                                      while the system runs, before /data is full, up to what the
+//                                      browser's quota lets it fill (autogrow.ts).
 //   ?display=0                         no display. By default the guest gets /dev/fb0 (kwfb,
 //                                      640x480), and a canvas over the terminal shows it while a
 //                                      program has it open (try `glimmer`). Nothing is
@@ -305,7 +309,7 @@ export const DEFAULT_CMDLINE = "console=hvc0 rdinit=/init";
 /** localStorage: the saved settings (the header above), a JSON object of strings. */
 export const SETTINGS_KEY = "kw.settings";
 /** The settings' names. ?net=0 is read as ?wisp=0 and never saved. */
-export const SETTING_NAMES: readonly string[] = ["mem", "swap", "append", "net", "wisp", "jit", "verbose", "display", "sound", "mic", "cam", "data", "datasize", "distro", "root", "worker", "shared", "cpus", "autosuspend", "askleave", "gl", "vk", "tailscale", "tsserver", "tsserverkey", "tshost"];
+export const SETTING_NAMES: readonly string[] = ["mem", "swap", "append", "net", "wisp", "jit", "verbose", "display", "sound", "mic", "cam", "data", "datasize", "autogrow", "distro", "root", "worker", "shared", "cpus", "autosuspend", "askleave", "gl", "vk", "tailscale", "tsserver", "tsserverkey", "tshost"];
 
 /** The saved settings ({} where there are none or localStorage refuses). */
 export function loadSettings(): Record<string, string> {
@@ -398,6 +402,8 @@ export interface Config {
 	data: boolean;
 	/** The data disk's size in GiB (?datasize=; DATA_SIZE_DEFAULT): openDataDisk()'s `size`. */
 	dataSizeGiB: number;
+	/** Grow the data disk when /data is almost full (?autogrow=0: off). */
+	autoGrow: boolean;
 	/** Where this load keeps the data disk (?datastore=, datastoreFor()): OPFS in worker mode where it works, else IndexedDB. boot.ts may still fall back to IndexedDB (OPFS refused, a migration that did not fit). */
 	datastore: "idb" | "opfs";
 	/** Why this load keeps it in IndexedDB although OPFS would be the default or ?datastore=opfs asks for it, or null. */
@@ -825,6 +831,7 @@ export function readConfig(search: string = location.search, saved: Record<strin
 		cam: params.get("cam") !== "0",
 		data: params.get("data") !== "0",
 		dataSizeGiB: dataSizeParam(params.get("datasize")),
+		autoGrow: params.get("autogrow") !== "0",
 		datastore: store.datastore,
 		datastoreWhy: store.why,
 		root,

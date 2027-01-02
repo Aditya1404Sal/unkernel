@@ -547,6 +547,11 @@ test("grow: a larger size relabels the identity and the new space reads as zeros
 	const small = await openDataDisk({ backend: "opfs", dir, template: t.bytes, size: t.size, ...quiet });
 	assert.equal(small.size, 2 * t.size, "a disk never shrinks");
 	assert.throws(() => small.grow(t.size, "x"), /never shrinks/);
+	// While open (a running guest): the identity follows, and the new end is writable.
+	small.grow(3 * t.size);
+	assert.equal(small.identity, `kwdata-v1 size=${3 * t.size} bs=4096`);
+	await small.write(3 * t.size - B, [fill(9)]);
+	assert.deepEqual(await rd(small, 3 * t.size - B, B), fill(9));
 	small.close();
 	await assert.rejects(openDataDisk({ backend: "opfs", dir, template: t.bytes, mode: "snapshot", ...quiet }), /no snapshot mode/);
 });

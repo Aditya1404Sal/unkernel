@@ -142,6 +142,35 @@ async function openDisk(stored: Record<number, Uint8Array> = {}, base: DiskBase 
 	return { d, store };
 }
 
+test("grow: waits for the save in flight, relabels the store, and keeps the disk as it was if that fails", async () => {
+	const store = new FakeStore();
+	const labels: string[][] = [];
+	let take = false;
+	const d = new CowDisk(new ZeroBase(64 * B), { store: Object.assign(store, { relabel: async (a: string, b: string) => { labels.push([a, b]); return take; } }), log: () => {} });
+	d.adoptStore(await store.open(), `x size=${64 * B} bs=4096`);
+	await assert.rejects(d.grow(128 * B), /did not take the new size/);
+	assert.equal(d.size, 64 * B);
+	await assert.rejects(d.grow(B), /never shrinks/);
+	take = true;
+	labels.length = 0;
+	store.holdSaves = true;
+	await wr(d, 0, fill(1));
+	const flushed = d.flush();
+	await tick();
+	const grown = d.grow(128 * B);
+	await tick();
+	assert.deepEqual(labels, [], "the save in flight goes first");
+	store.releaseSave();
+	await Promise.all([flushed, grown]);
+	assert.deepEqual(labels, [[`x size=${64 * B} bs=4096`, `x size=${128 * B} bs=4096`]]);
+	assert.equal(d.size, 128 * B);
+	assert.match(d.snapshotState().identity, new RegExp(` size=${128 * B} `));
+	assert.deepEqual(await rd(d, 127 * B, B), fill(0));
+	assert.deepEqual(await rd(d, 0, B), fill(1));
+	const fixed = new CowDisk({ size: B, read: () => fill(0) });
+	await assert.rejects(fixed.grow(2 * B), /fixed size/);
+});
+
 test("a failed save puts the blocks back into the dirty set and fails the flush", async () => {
 	const { d, store } = await openDisk();
 	await wr(d, 2 * B, fill(7));
@@ -785,6 +814,23 @@ test("FileDisk: sizes of 4 GiB and more, flush counting; createImageFromKwsparse
 	} finally {
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("FileDisk.grow: longer and sparse, a new generation; refused once closed, when its descriptor may be another file's", (t) => {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kw-grow-"));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+	const a = path.join(dir, "a"), b = path.join(dir, "b");
+	fs.writeFileSync(a, fill(1));
+	fs.writeFileSync(b, fill(2));
+	const d = new FileDisk(a), gen = d.gen;
+	d.grow(4 * B);
+	assert.deepEqual([d.size, fs.statSync(a).size, d.gen], [4 * B, 4 * B, gen + 1]);
+	assert.throws(() => d.grow(B), /never shrinks/);
+	d.close();
+	const other = new FileDisk(b);
+	t.after(() => other.close());
+	assert.throws(() => d.grow(8 * B), /closed/);
+	assert.equal(fs.statSync(b).size, B);
 });
 
 test("sparse image import and file-backed reads finish short transfers", async (t) => {

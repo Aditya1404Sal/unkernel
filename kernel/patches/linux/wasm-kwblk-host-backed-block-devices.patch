@@ -40,8 +40,8 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
 ---
  drivers/block/Kconfig  |   9 +
  drivers/block/Makefile |   1 +
- drivers/block/kwblk.c  | 405 +++++++++++++++++++++++++++++++++++++++++
- 3 files changed, 415 insertions(+)
+ drivers/block/kwblk.c  | 455 +++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 465 insertions(+)
  create mode 100644 drivers/block/kwblk.c
 
 diff --git a/drivers/block/Kconfig b/drivers/block/Kconfig
@@ -78,7 +78,7 @@ diff --git a/drivers/block/kwblk.c b/drivers/block/kwblk.c
 new file mode 100644
 --- /dev/null
 +++ b/drivers/block/kwblk.c
-@@ -0,0 +1,405 @@
+@@ -0,0 +1,455 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * kwblk: host-backed block devices for unkernel.
@@ -121,6 +121,9 @@ new file mode 100644
 + * (kwblk_restored()).
 + *
 + * Disks are named wda, wdb, ... and probed once at boot from the host's list.
++ * A disk the host made larger keeps its old capacity here until something
++ * writes its "rescan" attribute (/sys/block/wdX/rescan), which asks the host
++ * for the size again; a disk never shrinks.
 + */
 +
 +#include <linux/blk-mq.h>
@@ -129,6 +132,7 @@ new file mode 100644
 +#include <linux/interrupt.h>
 +#include <linux/kw_park.h>
 +#include <linux/module.h>
++#include <linux/mutex.h>
 +#include <linux/notifier.h>
 +#include <linux/slab.h>
 +#include <asm/irq.h>
@@ -347,6 +351,52 @@ new file mode 100644
 +	.owner		= THIS_MODULE,
 +};
 +
++struct kwblk_query {
++	u32 dev;
++	struct kwblk_info info;
++};
++
++static long kwblk_query_info(void *arg)
++{
++	struct kwblk_query *q = arg;
++
++	return wasm_driver_block_info(q->dev, &q->info);
++}
++
++/* Take a larger size from the host; any write does. */
++static ssize_t rescan_store(struct device *dev, struct device_attribute *attr,
++			    const char *buf, size_t count)
++{
++	static DEFINE_MUTEX(lock);
++	struct gendisk *disk = dev_to_disk(dev);
++	struct kwblk_dev *kd = disk->private_data;
++	struct kwblk_query q = { .dev = kd->index };
++	sector_t sectors;
++	long err;
++
++	guard(mutex)(&lock);
++#ifdef CONFIG_SMP
++	err = kw_host_call(kwblk_query_info, &q);
++#else
++	err = kwblk_query_info(&q);
++#endif
++	if (err < 0)
++		return err;
++	sectors = q.info.size >> SECTOR_SHIFT;
++	if (sectors > get_capacity(disk)) {
++		kd->info.size = q.info.size;
++		set_capacity_and_notify(disk, sectors);
++	}
++	return count;
++}
++static DEVICE_ATTR_WO(rescan);
++
++static struct attribute *kwblk_attrs[] = {
++	&dev_attr_rescan.attr,
++	NULL,
++};
++ATTRIBUTE_GROUPS(kwblk);
++
 +static int __init kwblk_add(u32 index, const struct kwblk_info *info)
 +{
 +	struct queue_limits lim = {
@@ -398,7 +448,7 @@ new file mode 100644
 +	if (info->flags & KWBLK_F_RO)
 +		set_disk_ro(kd->disk, true);
 +
-+	err = add_disk(kd->disk);
++	err = device_add_disk(NULL, kd->disk, kwblk_groups);
 +	if (err)
 +		goto out_disk;
 +	kwblk_devs[index] = kd;

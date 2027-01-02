@@ -65,6 +65,7 @@ export { PtyError, TTY_DETACH_TIMEOUT, TTY_FEATURE_CONNECT, TTY_FEATURE_DETACH, 
 export type { AttachOptions, ConnectOptions, ExecOptions, ExecResult, GuestSocket, PipeOptions, Pty, PtyEnd, PtyErrorCode, PtyOptions, PtySize, PtyStartStage, SpawnOptions, Subprocess, TtyFrame, TtySessionSnapshot } from "./tty.ts";
 export { readGuestFile, writeGuestFile } from "./guest-files.ts";
 export type { GuestFileOptions, ReadGuestFileOptions, WriteGuestFileOptions } from "./guest-files.ts";
+export { GuestGrowUnsupportedError, growGuestData } from "./guest-disk.ts";
 export { HTTP_MAX_HEADER_BYTES, fetchOver } from "./http.ts";
 export type { ByteDuplex, GuestConnect } from "./http.ts";
 export { WebSocketHandshakeError, websocketOver } from "./ws.ts";

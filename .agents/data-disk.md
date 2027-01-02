@@ -153,9 +153,10 @@ http); `?datastore=idb|opfs` overrides it for one load (`web/src/config.ts`).
   a fresh in-memory disk and says why. Both stores have the same identity
   (`kwdata-v1 size=<bytes> bs=4096`).
 - Its size is in the identity. The template is 4 GiB; Settings' Disk size
-  (`?datasize=`, GiB) makes a new disk larger, or grows a saved one at the
-  next boot without a suspended session that has the data disk to resume
-  (its kernel knows the old size), clamped to what the disk can fill:
+  (`?datasize=`, GiB) makes a new disk larger, or grows a saved one: at
+  once with its Grow button (below), or at the next boot without a suspended
+  session that has the data disk to resume (its kernel knows the old size);
+  clamped to what the disk can fill:
   the browser's quota for the page less the site's other data (usage less
   the disk's own stored bytes), in whole GiB (a larger disk would fail its
   writes with EIO once the quota is used up; Settings offers any whole GiB
@@ -167,6 +168,18 @@ http); `?datastore=idb|opfs` overrides it for one load (`web/src/config.ts`).
   with `--data-size` (GiB, as `?datasize=`; it leaves an existing file
   as it is), an existing one with `truncate`. An import takes an image of
   any size.
+- Growing while the guest runs (`KW.growData()`, the SDK's
+  `growGuestData()`, `js/core/guest-disk.ts`): a root shell in the guest
+  checks that `/data`'s kwblk device has `rescan` (a kernel without it
+  changes nothing, and the next boot grows the disk), the host grows the
+  store (`BlockDevice.grow()`, `WorkerKernel.growDisk()`: the identity
+  first, refused during a snapshot, which has the old one), then the guest
+  writes `rescan` and runs `kwbox growfs`. Cut off after the host's half,
+  the next boot, or growing again, does the rest. The page does it by
+  itself before `/data` is full (`web/src/autogrow.ts`; `?autogrow=0`): the
+  host's count of written bytes says when to ask the guest for its free
+  space, so an idle guest is not asked. A session saved before it no longer
+  restores (another identity).
 - IndexedDB: on first use the template's blocks are copied into the store
   in one transaction, which also marks the store initialized. The disk has
   a volatile write cache. Each guest flush saves every block

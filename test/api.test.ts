@@ -3931,6 +3931,63 @@ console.log(r.stdout + r.stderr);
 		await vm2.stop({ reason: "test" });
 	});
 
+	test("growGuestData(): a guest that cannot take it leaves the host's disk alone; a failed guest half rejects", async () => {
+		const answers = (...exitCodes: number[]) => ({ exec: async () => ({ stdout: "", stderr: "why", exitCode: exitCodes.shift()!, signal: null }) }) as unknown as KernelHandle;
+		let grown = 0;
+		await assert.rejects(sdk.growGuestData(answers(3), () => { grown++; }), { name: "GuestGrowUnsupportedError", message: "why" });
+		assert.equal(grown, 0);
+		await assert.rejects(sdk.growGuestData(answers(0, 1), () => { grown++; }), /at the next boot\): why/);
+		assert.equal(grown, 1);
+	});
+
+	for (const { worker, name } of MODES) test(`growGuestData(): /data grows while mounted and in use, stays so at the next boot, and a snapshot after it restores (${name})`, async (t) => {
+		const dir = mkdtempSync(path.join(tmpdir(), "unkernel-api-"));
+		t.after(() => rmSync(dir, { recursive: true, force: true }));
+		const module = await compileTestKernel();
+		const file = path.join(dir, "data.img");
+		await createImageFromKwsparse(file, bundledBoot(module).datadisk!);
+		const GiB = 2 ** 30;
+		const open: Array<InstanceType<typeof FileDisk>> = [];
+		t.after(() => { for (const d of open) try { d.close(); } catch {} });
+		const disks = () => {
+			if (worker) return [{ kind: "file" as const, path: file }];
+			const d = new FileDisk(file);
+			open.push(d);
+			return [d];
+		};
+		const mib = async (vm: KernelHandle) => Number((await vm.exec("sh", ["-c", "df -m /data | tail -n 1 | awk '{print $2}'"])).stdout);
+		const vm = await boot(t, { worker, kernel: module, disks: disks(), log: () => {} });
+		const before = await mib(vm);
+		assert.ok(before > 3500 && before < 4096, `${before} MiB`);
+		// A writer goes on meanwhile.
+		await vm.exec("sh", ["-c", "(i=0; while [ ! -e /tmp/stop ]; do i=$((i+1)); echo $i >> /data/log; done; echo $i > /tmp/last) >/dev/null 2>&1 &"]);
+		const size = await sdk.growGuestData(vm, () => (vm instanceof sdk.WorkerKernel ? vm.growDisk(0, 20 * GiB) : open[0]!.grow(20 * GiB)));
+		assert.equal(size, 20 * GiB);
+		const after = await mib(vm);
+		assert.ok(after > 19000, `${after} MiB`);
+		const log = await vm.exec("sh", ["-c", "touch /tmp/stop; while [ ! -s /tmp/last ]; do sleep 0.1; done; sync; [ \"$(cat /tmp/last)\" = \"$(wc -l < /data/log)\" ] && echo whole; dmesg | grep -iE 'ext4.*error|I/O error|WARNING'"]);
+		assert.equal(log.stdout, "whole\n");
+		// Past the old end: the host serves it.
+		const dev = (await vm.exec("sh", ["-c", "grep ' /data ' /proc/mounts | cut -d' ' -f1"])).stdout.trim();
+		const end = await vm.exec("dd", [`if=${dev}`, "of=/dev/null", "bs=1M", "skip=20479", "count=1"]);
+		assert.equal(end.exitCode, 0, end.stderr);
+		await assert.rejects(async () => { await (vm instanceof sdk.WorkerKernel ? vm.growDisk(0, 8 * GiB) : open[0]!.grow(8 * GiB)); }, /never shrinks/);
+
+		// Right behind a snapshot that stops the kernel: refused, and the snapshot still restores.
+		const stopping = vm.snapshot({ stop: true });
+		const late = vm instanceof sdk.WorkerKernel ? Promise.all([vm.growDisk(0, 30 * GiB), stopping.then(() => vm.growDisk(0, 30 * GiB))].map((p) => assert.rejects(p))) : undefined;
+		const snap = await stopping;
+		await late;
+		await vm.exited;
+		const vm2 = await boot(t, { worker, kernel: module, restore: snap, disks: disks(), log: () => {} });
+		assert.equal(await mib(vm2), after);
+		assert.equal(await vm2.sync({ timeout: 10000 }), true);
+		await vm2.stop({ reason: "test" });
+		const vm3 = await boot(t, { worker, kernel: module, disks: disks(), log: () => {} });
+		assert.equal(await mib(vm3), after);
+		await vm3.stop({ reason: "test" });
+	});
+
 	test("snapshot() with a data disk: resumes with the saved and the unsaved writes; refused once the disk changed", async (t) => {
 		const dir = mkdtempSync(path.join(tmpdir(), "unkernel-api-"));
 		t.after(() => rmSync(dir, { recursive: true, force: true }));
