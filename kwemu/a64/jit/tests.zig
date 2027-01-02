@@ -1415,6 +1415,27 @@ test "a64 jit: a compiled self-loop retires exactly its budget" {
     }
 }
 
+test "a64 jit: the transfer cache logs a set once, however often its block is entered" {
+    if (!jc.enabled) return error.SkipZigTest;
+    var m = try Machine.init(t.allocator);
+    defer m.deinit();
+    selfLoop(&m);
+    const st = jitStats(&m);
+    const set = &st.xfer[jc.xferSet(0x10000)];
+    for (0..2) |_| {
+        jc.clearXfer(m.cpu);
+        try t.expectEqual(@as(u32, 0), st.xfer_log_n);
+        for (set) |x| try t.expect(x.pc != 0x10000);
+        const entries = st.entries;
+        // More slices than the log has room for, each entered through `run`.
+        for (0..600) |_| try t.expectEqual(@as(u32, mach.EV_BUDGET), m.run(1000));
+        try t.expect(st.entries >= entries + 600);
+        try t.expectEqual(@as(u64, 0x10000), set[0].pc);
+        try t.expect(jc.xferHasPage(m.cpu, 0x10));
+        try t.expect(st.xfer_log_n >= 1 and st.xfer_log_n <= 2);
+    }
+}
+
 test "a64 jit: a compiled self-loop polls *irq_pending at its back edge" {
     if (!jc.enabled) return error.SkipZigTest;
     var m = try Machine.init(t.allocator);
@@ -2627,6 +2648,60 @@ test "a64 jit: a strided copy loop runs on page windows: misses fill the TLB and
         for (0..8) |pg| try t.expect(std.mem.eql(u8, ms[0].at(0x40000 + 4096 * pg)[0..4096], ms[1].at(0x40000 + 4096 * pg)[0..4096]));
         if (jc.enabled and jc.simd_ok and jc.table_ok) try t.expectEqual(@as(u64, 0), jitStats(&ms[0]).handbacks);
     }
+}
+
+test "a64 jit: accesses through a base that a writeback load also loads (or XZR beside it) match the reference" {
+    // Rn among the registers of an access with writeback is CONSTRAINED
+    // UNPREDICTABLE: the loaded value wins (ldst.zig). The access after it
+    // must use the base the reference leaves, also where its TLB check is shared or hoisted.
+    const post_pre = [_]u32{ 0, 1 << 24 };
+    const pairs = [_]u32{ 0xa8c0_0000, 0x28c0_0000, 0x68c0_0000, 0xa880_0000, 0x2880_0000 }; // ldp x, ldp w, ldpsw, stp x, stp w
+    const singles = [_]u32{ 0xf840_0400, 0xb840_0400, 0x7840_0400, 0x3840_0400, 0xb880_0400, 0xf800_0400 }; // ldr x, w, h, b, sw, str x
+    var words: [256]u32 = undefined;
+    var n: usize = 0;
+    for (post_pre) |pre| for (pairs) |op| for ([_][2]u32{ .{ 31, 1 }, .{ 1, 31 }, .{ 1, 1 }, .{ 1, 4 }, .{ 4, 1 }, .{ 31, 4 }, .{ 31, 31 } }) |r| {
+        words[n] = op | pre | (1 << 15) | (r[1] << 10) | (1 << 5) | r[0]; // [x1], #8 (x), #4 (w)
+        n += 1;
+    };
+    for (post_pre) |pre| for (singles) |op| for ([_]u32{ 1, 31 }) |r| {
+        words[n] = op | (pre >> 13) | (16 << 12) | (1 << 5) | r; // [x1], #16
+        n += 1;
+    };
+    for (words[0..n]) |word| for ([_]u64{ 1, 3 }) |passes| {
+        const prog = [_]u32{
+            0x9100_4281, // add x1, x20, #16
+            0xf900_0029, // str x9, [x1]
+            word,
+            0xf940_0025, // ldr x5, [x1]
+            0xf900_0422, // str x2, [x1, #8]
+            0xf100_0400, // subs x0, x0, #1
+            if (passes == 1) 0xd503_201f else 0x54ff_ff41, // nop, or b.ne the add
+            svc,
+        };
+        var ms = [2]Machine{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
+        defer for (&ms) |*m| m.deinit();
+        for (&ms) |*m| {
+            m.mapData(0, 1); // what LDRB and LDRH load
+            m.mapData(0x40000, 1);
+            m.code(0x10000, &prog);
+        }
+        // The first run fills the data TLB, the next ones stay compiled.
+        for (0..4) |_| {
+            for (&ms) |*m| {
+                for (0..512) |i| std.mem.writeInt(u64, m.at(0x40000 + 8 * i)[0..8], 0x40100 + 8 * i, .little);
+                m.regs = .{};
+                m.regs.x[0] = passes;
+                m.regs.x[2] = 0x1234;
+                m.regs.x[9] = 0x40800;
+                m.regs.x[20] = 0x40200;
+                m.regs.pc = 0x10000;
+            }
+            const er = ms[1].runRef(1000);
+            try t.expectEqual(er, ms[0].run(1000));
+            try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].regs), std.mem.asBytes(&ms[1].regs)));
+            for ([_]u64{ 0, 0x40000 }) |va| try t.expect(std.mem.eql(u8, ms[0].at(va)[0..4096], ms[1].at(va)[0..4096]));
+        }
+    };
 }
 
 test "a64 jit: page windows of two streams in one data-TLB set: no endless fill retries, exact results" {
@@ -4503,6 +4578,37 @@ fn fpDenormal(v: u64, dbl: bool) bool {
 /// The low 64 (double) or 32 (single) bits of v are a NaN.
 fn fpNan(v: u64, dbl: bool) bool {
     return if (dbl) v << 1 > 0xffe0_0000_0000_0000 else v << 33 > 0xff00_0000_0000_0000;
+}
+
+test "a64 jit: scalar FCMEQ, FCMGT, FCMGE, FCMLE and FCMLT with zero match the interpreter, without a call for numbers" {
+    const ops5 = [_]u32{ 0x5ea0_d800, 0x5ea0_c800, 0x7ea0_c800, 0x7ea0_d800, 0x5ea0_e800 }; // eq, gt, ge, le, lt; S
+    const edge64 = [_]u64{ 0, 1 << 63, 0x3ff8 << 48, 0xbff8 << 48, 0x7ff0 << 48, 0xfff0 << 48, 1, 1 << 63 | 1, 0x7ff8 << 48, 0x7ff4 << 48, 0xfff4 << 48 };
+    const edge32 = [_]u32{ 0, 1 << 31, 0x3fc0_0000, 0xbfc0_0000, 0x7f80_0000, 0xff80_0000, 1, 1 << 31 | 1, 0x7fc0_0000, 0x7fa0_0000, 0xffa0_0000 };
+    const numbers = 6; // of the edges: no denormal (FPCR.FZ), no NaN
+    var ms = [2]Machine{ try Machine.init(t.allocator), try Machine.init(t.allocator) };
+    defer for (&ms) |*m| m.deinit();
+    for (&ms) |*m| for ([_]u32{ 0, 1 << 22 }, 0..) |dbl, d| {
+        // cmXX v<i>, v8, #0 with Vd = Vn in the last one
+        var prog: [6]u32 = undefined;
+        for (ops5, 0..) |op, i| prog[i] = op | dbl | (8 << 5) | @as(u32, if (i == 4) 8 else @intCast(i));
+        prog[5] = svc;
+        m.code(0x10000 + d * 0x1000, &prog);
+    };
+    for (0..2) |d| for (0..edge64.len) |i| for ([_]u32{ 0, 1 << 24, 1 << 25, 3 << 24 }) |fpcr| for ([_]u32{ 0, c.FPSR_IXC, c.FPSR_CUMULATIVE }) |fpsr| {
+        const calls = opexec.jit_fp_calls;
+        for (&ms) |*m| {
+            m.regs = .{};
+            m.regs.fpcr = fpcr;
+            m.regs.fpsr = fpsr;
+            for (&m.regs.v, 0..) |*v, k| v.* = 0x7ff4_0000_0000_0001_7ff4_0000_0000_0000 + @as(u128, k);
+            // A signalling NaN beside the element: it must not matter.
+            m.regs.v[8] = if (d == 1) @as(u128, 0x7ff4 << 48) << 64 | edge64[i] else @as(u128, 0x7fa0_0000_7fa0_0000_7fa0_0000) << 32 | edge32[i];
+            m.regs.pc = 0x10000 + d * 0x1000;
+        }
+        try t.expectEqual(ms[1].runRef(100), ms[0].run(100));
+        try t.expect(std.mem.eql(u8, std.mem.asBytes(&ms[0].regs), std.mem.asBytes(&ms[1].regs)));
+        if (jc.enabled and jc.simd_ok and i < numbers) try t.expectEqual(calls, opexec.jit_fp_calls);
+    };
 }
 
 test "a64 jit: inline FCMP/FCCMP NaN compares match the interpreter and hand back only FZ denormals" {
