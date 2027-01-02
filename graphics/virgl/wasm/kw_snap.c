@@ -163,6 +163,19 @@ static void profile_v1(struct virgl_caps_v1 *c)
 	// from extensions (EXT_depth_clamp, EXT_polygon_offset_clamp) a phone may lack
 	c->bset.depth_clip_disable = 0;
 	c->bset.polygon_offset_clamp = 0;
+	// from extensions a browser may lack: OES_draw_buffers_indexed,
+	// EXT_texture_mirror_clamp_to_edge, WEBGL_clip_cull_distance,
+	// WEBGL_blend_func_extended
+	c->bset.indep_blend_enable = 0;
+	c->bset.indep_blend_func = 0;
+	c->bset.mirror_clamp = 0;
+	c->bset.has_cull = 0;
+	c->max_dual_source_render_targets = 0;
+	// the GLES 3.0 minimum; 6, 8
+	c->max_render_targets = MIN(c->max_render_targets, 4);
+	// vrend's texture buffers are 2D textures of rows of 4096 texels, as many
+	// as MAX_TEXTURE_SIZE: those of the profile's 4096
+	c->max_tbo_size = MIN(c->max_tbo_size, 4096 * 4096);
 	c->max_samples = MIN(c->max_samples, 4); // SwiftShader 4, Metal 8
 	// the GLES 3.0 minimum, 12 for the guest: the field counts the default
 	// uniform block too (Mesa's virgl gives the guest one less; 12 here gave
@@ -180,6 +193,14 @@ static void profile_v2(struct virgl_caps_v2 *c)
 	// SwiftShader's value, then Metal's. Point size: Intel's drivers report
 	// about 255; the GLES minimum (1) would leave the guest no point sprites
 	c->max_aliased_point_size = MIN(c->max_aliased_point_size, 255.0f);               // 1023, 511
+	c->max_smooth_point_size = MIN(c->max_smooth_point_size, 255.0f);                 // the aliased ones
+	// a host's GL may have wider lines and points below one pixel; every one has 1
+	c->max_aliased_line_width = MIN(c->max_aliased_line_width, 1.0f);                 // 1, 1
+	c->max_smooth_line_width = MIN(c->max_smooth_line_width, 1.0f);
+	c->min_aliased_point_size = MAX(c->min_aliased_point_size, 1.0f);                 // 1, 1
+	c->min_smooth_point_size = MAX(c->min_smooth_point_size, 1.0f);
+	c->min_aliased_line_width = MAX(c->min_aliased_line_width, 1.0f);                 // 1, 1
+	c->min_smooth_line_width = MAX(c->min_smooth_line_width, 1.0f);
 	// the GLES 3.0 minimum: ANGLE's D3D11 backend (Chrome, Edge on Windows) reports 2
 	c->max_texture_lod_bias = MIN(c->max_texture_lod_bias, 2.0f);                     // 15 on the Mac
 	// the GLES 3.0 minimum (64 components): ANGLE's D3D11 backend keeps some of
@@ -198,6 +219,8 @@ static void profile_v2(struct virgl_caps_v2 *c)
 	c->capability_bits &= ~(VIRGL_CAP_COMPUTE_SHADER | VIRGL_CAP_FB_NO_ATTACH);
 	// EXT_clip_control, which Mali-G57 under Chrome on Android 10 lacks
 	c->capability_bits &= ~VIRGL_CAP_CLIP_HALFZ;
+	// EXT_texture_mirror_clamp_to_edge, as bset.mirror_clamp
+	c->capability_bits_v2 &= ~VIRGL_CAP_V2_MIRROR_CLAMP_TO_EDGE;
 	c->max_shader_patch_varyings = 0;
 	c->max_shader_buffer_frag_compute = 0;
 	c->max_shader_buffer_other_stages = 0;

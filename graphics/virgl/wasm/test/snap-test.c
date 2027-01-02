@@ -58,7 +58,8 @@ const unsigned char *glGetString(unsigned name)
 	return (const unsigned char *)"Host GL";
 }
 
-// every format in every mask (the profile keeps its own lists)
+// every format in every mask (the profile keeps its own lists), every bit
+// and the largest limits of capset 1's other words, every capability bit
 int kw_vgpu_real_capset(uint32_t id, uint8_t *out, uint32_t cap, uint32_t *ver)
 {
 	uint32_t n = id == 1 ? KW_VGPU_CAPSET_VIRGL_SIZE : id == 2 ? KW_VGPU_CAPSET_VIRGL2_SIZE : 0;
@@ -66,11 +67,13 @@ int kw_vgpu_real_capset(uint32_t id, uint8_t *out, uint32_t cap, uint32_t *ver)
 	if (!n || cap < n)
 		return n ? -ENOSPC : 0;
 	memset(out, 0, n);
-	for (int w = 1; w < 65; w++)
+	for (int w = 1; w < 77; w++)
 		((uint32_t *)out)[w] = 0xffffffff;
 	if (id == 2)
-		for (int w = 140; w < 172; w++)
+		for (int w = 140; w < 173; w++)
 			((uint32_t *)out)[w] = 0xffffffff;
+	if (id == 2)
+		((uint32_t *)out)[98] = 0xffffffff;
 	*ver = id;
 	return n;
 }
@@ -644,10 +647,31 @@ static void hostile(int iterations)
 	ok++;
 }
 
+// what the profile turns off or lowers on a host that has everything: the
+// caps that depend on a browser's extensions (words of struct virgl_caps_v2:
+// bset 65, max_dual_source_render_targets 69, max_render_targets 70,
+// max_tbo_size 73, capability_bits 98, capability_bits_v2 172)
+static void profile_caps(void)
+{
+	static uint32_t c[KW_VGPU_CAPSET_VIRGL2_SIZE / 4];
+	uint32_t ver;
+
+	assert(kw_vgpu_capset(2, (uint8_t *)c, sizeof(c), &ver) == sizeof(c));
+	// indep_blend_enable and _func, depth_clip_disable, mirror_clamp,
+	// has_tessellation_shaders, has_cull, polygon_offset_clamp
+	assert(c[65] == ~(1u << 0 | 1u << 1 | 1u << 16 | 1u << 21 | 1u << 24 | 1u << 27 | 1u << 30));
+	assert(c[69] == 0 && c[70] == 4 && c[73] == 4096 * 4096);
+	// COMPUTE_SHADER, FB_NO_ATTACH, CLIP_HALFZ
+	assert(c[98] == ~(1u << 7 | 1u << 8 | 1u << 27));
+	assert(c[172] == ~(1u << 16)); // MIRROR_CLAMP_TO_EDGE
+	ok++;
+}
+
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
 	round_trip();
+	profile_caps();
 	refusals();
 	contents();
 	overlapping_contents();

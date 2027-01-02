@@ -1408,7 +1408,13 @@ id: -116 ESTALE), then the profile number, then the coverage. The values:
 | --- | --- | --- | --- |
 | sampler / render / readback / multisample formats | 97 / 64 / 62 / 36 | 108 / 70 / 68 / 42 | 89 / 64 / 62 / 36: the formats both offer (SwiftShader's, a subset of Metal's in each; Metal adds the 16-bit normalized formats of `EXT_texture_norm16`), less the eight sampler formats Adreno 640 lacks (RGTC1 and RGTC2, UNORM and SNORM; the four BPTC) |
 | depth-stencil / vertex buffer formats | none | none | none |
-| `depth_clip_disable`, `polygon_offset_clamp` (`bset`) | on | on | off: from `EXT_depth_clamp` and `EXT_polygon_offset_clamp`, which Adreno 640 under Chrome on Android lacks (`bset` 0x6d40 there, 0x40016d40 on both) |
+| `depth_clip_disable`, `polygon_offset_clamp` (`bset`) | on | on | off: from `EXT_depth_clamp` and `EXT_polygon_offset_clamp`, which Adreno 640 under Chrome on Android lacks |
+| `indep_blend_enable`, `indep_blend_func` (`bset`) | on | not measured | off: from `OES_draw_buffers_indexed` |
+| `mirror_clamp` (`bset`), `capability_bits_v2`: `MIRROR_CLAMP_TO_EDGE` | on | not measured | off: from `EXT_texture_mirror_clamp_to_edge` |
+| `has_cull` (`bset`) | on | not measured | off: from `WEBGL_clip_cull_distance` |
+| `max_dual_source_render_targets` | 0 | not measured | 0: from `WEBGL_blend_func_extended`, which SwiftShader lacks |
+| `max_render_targets` | 6 | 8 | 4, the GLES 3.0 minimum |
+| `max_tbo_size` | 33554432 | not measured | 16777216: texture buffers are 2D textures 4096 texels wide (patch 24), as high as `MAX_TEXTURE_SIZE`, which is 4096 in the profile |
 | scanout formats | every one | every one | as given |
 | `max_samples` | 4 | 8 | 4 |
 | `max_texture_2d_size` | 8192 | 16384 | 4096 |
@@ -1416,7 +1422,8 @@ id: -116 ESTALE), then the profile number, then the coverage. The values:
 | `max_uniform_blocks` | 14 | 16 | 13: the guest gets 12 uniform blocks, the GLES 3.0 minimum. The field counts the default uniform block too (vrend: `GL_MAX_VERTEX_UNIFORM_BLOCKS`, plus that block, less its own `VirglBlock`), and Mesa's virgl gives the guest one less; at 12 the guest's Mesa had no uniform buffers and offered OpenGL ES 2.0 (`unkernel-check.mjs --gpu-snapshot`, 2026-11-25). A WebGL2 that reports fewer than 13 (D3D11 has 14 constant buffer slots and ANGLE keeps some for itself) gives its guests OpenGL ES 2.0 with or without the profile, and does not cover it |
 | `max_texture_array_layers` | 2048 | 2048 | 256, the GLES 3.0 minimum: D3D11 feature level 10_1, where ANGLE offers GLES 3.0, has 512 |
 | `max_vertex_outputs` | 32 | 30 | 16 (64 components), the GLES 3.0 minimum: ANGLE's D3D11 backend keeps some of D3D11's 32 vertex output registers for its own varyings |
-| `max_aliased_point_size` | 1023 | 511 | 255: Intel's GL and Vulkan drivers report about 255. Not the GLES minimum (1), which would leave the guest no point sprites |
+| `max_aliased_point_size`, `max_smooth_point_size` (the same in vrend) | 1023 | 511 | 255: Intel's GL and Vulkan drivers report about 255. Not the GLES minimum (1), which would leave the guest no point sprites |
+| largest line widths, smallest point sizes and line widths, aliased and smooth | 1 | 1 | 1: an OpenGL host may have wider lines and smaller points |
 | `uniform_buffer_offset_alignment` | 256 | 16 | 256 |
 | `max_const_buffer_size` (each of the six stages) | 65536 | 16384 | 4096 (1024 components): Adreno 640's, the GLES 3.0 vertex minimum (the fragment minimum is 896) |
 | `max_uniform_block_size` | 65536 | 16384 | 16384 |
@@ -1427,8 +1434,14 @@ id: -116 ESTALE), then the profile number, then the coverage. The values:
 
 Every other field is the same on both and is left as the renderer gives it:
 above the GLES 3.0 minimum, with no desktop backend known to report less,
-`max_texture_3d_size` 2048, `max_render_targets` 8, `max_texture_lod_bias`
-15 and `max_anisotropy` 16; `max_texture_samplers` is vrend's constant.
+`max_texture_3d_size` 2048 and `max_anisotropy` 16; `max_texture_samplers`
+is vrend's constant. So are the caps that vrend's emulation gives on every
+WebGL2, whatever the extensions: `glsl_level` 140 and
+`texture_buffer_offset_alignment` 4 (patch 24), `conditional_render` (patch
+25), `SRGB_WRITE_CONTROL` and `TEXTURE_VIEW` (patch 23). Clip distances have
+no cap of their own: a guest on desktop GL can use them where the browser has
+`WEBGL_clip_cull_distance`, and after a restore on a browser without it those
+shaders do not compile.
 `max_vertex_attrib_stride` is vrend's 2048 for a GLES 3.0 host, where
 WebGL2 refuses a stride above 255; left as it is. The profile is applied to
 the real capsets (format masks ANDed, limits lowered, the alignment raised,
@@ -1715,7 +1728,8 @@ blob byte for byte.
 
 Test (no GL: vrend's transfers, its format table and the module's helpers
 are stubbed; `vendor` from `virgl/wasm/build.sh lib`, whose meson directory
-has `config.h` and the generated headers), `ok 5`: a round trip (nine
+has `config.h` and the generated headers), `ok 6`: the profile on a host
+that has every cap, a round trip (nine
 resources of every kind, a context with a replay stream, restored into
 the emptied resources and saved again byte for byte), the restore's
 refusals, a byte of each content changed (-22 before any upload) and an
@@ -2287,8 +2301,8 @@ about):
   Edge on Windows (ANGLE on D3D11) and on Linux are not measured: run
   `check.mjs --dump-capsets` there, and `--saved-capsets` both ways,
   before the first public snapshot. A host below the profile boots fresh;
-  a change to the profile's shape is profile 2, and its lists are pinned
-  by the build id (Snapshot sessions). The uniform size floors that
+  the build id pins the profile's values, so lowering one keeps the number
+  (Snapshot sessions). The uniform size floors that
   `check.mjs` asks of the profile (4096 vertex and fragment, 16384 per
   block) fail on a host that reports less. One phone is measured (Adreno
   640, Chrome 158 on Android, 2026-12-06) and profile 1 is lowered to it;
