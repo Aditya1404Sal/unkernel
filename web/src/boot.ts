@@ -30,7 +30,7 @@ import { WTerm } from "@wterm/dom";
 import { prefetchApkIndexes } from "./apk.ts";
 import { AUTO_SUSPEND_HOLD_MS, AutoSuspend, AutoSuspendSkip, LEAVE_OFFER_MS, LEAVE_STAYED_MS, Pause, SuspendSaveError, allowLeave, autoSuspendLabel, pageLeaving, quietStart, resumeAskedFor, resumeChoice, resumedNote, sessionRoom, wantLeavePrompt, type SuspendFacts } from "./autosuspend.ts";
 import { CPUS_ONCE_KEY, GL_DISTROS, INLINE_ONCE_KEY, REPO, UP_ONCE_KEY, dataSizeCap, swapCmdline, vkAdapterBlocker } from "./config.ts";
-import { OTHER_TAB, attachDataDisk, dataStores, detachDataDisk, diskLockFreed, downloadKwsparse, exportDataDisk, importDataDisk, resetDataDisk, resetOpfsDataDisk, runDataJob, storageState, acquireDiskLock, type DataAttach, type DiskLock } from "./data.ts";
+import { OTHER_TAB, attachDataDisk, dataStores, detachDataDisk, diskLockFreed, downloadExport, importDataDisk, resetDataDisk, resetOpfsDataDisk, runDataJob, storageState, acquireDiskLock, type DataAttach, type DiskLock } from "./data.ts";
 import { createDisplayUi } from "./display.ts";
 import { isPageChrome, ownsKeys } from "./focus.ts";
 import { agoSince, capitalize, fmtMiB, fmtS, fmtSize, plural } from "./format.ts";
@@ -57,7 +57,7 @@ import { attachBluetooth } from "./bluetooth.ts";
 import { attachUsb } from "./usb.ts";
 import { cameraIn, micIn, soundOut } from "./media.ts";
 import {
-	BootError, ConsoleRouter, KernelInstance, SnapshotCommitError, WorkerKernel, bundledBoot, createKernel,dataDiskInfo, fenceDataDisk, loadKernelModule, openDistroDisk, opfsAvailable, serveWasiPrograms, snapshotDiskMismatch,
+	BootError, CODE_CACHE_MIB, ConsoleRouter, KernelInstance, SnapshotCommitError, WorkerKernel, bundledBoot, codeCacheOf, createKernel,dataDiskInfo, fenceDataDisk, loadKernelModule, openDistroDisk, opfsAvailable, serveWasiPrograms, snapshotDiskMismatch,
 	type BlockDevice, type DataDiskBackend, type DistroDisk, type BootProgress, type DiskSpec, type DiskState, type DownloadProgress, type Kernel, type KernelHandle, type KernelSnapshot, type SnapshotHoldDecision,
 	type CameraColour, type GlStats, type VirglTotals,
 } from "./sdk.ts";
@@ -553,16 +553,15 @@ export function start(): void {
 		const d = data?.disk;
 		const w = d ? undefined : workerData();
 		if (w && vm instanceof WorkerKernel) {
-			// Worker mode: the worker reads the disk (memory and store, or the OPFS files) and hands over the parts.
+			// Worker mode: the worker reads the disk (memory and store, or the OPFS files) and hands over the image piece by piece.
 			if (w.persistent && !(await KW.sync!())) ui.hostLog("[host] data disk: the guest did not confirm a sync; exporting what was flushed");
-			const { parts, blocks } = await vm.exportDisk(0);
-			const r = await downloadKwsparse(parts, blocks);
+			const r = await downloadExport(await vm.openDiskExport(0));
 			ui.hostLog(`[host] data disk: exported ${r.blocks} blocks as ${r.name} (${fmtSize(r.bytes)}), from the kernel worker`);
 			return r;
 		}
 		if (!d) throw new Error(`no data disk is attached${data?.reason ? ` (${data.reason})` : ""}`);
 		if (d.persistent && !(await KW.sync!())) ui.hostLog("[host] data disk: the guest did not confirm a sync; exporting what was flushed");
-		const r = await exportDataDisk(d);
+		const r = await downloadExport(await d.openExport());
 		ui.hostLog(`[host] data disk: exported ${r.blocks} blocks as ${r.name} (${fmtSize(r.bytes)})`);
 		return r;
 	};
@@ -1265,7 +1264,7 @@ export function start(): void {
 			if (kept && kept.saved !== resumedSaved && kept.saved !== strandedSaved)
 				throw new AutoSuspendSkip(`the session suspended ${agoSince(kept.saved)} is kept, and this would replace it (Suspend by hand to replace it)`);
 			// A save that cannot fit would only fail (the machine runs on), after parking it and writing for nothing.
-			const room = sessionRoom(cfg.cpus);
+			const room = sessionRoom(cfg.cpus, { min: CODE_CACHE_MIB.min, max: codeCacheOf(cfg.cmdline) ?? CODE_CACHE_MIB.max });
 			if (est?.quota && est.usage !== undefined && est.quota - est.usage < room)
 				throw new AutoSuspendSkip(`the browser's storage has ${fmtMiB(est.quota - est.usage)} free, less than the ${fmtMiB(room)} a suspended session may need`);
 			if (document.visibilityState !== "hidden") throw new AutoSuspendSkip("the tab is shown again", true);
