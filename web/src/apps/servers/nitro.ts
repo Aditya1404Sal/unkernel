@@ -26,7 +26,7 @@ const PACKAGE = `{
     "start": "nitro start"
   },
   "dependencies": {
-    "nitro": "^3.0.261103-rc"
+    "nitro": "^3.0.26123000"
   }
 }
 `;
