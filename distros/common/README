@@ -52,6 +52,11 @@ x86_64 and i386 binaries also run, natively on unkernel's x86 CPU (the
 libraries a dynamic one needs, libc6, libgcc-s1 and libstdc++6 of its
 architecture, are installed the first time one starts; more with
 "sudo apt-get install NAME:amd64" or "NAME:i386").
+
+Windows programs run with Wine: "chmod +x setup.exe", then
+"./setup.exe". The first one installs a Wine for its architecture
+(x86-64 and i386, or arm64), which needs a network and 1.8 GB of disk.
+Drive C: is in ~/.kw-wine.
 @end
 
 Your changes

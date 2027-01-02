@@ -450,6 +450,8 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   (`../distros/tools/vm-run.ts` on the base bundle), so `apt-get install`
   works with no `apt-get update` first. The image's `policy-rc.d`
   (docker's `exit 101`) is removed after the build's own install.
+  kw-init registers Windows programs (`MZ`) with binfmt_misc, run by
+  `/usr/lib/kw/exe/run` (../.agents/wine.md, Running a .exe).
   wland's relay `/usr/lib/kw/wlandr` (the kw layer, above) is in this
   image only; the page's boot (`kw.wayland=1`) reads it, and the build's
   traced boots boot as the page does (`KW_TRACE_BOOT` in

@@ -46,7 +46,8 @@ one. The base's kw layer is above the image: where it has one of the
 graphics files too, the image's is hidden, and an image without them on a
 base without them has no guest Vulkan until it is updated. Apart from these
 inputs and pinned downloads the builds use nothing of the repository but
-`tools/`.
+`tools/` and, for Debian's handler of `.exe` files, three scripts of
+`test/wine/` (`setup.sh`, `pins.sh`, `kw-wine-env`).
 
 Without node, or without a bundle in `KW_BASE_OUT`, an image lacks what its
 own programs install, with a warning: Alpine doas, sudo and the user, Debian

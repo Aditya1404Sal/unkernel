@@ -76,6 +76,19 @@ the disk labelled `kwwine`, or downloads the pins. Then:
     `exit.exe` tests it: it hung every time (32-bit too), and with the repair
     0 of 48 runs did, `ddraw_test` among them.
 
+## Running a .exe
+
+The Debian image registers `MZ` files with binfmt_misc (`kw-init`), so an
+executable `./program.exe` runs with Wine. The handler, `/usr/lib/kw/exe/run`
+(`distros/debian/rootfs`), reads the machine from the PE header and takes
+`KW_WINE=FLAVOUR`, else the page's `proton-arm64` (it mounts its tree when no
+app has yet), else an installed flavour that runs the machine, else installs
+one: `wow64` for x86-64 and i386, `debian-arm64` for arm64. It installs with
+`setup.sh` (`KW_WINE_LEAN=1`: no test tools or DXVK), which the image's build
+copies beside it with `pins.sh` and `kw-wine-env`; a change to them reaches
+the handler with the next image. Cosmopolitan's APE files start with `MZ`
+too and are run by `sh`. Alpine has no handler.
+
 ## Tests
 
 ```sh

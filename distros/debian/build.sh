@@ -43,6 +43,11 @@
 #                             dynamic x86 program installs libc6, libgcc-s1
 #                             and libstdc++6 of its architecture through
 #                             /usr/lib/kw/x86/install, which replace them
+#   /usr/lib/kw/exe/run       binfmt_misc's interpreter for Windows programs
+#                             (kw-init registers "MZ"): picks a Wine by the
+#                             program's architecture, and installs one on
+#                             first use with test/wine's setup.sh, pins.sh
+#                             and kw-wine-env, copied beside it
 #   /usr/lib/kw/wlandr        wland's relay, a release binary pinned in
 #                             pins.sh, which the kw layer's bin/wland starts
 #                             (Wayland apps as windows in the page)
@@ -216,6 +221,7 @@ printf '127.0.0.1\tlocalhost\n127.0.1.1\tunkernel\n::1\tlocalhost ip6-localhost 
 	{ echo "debian: expected /sbin -> usr/sbin and no /usr/sbin/init" >&2; exit 1; }
 install_tree "$here/rootfs" "$stage"
 chmod 440 "$stage/etc/sudoers.d/kw-user"
+for f in setup.sh pins.sh kw-wine-env; do install -m 755 "$root/test/wine/$f" "$stage/usr/lib/kw/exe/$f"; done
 install_common "$stage"
 install_graphics "$stage" icd profile
 # x86 programs run on the kernel's x86 front end; a dynamic one finds a
