@@ -1341,7 +1341,7 @@ external buffer), else as wl_shm windows (frames read back).
   Hugging Face, which sends CORS headers; `downloads`) into
   `~/.apps/llama/models/`. Its `llama.sh` checks that `vulkaninfo
   --summary` names kwvk, fetches llama.cpp's own release build (Ubuntu,
-  arm64, Vulkan; pinned tag and SHA-256, 29 MiB, 77 MiB unpacked into
+  arm64, Vulkan; pinned tag and SHA-256, 27 MiB, 68 MiB unpacked into
   `~/.local/share/llama.cpp/<tag>`) itself over https on its first run,
   since github.com sends no CORS headers (Debian 13 has no llama.cpp), and
   runs `llama-completion -ngl 99`: stories without end until Ctrl-C (no
@@ -1373,13 +1373,13 @@ external buffer), else as wl_shm windows (frames read back).
   run `ollama.sh` checks kwvk as `llama.sh` does, then fetches over https,
   pinned by tag and SHA-256:
   - Ollama's `bin/ollama` (with its Go code's `GO_LICENSE`), from the first
-    12 MiB of Ollama's linux-arm64 archive by an HTTP range. The archive is
-    1.6 GiB, mostly CUDA, and has no Vulkan backend (Ollama builds that for
+    16 MiB of Ollama's linux-arm64 archive by an HTTP range. The archive is
+    1.7 GiB, mostly CUDA, and has no Vulkan backend (Ollama builds that for
     amd64 only).
   - llama-server, libllama and ggml, from llama.cpp's Ubuntu arm64 Vulkan
-    build of the tag that Ollama pins (b12651).
+    build of the tag that Ollama pins (b13665).
 
-  Both go into `~/.local/share/ollama/<version>` (97 MiB; the Vulkan
+  Both go into `~/.local/share/ollama/<version>` (86 MiB; the Vulkan
   backend in `lib/ollama/vulkan/`). The script then starts `ollama serve`
   in its own session (log in `ollama.log`) with these settings:
   - `OLLAMA_IGPU_ENABLE=1`: Ollama drops integrated GPUs, and kwvk is one.
@@ -1512,7 +1512,7 @@ external buffer), else as wl_shm windows (frames read back).
   voice dictation: its window (Rune on wgpu) and its ggml-vulkan speech
   engine both on kwvk. The installer puts in the Debian package's
   Depends and Recommends but mesa-vulkan-drivers; `hex.sh` fetches the
-  pinned package (47 MiB) over https itself, as Zed's script does, installs
+  pinned package (52 MiB) over https itself, as Zed's script does, installs
   it with apt-get, runs `hex model install` (Parakeet Unified English
   0.6B, 698 MiB) after checking the free space, then starts Hex in its own
   session (log `hex.log`) and becomes a menu: the guest has no desktop
@@ -2789,7 +2789,7 @@ host's network, 2026-11-19); the first run adds the shim's install
 Kubernetes (`apps/linux/k3s.ts`, described at its top; Debian, `needs.cpus`
 2: k3s refuses to start without the cpuset controller, which only the SMP
 kernel has, kernel/.agents/kernel/config.md) is k3s's arm64 binary, which the page
-fetches from its mirror (71 MiB), and `k8s.sh`, a menu: Run a node (`k3s
+fetches from its mirror (70 MiB), and `k8s.sh`, a menu: Run a node (`k3s
 server` with traefik, servicelb, metrics-server, local-storage and the
 Gateway API CRDs left out; the node and pods, then a sample nginx
 Deployment with a NodePort Service on 30080, opened in the Browser with
