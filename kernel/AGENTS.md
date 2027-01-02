@@ -22,8 +22,8 @@ in `../kwemu/`.
 | [.agents/kernel/guest.md](.agents/kernel/guest.md) | the base initramfs and its shell, the kw layer, the Alpine and Debian images, guest tools and shims |
 
 `build.sh` has every kernel-side build step, `release.sh` builds, tests
-and publishes the kernels on their own with the kwemu release pinned in
-`kwemu.pin`, `patches/` holds the kernel series (`patches/linux/`) and the
+and publishes the kernels on their own with the newest kwemu release,
+`patches/` holds the kernel series (`patches/linux/`) and the
 wasm-ld patches (`patches/llvm/`), `tools/` the bundle and patch tools and
 Kbuild's toolchain wrapper. The kernel tree itself is
 `../vendor/src/linux-wasm-kernel`: change it there and export with

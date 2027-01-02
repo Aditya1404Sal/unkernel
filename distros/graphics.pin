@@ -1,8 +1,0 @@
-# SPDX-License-Identifier: GPL-2.0-or-later
-# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
-# The graphics release (graphics/release.sh) whose guest tree need_graphics
-# (lib/env.sh) unpacks, sourced. `distros/build.sh graphics --check` prints
-# the tag and checksum of the newest one.
-GRAPHICS_TAG=graphics-v0.3.0-270101-60d9f35
-GRAPHICS_URL="https://github.com/pithings/unkernel/releases/download/$GRAPHICS_TAG"
-GRAPHICS_GUEST_SHA256=e2df4dfba9edeb37e9488e179ebdda4ba605af3e9877f83c542254f5937c10e1

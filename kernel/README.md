@@ -11,8 +11,7 @@ reference for changing anything here is in `.agents/` (start at
 | Path | What |
 | --- | --- |
 | `build.sh` | every kernel-side build step (below) |
-| `release.sh` | builds both kernels on their own, with the kwemu libraries of `kwemu.pin`, tests them (kwtest, abitest) and publishes them as the GitHub release `kernel-v<version>` (`base/release.sh` bundles it); `.github/workflows/release.yml` runs it, by hand from main |
-| `kwemu.pin` | the kwemu release `release.sh` links: its tag and the checksums of its `libkwemu.a`, `libkwemu-smp.a` and `kw_emu.h` (`build.sh` builds kwemu from source) |
+| `release.sh` | builds both kernels on their own, with the libraries of the newest kwemu release (`KWEMU_TAG`: another; `build.sh` builds kwemu from source), tests them (kwtest, abitest) and publishes them as the GitHub release `kernel-v<version>` (`base/release.sh` bundles it); `.github/workflows/release.yml` runs it, by hand from main |
 | `patches/linux/` | the kernel series on Linux v7.4 (`87b69755cfd`), applied as branch `kw-arm64-user` in `vendor/src/linux-wasm-kernel` (.agents/kernel.md, Tree and patch workflow); `arch-wasm/` in it has `arch/wasm`, one patch per area |
 | `patches/llvm/` | the wasm-ld patches (../.agents/toolchain.md) |
 | `tools/` | `bundle.mjs` (the bundle), `kwdiff.mjs` (the UP-to-SMP patch), `kwsparse.mjs`, `fake-llvm/` (Kbuild's toolchain wrapper) |
@@ -39,7 +38,7 @@ build` in `kwemu/` and `kernel/build.sh all`. Steps, each on its own:
 `kernel`, `smp`, `lower` and `datadisk` refresh the bundle when
 `base.cpio` exists. `KSRC`, `KOUT`, `KOUT_SMP` and `KW_BUILD` build another tree or into
 another output root; the header of `build.sh` lists every variable.
-Downloads are pinned (`build.sh`, `kwemu.pin`, the repository's `tools/env.sh`,
+Downloads are pinned (`build.sh`, the repository's `tools/env.sh`,
 `base/pins.sh`, `distros/**/pins.sh`, `graphics/**/pins.sh`).
 
 ## Run

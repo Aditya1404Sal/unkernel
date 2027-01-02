@@ -15,12 +15,16 @@
 #                       build directory in the output
 #   cc_guest_x86        the same for x86-64 programs (x86-64-v3, what kwemu's
 #                       x86 front end runs): the kernel tests' x86 builds
+#   releases_url        where this repository's GitHub releases are
+#                       downloaded from ($GH_REPO, default pithings/unkernel),
+#                       before /<tag>/<file>
 # and provides real_bin, use_real_host_tools, fetch_verified, release_version,
-# write_pins and need_zig.
+# github_api, use_release, release_sum, release_file and need_zig.
 #
 # The guest's pins are next to their builders (base/pins.sh,
-# distros/*/pins.sh), the kernel's and the toolchain's in kernel/build.sh,
-# the kwemu release a kernel release links in kernel/kwemu.pin.
+# distros/*/pins.sh), the kernel's and the toolchain's in kernel/build.sh.
+# A component's release (kwemu, kernel, base, graphics) that another one is
+# built with is not pinned: use_release takes the newest, or the one named.
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 vendor="$root/vendor"
@@ -89,15 +93,54 @@ release_version() {
 	echo "$date-${1::7}"
 }
 
-# write_pins FILE LINES: put LINES (NAME=value, one each) in place of FILE's
-# lines of the same names, which must be there (a *.pin file).
-write_pins() {
-	local file="$1" line
-	while IFS= read -r line; do
-		[[ $line =~ ^[A-Z0-9_]+=[0-9A-Za-z._-]+$ ]] && grep -q "^${line%%=*}=" "$file" ||
-			{ echo "write_pins: cannot put '$line' into $file" >&2; return 1; }
-		sed -i "s/^${line%%=*}=.*/$line/" "$file"
-	done <<< "$2"
+releases_url="https://github.com/${GH_REPO:-pithings/unkernel}/releases/download"
+
+# github_api PATH: GET it from GitHub's REST API, with gh, else (no gh, or it
+# fails: not signed in) curl, with $GH_TOKEN or $GITHUB_TOKEN if set.
+github_api() {
+	local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}" out
+	if command -v gh >/dev/null && out="$(gh api "$1" 2>/dev/null)"; then
+		printf '%s\n' "$out"
+		return
+	fi
+	# The header in a file: not in the process list.
+	curl -fsSL --retry 3 -H "Accept: application/vnd.github+json" \
+		-H @<([ -z "$token" ] || printf 'Authorization: Bearer %s\n' "$token") "https://api.github.com/$1"
+}
+
+# use_release COMPONENT [TAG]: the release TAG of COMPONENT (kwemu, kernel,
+# base or graphics), else its newest one. Sets release_tag and release_index,
+# its COMPONENT.json. These releases are not marked latest (that is the
+# SDK's), so the newest is found in the list. Needs curl and python3.
+use_release() {
+	local c="$1" repo="${releases_url#https://github.com/}" list='' page n
+	repo="${repo%/releases/download}"
+	release_tag="${2:-}"
+	if [ -z "$release_tag" ]; then
+		for ((n = 1; ; n++)); do
+			page="$(github_api "repos/$repo/releases?per_page=100&page=$n")" ||
+				{ echo "cannot list the releases of $repo (for the newest $c release)" >&2; return 1; }
+			# An empty page: gh prints it compact, the API with line breaks.
+			[[ ! $page =~ ^\[[[:space:]]*\]$ ]] || break
+			list+="$page"$'\n'
+		done
+		release_tag="$(python3 -I "$root/tools/release-index.py" newest "$c" <<< "$list")" || return 1
+	fi
+	# Retried: a release just published may not be served yet.
+	release_index="$(curl -fsSL --retry 5 --retry-all-errors "$releases_url/$release_tag/$c.json")" ||
+		{ echo "no $c.json in the release $release_tag" >&2; return 1; }
+	python3 -I "$root/tools/release-index.py" check "$c" "$release_tag" <<< "$release_index"
+}
+
+# release_sum FILE: the sha256 that use_release's index gives FILE.
+release_sum() { python3 -I "$root/tools/release-index.py" sum "$1" <<< "$release_index"; }
+
+# release_file FILE: FILE of use_release's release into
+# vendor/downloads/<tag>/, checked against its index.
+release_file() {
+	local sum
+	sum="$(release_sum "$1")" || return 1
+	fetch_verified "$releases_url/$release_tag/$1" "$vendor/downloads/$release_tag/$1" "$sum"
 }
 
 # Zig: the version the build needs, and the release fetched into

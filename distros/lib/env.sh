@@ -7,13 +7,15 @@
 #   base_bundle the base bundle (unkernel.wasm) the images boot on at build
 #               time: $KW_KERNEL if set, else $KW_BASE_OUT/unkernel.wasm if
 #               that is set, else $build/bundle/unkernel.wasm if it exists
-#               (kernel/build.sh base), else the pinned release's (base.pin)
+#               (kernel/build.sh base), else that of a base release:
+#               $KW_BASE_TAG's, default the newest base-v* one
 #   sdk         the SDK that boots it, a module for Node: $KW_SDK if set, else
-#               this checkout's js/node.ts; with the pinned release its own,
-#               always (a bundle and an SDK of two releases may not fit)
-# The pinned release's files are there only after need_base. It provides:
+#               this checkout's js/node.ts
+# A release's bundle is there, and base_bundle set, only after need_base. It
+# provides:
 #   need_base LACK...
-#               makes base_bundle and sdk usable (fetches the pinned release)
+#               makes base_bundle usable (fetches the release's, checked
+#               against its base.json)
 #               and sets have_base=1. Without a bundle in KW_BASE_OUT, or
 #               without node, it sets have_base= and warns that the image has
 #               LACK, which is an error with KW_RELEASE=1; a KW_KERNEL or
@@ -25,22 +27,16 @@
 #               root/, files at their guest paths, and kwbox/): sets
 #               graphics_tree, its directory, and graphics_source, the release
 #               tag or the path it came from. $KW_GRAPHICS picks it: a staged
-#               tree or a graphics-guest.tar.gz, or "latest", the newest
-#               graphics-v* release; else $build/graphics-guest if it exists
-#               (kernel/build.sh distro stages it), else the pinned release
-#               (graphics.pin). lib/stage.sh install_graphics puts a distro's
-#               part of it into an image
-#   graphics_latest
-#               sets latest_tag, latest_size and latest_sha256: the newest
-#               graphics-v* release and its graphics-guest.tar.gz
-#   graphics_index TAG
-#               sets latest_size and latest_sha256 for the release TAG
+#               tree, a graphics-guest.tar.gz, a release's tag (graphics-v*),
+#               or "latest", the newest graphics-v* release; else
+#               $build/graphics-guest if it exists (kernel/build.sh distro
+#               stages it), else the newest release. A release's archive is
+#               checked against its graphics.json. lib/stage.sh
+#               install_graphics puts a distro's part of it into an image
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/tools/env.sh"
 distros="$root/distros"
 dl="$vendor/downloads"
-. "$distros/base.pin"       # UNKERNEL_*
-. "$distros/graphics.pin"   # GRAPHICS_*
-base_pinned=
+base_release=
 have_base=
 if [ -n "${KW_KERNEL:-}" ]; then
 	base_bundle="$(realpath -m "$KW_KERNEL")"
@@ -49,12 +45,10 @@ elif [ -n "${KW_BASE_OUT:-}" ]; then
 elif [ -f "$build/bundle/unkernel.wasm" ]; then
 	base_bundle="$build/bundle/unkernel.wasm"
 else
-	base_pinned=1
-	base_bundle="$dl/unkernel-$UNKERNEL_TAG/unkernel.wasm"
+	base_release=1
+	base_bundle=
 fi
-if [ -n "$base_pinned" ]; then
-	sdk="$build/release/$UNKERNEL_TAG/package/dist/node.mjs"
-elif [ -n "${KW_SDK:-}" ]; then
+if [ -n "${KW_SDK:-}" ]; then
 	sdk="$(realpath -m "$KW_SDK")"
 else
 	sdk="$root/js/node.ts"
@@ -62,8 +56,10 @@ fi
 
 need_base() {
 	local why=
-	if [ -n "$base_pinned" ]; then
-		fetch_base
+	if [ -n "$base_release" ]; then
+		use_release base "${KW_BASE_TAG:-}" && release_file unkernel.wasm ||
+			{ echo "distros: no base release to boot the images on (kernel/build.sh base builds a bundle)" >&2; exit 1; }
+		base_bundle="$dl/$release_tag/unkernel.wasm"
 	elif [ ! -f "$base_bundle" ]; then
 		[ -z "${KW_KERNEL:-}" ] || { echo "distros: KW_KERNEL: no $base_bundle" >&2; exit 1; }
 		why="no $base_bundle (kernel/build.sh base)"
@@ -79,40 +75,19 @@ need_base() {
 	echo "distros: WARNING: $why: the image has $*" >&2
 }
 
-# fetch_base: the pinned release's bundle and npm package, unpacked for its
-# SDK (dist/ imports nothing but Node's own modules).
-fetch_base() {
-	[ -z "${KW_SDK:-}" ] || { echo "distros: KW_SDK without a bundle: the pinned release $UNKERNEL_TAG comes with its own SDK (set KW_KERNEL too)" >&2; exit 1; }
-	local dir="$build/release/$UNKERNEL_TAG" tgz="$dl/unkernel-$UNKERNEL_TAG/unkernel.tgz"
-	fetch_verified "$UNKERNEL_URL/unkernel.wasm" "$base_bundle" "$UNKERNEL_WASM_SHA256" || exit 1
-	fetch_verified "$UNKERNEL_URL/unkernel.tgz" "$tgz" "$UNKERNEL_TGZ_SHA256" || exit 1
-	[ "$(cat "$dir/sha256" 2>/dev/null)" != "$UNKERNEL_TGZ_SHA256" ] || return 0
-	rm -rf "$dir"
-	mkdir -p "$dir"
-	tar -xzf "$tgz" -C "$dir" --no-same-owner || exit 1
-	echo "$UNKERNEL_TGZ_SHA256" > "$dir/sha256"
-}
-
 vm_run() { KW_SDK="$sdk" node "$distros/tools/vm-run.ts" "$base_bundle" "$@"; }
 
 need_graphics() {
 	local archive dir sum pick="${KW_GRAPHICS:-}"
 	[ -n "$pick" ] || [ ! -d "$build/graphics-guest" ] || pick="$build/graphics-guest"
 	case "$pick" in
-	"")
-		graphics_source="$GRAPHICS_TAG"
-		archive="$dl/$GRAPHICS_TAG/graphics-guest.tar.gz" sum="$GRAPHICS_GUEST_SHA256"
-		fetch_verified "$GRAPHICS_URL/graphics-guest.tar.gz" "$archive" "$sum" || exit 1
-		dir="$build/release/$GRAPHICS_TAG"
-		;;
-	latest)
-		graphics_latest || exit 1
-		graphics_source="$latest_tag"
-		archive="$dl/$latest_tag/graphics-guest.tar.gz" sum="$latest_sha256"
-		fetch_verified "${GRAPHICS_URL%/*}/$latest_tag/graphics-guest.tar.gz" "$archive" "$sum" || exit 1
-		[ "$(stat -c %s "$archive")" = "$latest_size" ] ||
-			{ echo "distros: $archive is not the $latest_size bytes graphics.json gives" >&2; exit 1; }
-		dir="$build/release/$latest_tag"
+	"" | latest | graphics-v*)
+		[[ $pick = graphics-v* ]] || pick=
+		use_release graphics "$pick" && release_file graphics-guest.tar.gz ||
+			{ echo "distros: no graphics release to take the guest tree of (KW_GRAPHICS names a local one)" >&2; exit 1; }
+		graphics_source="$release_tag"
+		archive="$dl/$release_tag/graphics-guest.tar.gz" sum="$(release_sum graphics-guest.tar.gz)"
+		dir="$build/release/$release_tag"
 		;;
 	*)
 		graphics_source="$(realpath -m "$pick")"
@@ -137,42 +112,4 @@ need_graphics() {
 		{ echo "distros: $graphics_source is no graphics guest tree (root/ and kwbox/)" >&2; exit 1; }
 	graphics_tree="$dir"
 	echo "distros: graphics guest tree $graphics_source" >&2
-}
-
-# These releases are not marked latest (that is the kernel's), so GitHub's
-# "latest release" is never one: go through the list.
-graphics_latest() {
-	local releases="${GRAPHICS_URL%/*}" repo list='' page n
-	repo="${releases#https://github.com/}" repo="${repo%/releases/download}"
-	for ((n = 1; ; n++)); do
-		page="$(github_api "repos/$repo/releases?per_page=100&page=$n")" ||
-			{ echo "distros: cannot list the releases of $repo" >&2; return 1; }
-		# An empty page: gh prints it compact, the API with line breaks.
-		[[ ! $page =~ ^\[[[:space:]]*\]$ ]] || break
-		list+="$page"$'\n'
-	done
-	latest_tag="$(python3 -I "$distros/tools/graphics-release.py" latest <<< "$list")" || return 1
-	graphics_index "$latest_tag"
-}
-
-# Retried: a release just published may not be served yet.
-graphics_index() {
-	local index
-	index="$(curl -fsSL --retry 5 --retry-all-errors "${GRAPHICS_URL%/*}/$1/graphics.json")" ||
-		{ echo "distros: no graphics.json in $1" >&2; return 1; }
-	index="$(python3 -I "$distros/tools/graphics-release.py" guest "$1" <<< "$index")" || return 1
-	read -r latest_size latest_sha256 <<< "$index"
-}
-
-# github_api PATH: GET it from GitHub's REST API, with gh, else (no gh, or it
-# fails: not signed in) curl, with $GH_TOKEN or $GITHUB_TOKEN if set.
-github_api() {
-	local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}" out
-	if command -v gh >/dev/null && out="$(gh api "$1")"; then
-		printf '%s\n' "$out"
-		return
-	fi
-	# The header in a file: not in the process list.
-	curl -fsSL --retry 3 -H "Accept: application/vnd.github+json" \
-		-H @<([ -z "$token" ] || printf 'Authorization: Bearer %s\n' "$token") "https://api.github.com/$1"
 }

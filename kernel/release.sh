@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 # Builds the UP and SMP kernels on their own (no base bundle, distro image,
-# graphics artifact, npm package or page) with the libraries of the pinned
-# kwemu release (kwemu.pin), tests them, and publishes them as a GitHub
+# graphics artifact, npm package or page) with the libraries of a kwemu
+# release, tests them, and publishes them as a GitHub
 # release of their own (tag kernel-v<version>). The workflow
 # .github/workflows/release.yml runs each step; so can a
 # developer. --build needs what kernel/build.sh's `kernel` needs but Zig,
-# --test Node, python3 and Zig (no npm packages).
+# and python3, --test Node, python3 and Zig (no npm packages).
 #
 #   kernel/release.sh --build [OUT]     build both kernels and pack them into
 #                                       OUT (default $build/kernel-release,
@@ -16,12 +16,6 @@
 #                                       initramfs: kwtest and abitest, arm64
 #                                       and x86-64, UP and SMP
 #   kernel/release.sh --publish [OUT]   publish a packed OUT with gh
-#   kernel/release.sh --check           whether kwemu.pin is the newest kwemu
-#                                       release: exit 0; 1 if not, printing
-#                                       the lines for that one; 2 if it
-#                                       cannot tell. Needs gh
-#   kernel/release.sh --pin TAG         pin the kwemu release TAG: write its
-#                                       lines into kwemu.pin
 #
 # OUT gets:
 #   vmlinux-up.wasm    the UP kernel, the 32-bit-memory build every host runs
@@ -38,15 +32,16 @@
 #                      versions, and kwemu the release linked in with the
 #                      checksums of its libkwemu.a and libkwemu-smp.a
 #
-# kwemu is the pinned release's, not this checkout's (sdk-release.yml links
-# that one), so the build id in the banner hashes the release's tag and checksums
-# instead of the sources (kernel/build.sh, KWEMU_ID). The release's kw_emu.h,
-# this checkout's and the kernel tree's must be the same: after a change to it
-# a new kwemu release has to be pinned first. Only the default configuration
-# is built, with the x86 front end.
+# kwemu is a release's, not this checkout's (sdk-release.yml links that one):
+# the release $KWEMU_TAG names, else the newest kwemu-v* one, its files
+# checked against its kwemu.json. So the build id in the banner hashes the
+# release's tag and checksums instead of the sources (kernel/build.sh,
+# KWEMU_ID). The release's kw_emu.h, this checkout's and the kernel tree's
+# must be the same: after a change to it kwemu has to be released first. Only
+# the default configuration is built, with the x86 front end.
 #
 # None of the caller's KW_*, KWEMU* and KBUILD_BUILD_* variables count but
-# KW_BUILD; KSRC, KOUT, KOUT_SMP and JOBS are kernel/build.sh's. Objects in
+# KW_BUILD and KWEMU_TAG; KSRC, KOUT, KOUT_SMP and JOBS are kernel/build.sh's. Objects in
 # KOUT and KOUT_SMP are reused, their .config is made again. A kernel tree
 # that is not exactly what kernel/patches/linux makes is refused; one that
 # does not exist yet is made.
@@ -60,48 +55,41 @@
 # $GH_REPO or the checkout's origin names the repository.
 set -euo pipefail
 
-. "$(cd "$(dirname "$0")/.." && pwd)/tools/env.sh"   # root, vendor, build, fetch_verified, release_version, write_pins
+. "$(cd "$(dirname "$0")/.." && pwd)/tools/env.sh"   # root, vendor, build, fetch_verified, release_version, use_release
 umask 022
 
 die() { echo "kernel/release.sh: $*" >&2; exit 1; }
 need() { local t; for t; do command -v "$t" >/dev/null || die "$t not found"; done; }
-usage() { echo "usage: kernel/release.sh --build | --test | --publish [OUT] | --check | --pin TAG" >&2; exit 2; }
+usage() { echo "usage: kernel/release.sh --build | --test | --publish [OUT]" >&2; exit 2; }
 
 mode="${1:-}"
-case "$mode" in --build | --test | --publish) ;; --check) [ $# = 1 ] || usage ;; --pin) [ $# = 2 ] || usage ;; *) usage ;; esac
+case "$mode" in --build | --test | --publish) ;; *) usage ;; esac
 [ $# -le 2 ] || usage
 out="$(realpath -m "${2:-$build/kernel-release}")"
 
 # Nothing of the caller's that changes what is built (see the top).
+kwemu_tag="${KWEMU_TAG:-}"
 unset "${!KW_@}" "${!KWEMU@}" "${!KBUILD_BUILD_@}"
 export KW_BUILD="$build"
-. "$root/kernel/kwemu.pin"   # KWEMU_TAG, KWEMU_URL, KWEMU_*_SHA256
-kwemu="$vendor/downloads/$KWEMU_TAG"
 ksrc="${KSRC:-$vendor/src/linux-wasm-kernel}"
 kout="${KOUT:-$build/kernel}"
 kout_smp="${KOUT_SMP:-$build/kernel-smp}"
 
 pin() { sed -n "s/^$1=//p" "$root/kernel/build.sh"; }
 
-# pin_lines TAG: kwemu.pin's lines for the kwemu release TAG, from its
-# kwemu.json (retried: a release just published may not be served yet).
-pin_lines() {
-	local index
-	index="$(curl -fsSL --retry 5 --retry-all-errors "${KWEMU_URL%/*}/$1/kwemu.json")" || return 1
-	jq -er --arg tag "$1" '
-		def sum($f): [.files[] | select(.file == $f) | .sha256 | select(test("^[0-9a-f]{64}$"))] | if length == 1 then .[0] else error("no \($f)") end;
-		if "kwemu-v" + .version != $tag then error("version \(.version)") else . end |
-		"KWEMU_TAG=\($tag)", "KWEMU_LIB_SHA256=\(sum("libkwemu.a"))", "KWEMU_SMP_LIB_SHA256=\(sum("libkwemu-smp.a"))", "KWEMU_H_SHA256=\(sum("kw_emu.h"))"' <<< "$index"
-}
-
-# fetch_kwemu: the pinned release's libraries and header into $kwemu. The
-# header must be this checkout's (and so the kernel tree's, check_tree).
+# fetch_kwemu: the kwemu release's libraries and header into $kwemu; sets
+# KWEMU_TAG and the libraries' checksums. The header must be this checkout's
+# (and so the kernel tree's, check_tree).
 fetch_kwemu() {
-	fetch_verified "$KWEMU_URL/libkwemu.a" "$kwemu/libkwemu.a" "$KWEMU_LIB_SHA256"
-	fetch_verified "$KWEMU_URL/libkwemu-smp.a" "$kwemu/libkwemu-smp.a" "$KWEMU_SMP_LIB_SHA256"
-	fetch_verified "$KWEMU_URL/kw_emu.h" "$kwemu/kw_emu.h" "$KWEMU_H_SHA256"
+	local f
+	use_release kwemu "$kwemu_tag" || die "no kwemu release to link"
+	KWEMU_TAG="$release_tag" kwemu="$vendor/downloads/$release_tag"
+	for f in libkwemu.a libkwemu-smp.a kw_emu.h; do
+		release_file "$f" || die "cannot fetch $f of $KWEMU_TAG"
+	done
+	KWEMU_LIB_SHA256="$(release_sum libkwemu.a)" KWEMU_SMP_LIB_SHA256="$(release_sum libkwemu-smp.a)"
 	cmp -s "$kwemu/kw_emu.h" "$root/kwemu/include/kw_emu.h" ||
-		die "the kw_emu.h of $KWEMU_TAG (kernel/kwemu.pin) is not kwemu/include/kw_emu.h: pin a kwemu release that has this one (kernel/release.sh --check)"
+		die "the kw_emu.h of $KWEMU_TAG is not kwemu/include/kw_emu.h: release kwemu first, or name a release that has this one in \$KWEMU_TAG"
 }
 
 # check_tree: the kernel tree is what kernel/patches/linux makes, and has this
@@ -144,7 +132,7 @@ boot() {
 
 case "$mode" in
 --build)
-	need jq sha256sum git node clang make curl
+	need jq sha256sum git node clang make curl python3
 	commit="$(git -C "$root" rev-parse HEAD)"
 	if [ -z "${KERNEL_VERSION:-}" ]; then
 		KERNEL_VERSION="$(release_version "$commit")"
@@ -246,31 +234,5 @@ case "$mode" in
 	! gh release view "$tag" >/dev/null 2>&1 || die "release $tag exists"
 	gh release create "$tag" "${files[@]/#/$out/}" "$out/kernel.json" --target "$commit" --latest=false --title "$tag" \
 		--notes "The UP and SMP kernels (Linux $linux, kwemu ABI $abi), built from $commit with the libraries of $kwemu_tag. \`kernel.json\` lists each file's size and sha256, the kernel's banner, the tools' versions and the kwemu release with its checksums."
-	;;
-
-# These releases are not marked latest, so go through the list.
---check)
-	for t in gh jq curl; do command -v "$t" >/dev/null || { echo "kernel/release.sh: $t not found" >&2; exit 2; }; done
-	repo="${KWEMU_URL#https://github.com/}"
-	list="$(gh api --paginate "repos/${repo%%/releases/*}/releases?per_page=100" \
-		--jq '.[] | select((.draft | not) and (.tag_name | startswith("kwemu-v"))) | [.published_at, .tag_name] | @tsv')" || exit 2
-	latest="$(sort <<< "$list" | tail -1 | cut -f2)"
-	[ -n "$latest" ] || { echo "kernel/release.sh: no kwemu-v* release" >&2; exit 2; }
-	if [ "$latest" = "$KWEMU_TAG" ]; then
-		echo "kernel/kwemu.pin is the newest kwemu release, $latest" >&2
-		exit 0
-	fi
-	lines="$(pin_lines "$latest")" || exit 2
-	echo "kernel/kwemu.pin has $KWEMU_TAG, the newest kwemu release is $latest; its lines:" >&2
-	echo "$lines"
-	exit 1
-	;;
-
---pin)
-	need curl jq
-	lines="$(pin_lines "$2")" || die "cannot read the kwemu.json of $2"
-	write_pins "$root/kernel/kwemu.pin" "$lines"
-	echo "kernel/kwemu.pin has $2 now:"
-	echo "$lines"
 	;;
 esac

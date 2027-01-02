@@ -25,7 +25,7 @@
 #
 # The distro images users get are built here, on this run's bundle and with
 # its graphics files.
-# distros-release.yml builds them without a kernel build, on a pinned release,
+# distros-release.yml builds them without a kernel build, on a base release,
 # for releases of their own, which nothing downloads yet.
 #
 # The input version is stamped into package.json before the package is built
@@ -171,11 +171,11 @@ jobs:
       # install packages and make apt's source cache (KW_RELEASE=1: an image
       # without these is an error). kernel/build.sh distro gives them the
       # graphics layer's guest files (the Vulkan ICDs) of this checkout, not
-      # of the release distros/graphics.pin names. Network only for the
+      # of a graphics release. Network only for the
       # pinned downloads.
       - name: Build the distro images
         env:
-          KW_KERNEL: vendor/build/bundle/unkernel.wasm # never the pinned release's (distros/base.pin)
+          KW_KERNEL: vendor/build/bundle/unkernel.wasm # never a base release's
         run: |
           kernel/build.sh distro
           cat vendor/build/distro/distros.json

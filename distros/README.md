@@ -12,9 +12,9 @@ images) and `.agents/data-disk.md` (the overlay root on the data disk).
 distros/build.sh distro [NAME...]    # vendor/build/distro/NAME.{erofs,ext4,id}; default: all; then index
 distros/build.sh index               # vendor/build/distro/distros.json for the images there
 distros/build.sh list                # the distros and their versions
-distros/build.sh graphics [--check]  # list the graphics guest tree the images take files from; --check: is the pin the newest?
+distros/build.sh graphics            # list the graphics guest tree the images take files from
 kernel/build.sh distro [NAME...]     # the same, with the graphics files built from this checkout
-distros/release.sh --build           # both images on the pinned release, checked and packed; then --test, --reproduce, --publish
+distros/release.sh --build           # both images on the newest releases, checked and packed; then --test, --reproduce, --publish
 ```
 
 The builds boot the images, on a base bundle and with an SDK. Both are
@@ -22,24 +22,23 @@ inputs, which `need_base` (`lib/env.sh`) picks:
 
 - the bundle: `KW_KERNEL=file`, else `$KW_BASE_OUT/unkernel.wasm`, else
   `vendor/build/bundle/unkernel.wasm` (`kernel/build.sh base`) if it
-  exists, else the pinned release's (`base.pin`), downloaded;
+  exists, else that of the newest `base-v*` release (`KW_BASE_TAG`:
+  another), downloaded and checked against the release's `base.json`;
 - the SDK: `KW_SDK=file`, a module (`dist/node.mjs` of an unpacked npm
-  package), else this checkout's `js/node.ts`; the pinned release's bundle
-  always runs with that release's own. For another released bundle in
-  `KW_KERNEL`, give its SDK too.
+  package), else this checkout's `js/node.ts`.
 
 The images also carry files of the graphics layer's guest tree
 (`graphics/guest/build.sh`), which `install_graphics` (`lib/stage.sh`)
 names: both `kw-gl.sh` and `kw-kms.conf`, Debian the Vulkan ICDs too (they
 link glibc). `need_graphics` (`lib/env.sh`) picks the tree as `need_base`
 does the bundle: `KW_GRAPHICS` (a staged directory, a
-`graphics-guest.tar.gz`, or `latest`, the newest `graphics-v*` release),
-else `vendor/build/graphics-guest` if it exists, else the pinned release's
-(`graphics.pin`), downloaded and checked. `kernel/build.sh distro` stages
+`graphics-guest.tar.gz`, a release's tag, or `latest`, the newest
+`graphics-v*` release), else `vendor/build/graphics-guest` if it exists,
+else the newest release's, downloaded and checked against the release's
+`graphics.json`. `kernel/build.sh distro` stages
 that directory from this checkout first, so a kernel release's images match
 its source; `distros/build.sh distro` does not build it again after a change
-in `graphics/`. `distros/build.sh graphics --check` exits 1 when the pin is
-not the newest release and prints the lines to put there. A file that the
+in `graphics/`. A file that the
 tree lacks is left out with a warning, an error with `KW_RELEASE=1`.
 
 An image may meet a newer base than the one it was built on, never an older
@@ -59,9 +58,7 @@ error.
 | Path | What |
 | --- | --- |
 | `build.sh` | the driver; it finds the distros as `*/build.sh` |
-| `release.sh` | builds the images on the pinned releases whatever is built locally, boots them, compares a second build, and publishes them as the GitHub release `distros-v<version>` (nothing downloads it yet); `.github/workflows/release.yml` runs it, by hand from main, publishing only when asked |
-| `base.pin` | the unkernel release to build on without a local bundle: its tag and the checksums of its `unkernel.wasm` and `unkernel.tgz` |
-| `graphics.pin` | the graphics release whose guest tree `need_graphics` fetches: its tag and the checksum of its `graphics-guest.tar.gz` |
+| `release.sh` | builds the images on the newest base and graphics releases (`BASE_TAG`, `GRAPHICS_TAG`: others) whatever is built locally, boots them, compares a second build, and publishes them as the GitHub release `distros-v<version>` (nothing downloads it yet); `.github/workflows/release.yml` runs it, by hand from main, publishing only when asked |
 | `lib/` | bash, sourced only: `env.sh` (the paths, the base bundle and the SDK: `need_base`, `vm_run`; the graphics guest tree: `need_graphics`; sources the repository's `tools/env.sh`: `cc_guest`, `need_zig`), `stage.sh` (`distro_unpack`, `install_common`, `install_graphics`, `install_x86_ld`, `install_user`, `install_readme`; sources `tools/install-tree.sh`: `install_tree`), `image.sh` (`distro_images`: the erofs and ext4 images) |
 | `common/` | what every distro image has from a source of its own: `README` (the user's `/home/user/README`, rendered per distro by `install_readme`: `@KEY@` values, `@if DISTRO` ... `@end` blocks) |
 | `src/` | programs compiled into the images (`lib/stage.sh`): `glimmer` (`install_common`), which every image gets, and `kw-x86-ld`, the stand-in x86 loaders (`install_x86_ld`) |
@@ -121,7 +118,7 @@ older release's has the fields `abi` and `base`, which readers ignore.
 ## Environment
 
 `KW_BUILD` (output root, default `vendor/build`), `KW_KERNEL`,
-`KW_BASE_OUT` and `KW_SDK` (the base bundle and the SDK, above),
+`KW_BASE_OUT`, `KW_BASE_TAG` and `KW_SDK` (the base bundle and the SDK, above),
 `KW_GRAPHICS` (the graphics guest tree, above),
 `KW_RELEASE=1` (no lesser image, above),
 `KW_DISTRO_OUT` (images and staging trees), `KW_DISTRO_FORMATS` (`erofs

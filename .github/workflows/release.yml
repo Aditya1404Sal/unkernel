@@ -4,16 +4,16 @@
 # Release: the one hand-run release workflow (Actions > Release > Run workflow,
 # from main). It builds, tests and, with "release" checked, publishes
 #   - the components, parts of unkernel with GitHub releases of their own:
-#     kwemu-v*, kernel-v*, base-v*, graphics-v* and distros-v*. Nothing
-#     but these workflows and the pins downloads them yet;
+#     kwemu-v*, kernel-v*, base-v*, graphics-v* and distros-v*. Each is
+#     built with the newest release of what it consumes;
 #   - with "sdk" checked, the product: the npm package and the GitHub release
 #     v* marked latest, which the SDK and the page download from. It is built
 #     from source, not from the components' releases.
 # With "release" unchecked it is a dry run: nothing is tagged or published.
 #
-#   plan --+--> kwemu ------+--> kernel --> base --+
-#          +--> toolchain --+                      +--> sdk
-#          +--> graphics -----> distros -----------+
+#   plan --+--> kwemu ------+--> kernel --> base --+--> distros --+
+#          +--> toolchain --+                      |              +--> sdk
+#          +--> graphics --------------------------+
 #   summary, after all of them
 #
 # Each but plan, toolchain and summary is a workflow of its own, <name>-release.yml.
@@ -28,14 +28,13 @@
 # - toolchain makes sure the patched wasm-ld is in the cache. The kernel and
 #   the SDK's build link with it.
 # - kernel links the kwemu libraries released from this commit, base bundles
-#   the kernels of the kernel release of this commit, and distros takes the
-#   guest files of its graphics release, when there is one: the one this run
-#   published, or an earlier run's. Each writes it into the pin file of its
-#   own checkout (kernel/kwemu.pin, base/kernel.pin, distros/graphics.pin);
-#   nothing is committed. Without one (always so for
-#   a component this run only builds: a dry run) they use the committed pins.
+#   the kernels of the kernel release of this commit, and distros boots on
+#   the bundle of its base release and takes the guest files of its graphics
+#   release, when there is one: the one this run published, or an earlier
+#   run's. Without one (always so for a component this run only builds: a
+#   dry run) they use the newest release; the plan names each.
 # - sdk is last, so v<version> is a run's last tag. A failed component stops it.
-# - summary says what was released, and prints the pins to commit.
+# - summary says what was released.
 #
 # "Re-run failed jobs" continues a run that broke; a new run on the same
 # commit skips the components that have been released, and refuses an SDK
@@ -94,6 +93,7 @@ jobs:
       reasons: ${{ steps.plan.outputs.reasons }}
       kwemu-tag: ${{ steps.plan.outputs.kwemu-tag }}
       kernel-tag: ${{ steps.plan.outputs.kernel-tag }}
+      base-tag: ${{ steps.plan.outputs.base-tag }}
       graphics-tag: ${{ steps.plan.outputs.graphics-tag }}
       sdk: ${{ steps.plan.outputs.sdk }}
       release: ${{ steps.plan.outputs.release }}
@@ -201,7 +201,7 @@ jobs:
 
   distros:
     name: distros
-    needs: [plan, graphics]
+    needs: [plan, graphics, base]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.distros == 'true' }}
     permissions:
       contents: write # publish
@@ -209,6 +209,7 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.component-version }}
       release: ${{ needs.plan.outputs.release == 'true' }}
+      base-tag: ${{ needs.plan.outputs.base-tag }}
       graphics-tag: ${{ needs.plan.outputs.graphics-tag }}
 
   sdk:
@@ -223,8 +224,7 @@ jobs:
       version: ${{ needs.plan.outputs.version }}
       release: ${{ needs.plan.outputs.release == 'true' }}
 
-  # Also after a failure or a cancelled run: what was published before it
-  # still wants its pin.
+  # Also after a failure or a cancelled run.
   summary:
     name: Summary
     needs: [plan, toolchain, kwemu, graphics, kernel, base, distros, sdk]
@@ -236,7 +236,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Results, and the pins to commit
+      - name: Results
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: tools/release-plan.sh --summary

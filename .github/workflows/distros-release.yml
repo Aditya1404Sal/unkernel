@@ -2,19 +2,18 @@
 # Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 #
 # Distros release, a part of release.yml: build the distro images
-# with no kernel build, on the unkernel release pinned in distros/base.pin and
-# with the guest files of a graphics release, boot each on that release, build
+# with no kernel build, on the bundle of a base release and with the guest
+# files of a graphics release, boot each on that bundle, build
 # them a second time to compare (distros/release.sh), and publish them, tagged
 # distros-v<version>. The packed files are the run's artifact
 # "distros-release". The second build is a job of its own beside the first,
 # on another runner; a third compares the two.
 #
-# The graphics release is the input graphics-tag's, which the job writes into
-# its checkout's distros/graphics.pin, else the one pinned there. It lists
-# that guest tree and warns when a newer release exists.
+# The releases are the inputs base-tag's and graphics-tag's, else the newest
+# ones. The job lists the guest tree.
 #
 # Cache: the pinned downloads (Alpine's and Debian's root file systems and
-# packages, the sources of erofs-utils, lz4 and zstd, the pinned releases),
+# packages, the sources of erofs-utils, lz4 and zstd, the two releases),
 # under a key of their own; a run without one starts from sdk-release.yml's
 # downloads, which hold nearly all of it; and the built erofs-utils. zig cc's
 # other outputs (apt-lz4, the guest programs) are in setup-zig's cache.
@@ -31,8 +30,12 @@ on:
         description: Publish it (else build and test only)
         type: boolean
         required: true
+      base-tag:
+        description: The base release to boot the images on (empty = the newest)
+        type: string
+        default: ""
       graphics-tag:
-        description: The graphics release to take the guest files of (empty = the one distros/graphics.pin has)
+        description: The graphics release to take the guest files of (empty = the newest)
         type: string
         default: ""
 
@@ -48,6 +51,9 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      BASE_TAG: ${{ inputs.base-tag }}
+      GRAPHICS_TAG: ${{ inputs.graphics-tag }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,13 +64,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # Before the downloads cache, whose key hashes the pin.
-      - name: Pin this commit's graphics release
-        if: inputs.graphics-tag != ''
-        env:
-          GRAPHICS_TAG: ${{ inputs.graphics-tag }}
-        run: distros/build.sh graphics --pin "$GRAPHICS_TAG"
 
       - name: Install host tools
         run: |
@@ -81,7 +80,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor/downloads
-          key: distros-downloads-${{ hashFiles('tools/env.sh', 'distros/**/pins.sh', 'distros/base.pin', 'distros/graphics.pin', 'distros/debian/build.sh') }}
+          key: distros-downloads-${{ hashFiles('tools/env.sh', 'distros/**/pins.sh', 'distros/debian/build.sh') }}
           restore-keys: |
             distros-downloads-
             downloads-
@@ -98,20 +97,7 @@ jobs:
           key: erofs-utils-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('distros/tools/erofs-utils.sh', 'distros/tools/erofs-utils-patches/**', 'distros/tools/pins.sh', 'tools/env.sh') }}
 
       - name: Fetch the graphics layer's guest tree
-        run: distros/build.sh graphics
-
-      - name: Compare the graphics pin with the newest release
-        if: matrix.pass == 'first'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          status=0
-          pin="$(distros/build.sh graphics --check)" || status=$?
-          case $status in
-          0) ;;
-          1) echo "::warning file=distros/graphics.pin::a newer graphics release exists; to pin it:%0A${pin//$'\n'/%0A}" ;;
-          *) echo "::warning file=distros/graphics.pin::cannot tell whether a newer graphics release exists (see the log)" ;;
-          esac
+        run: KW_GRAPHICS="$GRAPHICS_TAG" distros/build.sh graphics
 
       - name: Build and pack the images
         if: matrix.pass == 'first'
@@ -137,7 +123,7 @@ jobs:
             vendor/toolchain/erofs-utils/.stamp
           key: ${{ steps.erofs-utils.outputs.cache-primary-key }}
 
-      # A few checks in each booted image, on the pinned release. Not `pnpm
+      # A few checks in each booted image, on the base release. Not `pnpm
       # test:distro`: it needs a bundle of this commit (distros/release.sh).
       - name: Smoke-test the images
         if: matrix.pass == 'first'

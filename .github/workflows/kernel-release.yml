@@ -6,9 +6,7 @@
 # (kernel/release.sh), and publish them, tagged kernel-v<version>. The packed
 # files are the run's artifact "kernel-release".
 #
-# The kwemu release is the input kwemu-tag's, which the job writes into its
-# checkout's kernel/kwemu.pin, else the one pinned there. It warns when a
-# newer one exists.
+# The kwemu release is the input kwemu-tag's, else the newest one.
 #
 # The caches of the patched wasm-ld, the kernel tree and the kernel builds are
 # sdk-release.yml's (.github/actions), so each workflow starts from what the other
@@ -29,7 +27,7 @@ on:
         type: boolean
         required: true
       kwemu-tag:
-        description: The kwemu release to link (empty = the one kernel/kwemu.pin has)
+        description: The kwemu release to link (empty = the newest)
         type: string
         default: ""
 
@@ -52,13 +50,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Before the downloads cache, whose key hashes the pin.
-      - name: Pin this commit's kwemu release
-        if: inputs.kwemu-tag != ''
-        env:
-          KWEMU_TAG: ${{ inputs.kwemu-tag }}
-        run: kernel/release.sh --pin "$KWEMU_TAG"
-
       - uses: ./.github/actions/setup-clang
         with:
           packages: cmake ninja-build flex bison bc m4
@@ -73,7 +64,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor/downloads
-          key: kernel-downloads-${{ hashFiles('tools/env.sh', 'kernel/build.sh', 'kernel/kwemu.pin', 'base/pins.sh') }}
+          key: kernel-downloads-${{ hashFiles('tools/env.sh', 'kernel/build.sh', 'base/pins.sh') }}
           restore-keys: |
             kernel-downloads-
             downloads-
@@ -81,21 +72,10 @@ jobs:
       - uses: ./.github/actions/kernel-cache-restore
         id: kernel-cache
 
-      - name: Compare the kwemu pin with the newest release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          status=0
-          pin="$(kernel/release.sh --check)" || status=$?
-          case $status in
-          0) ;;
-          1) echo "::warning file=kernel/kwemu.pin::a newer kwemu release exists; to pin it:%0A${pin//$'\n'/%0A}" ;;
-          *) echo "::warning file=kernel/kwemu.pin::cannot tell whether a newer kwemu release exists (see the log)" ;;
-          esac
-
       - name: Build and pack the kernels
         env:
           KERNEL_VERSION: ${{ inputs.version }}
+          KWEMU_TAG: ${{ inputs.kwemu-tag }}
         run: |
           kernel/release.sh --build out
           [ "$(jq -r .commit out/kernel.json)" = "$GITHUB_SHA" ]

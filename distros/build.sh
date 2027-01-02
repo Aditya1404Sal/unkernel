@@ -12,20 +12,14 @@
 #   distros/build.sh list               the distros and their pinned versions
 #   distros/build.sh graphics           the graphics layer's guest tree that
 #                                       the images take files from (lib/env.sh
-#                                       need_graphics; the pinned one is
+#                                       need_graphics; a release's is
 #                                       fetched and checked), listed
-#   distros/build.sh graphics --check   whether graphics.pin is the newest
-#                                       graphics release: exit 0; 1 if not,
-#                                       with the lines to put there on stdout;
-#                                       2 if that cannot be told
-#   distros/build.sh graphics --pin TAG  pin the graphics release TAG: write
-#                                       its lines into graphics.pin
 #
 # A distro is a directory NAME/ here with build.sh and pins.sh; nothing
 # lists them. The images boot on a base bundle at build time, by default the
-# local one, else a pinned release's (lib/env.sh need_base, base.pin), and
-# take the graphics layer's files the same way (need_graphics, graphics.pin).
-# Environment (see README.md): KW_BUILD, KW_KERNEL, KW_BASE_OUT, KW_SDK,
+# local one, else the newest base release's (lib/env.sh need_base), and
+# take the graphics layer's files the same way (need_graphics).
+# Environment (see README.md): KW_BUILD, KW_KERNEL, KW_BASE_OUT, KW_BASE_TAG, KW_SDK,
 # KW_DISTRO_OUT, KW_DISTRO_FORMATS, KW_EROFS_COMPRESS, KW_EROFS_OPTS,
 # KW_RELEASE, KW_GRAPHICS, NAME_TARBALL=file. A distro's build.sh gets KW_DISTRO (its
 # name) and KW_DISTRO_DIR (its directory).
@@ -65,38 +59,12 @@ index() {
 
 graphics() {
 	(
-		. "$here/lib/env.sh"   # need_graphics, GRAPHICS_*
+		. "$here/lib/env.sh"   # need_graphics
 		need_graphics
 		echo "graphics: $graphics_source"
 		echo "tree: $graphics_tree"
 		cd "$graphics_tree"
 		find root kwbox ! -type d -printf '%M %8s  %p %l\n' | sort -k3
-	)
-}
-
-graphics_check() {
-	(
-		. "$here/lib/env.sh"   # graphics_latest, GRAPHICS_*
-		graphics_latest || exit 2
-		if [ "$latest_tag $latest_sha256" = "$GRAPHICS_TAG $GRAPHICS_GUEST_SHA256" ]; then
-			echo "distros/graphics.pin is the newest graphics release, $latest_tag" >&2
-			exit 0
-		fi
-		echo "distros/graphics.pin has $GRAPHICS_TAG, the newest graphics release is $latest_tag; its lines:" >&2
-		echo "GRAPHICS_TAG=$latest_tag"
-		echo "GRAPHICS_GUEST_SHA256=$latest_sha256"
-		exit 1
-	)
-}
-
-graphics_pin() {
-	(
-		. "$here/lib/env.sh"   # graphics_index, write_pins
-		graphics_index "$1" || exit 1
-		lines="GRAPHICS_TAG=$1"$'\n'"GRAPHICS_GUEST_SHA256=$latest_sha256"
-		write_pins "$here/graphics.pin" "$lines"
-		echo "distros/graphics.pin has $1 now:"
-		echo "$lines"
 	)
 }
 
@@ -114,15 +82,11 @@ list)
 	done
 	;;
 graphics)
-	case "$#:${1:-}" in
-	0:) graphics ;;
-	1:--check) graphics_check ;;
-	2:--pin) graphics_pin "$2" ;;
-	*) echo "usage: distros/build.sh graphics [--check | --pin TAG]" >&2; exit 2 ;;
-	esac
+	[ $# = 0 ] || { echo "usage: distros/build.sh graphics" >&2; exit 2; }
+	graphics
 	;;
 *)
-	echo "usage: distros/build.sh distro [NAME...] | index | list | graphics [--check | --pin TAG]" >&2
+	echo "usage: distros/build.sh distro [NAME...] | index | list | graphics" >&2
 	exit 2
 	;;
 esac

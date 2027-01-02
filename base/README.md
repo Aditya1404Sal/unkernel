@@ -13,7 +13,7 @@ the data disk). `kwemu/test/guest/` is unrelated: kwemu's own test programs.
 ```sh
 base/build.sh                        # vendor/build/initramfs/base.cpio (+ base-test.cpio)
 kernel/build.sh base                 # the same, then the bundle vendor/build/bundle/unkernel.wasm
-base/release.sh --build              # the bundle on the pinned kernel release, packed; then --test, --publish
+base/release.sh --build              # the bundle on the newest kernel release, packed; then --test, --publish
 ```
 
 ## Layout
@@ -21,8 +21,7 @@ base/release.sh --build              # the bundle on the pinned kernel release, 
 | Path | What |
 | --- | --- |
 | `build.sh`, `pins.sh` | the build, and its pinned static busybox |
-| `release.sh` | builds the bundle with the kernels of `kernel.pin`, whatever is built locally, and the page's files of it, boots them, and publishes them as the GitHub release `base-v<version>` (nothing downloads it yet); `.github/workflows/release.yml` runs it, by hand from main |
-| `kernel.pin` | the kernel release `release.sh` bundles: its tag and the checksums of its `vmlinux-up.wasm` and `vmlinux-smp.wasm` (`kernel/build.sh base` bundles local kernels) |
+| `release.sh` | builds the bundle with the kernels of the newest kernel release (`KERNEL_TAG`: another), whatever is built locally, and the page's files of it, boots them, and publishes them as the GitHub release `base-v<version>` (`distros/release.sh` boots the images on it); `.github/workflows/release.yml` runs it, by hand from main |
 | `initramfs/` | the cpio root: `/init`, the base shell |
 | `rootfs/` | the kw layer, `/kw/layer`: on top of every distro's root; `build.sh` adds what the base carries of the graphics layer (`graphics/guest/build.sh --base`): the VA-API driver and `kwbox`'s GL forwarder; the distro images carry its other files |
 | `src/` | the guest programs in the kw layer: `kwtty`, `kw9p`, `kwvsock`, `kwshm`, `kwwasi`, `kwcmd`, `kwhotplug`, linked as one program with `kwbox.c` (`/usr/bin/kwbox`: `kwbox TOOL ARGS`); `src/test/`: `kwtest`, `kwbench`, `abitest` (base-test.cpio) |

@@ -6,9 +6,7 @@
 # kernel build, test and pack them (base/release.sh), and publish them, tagged
 # base-v<version>. The packed files are the run's artifact "base-release".
 #
-# The kernel release is the input kernel-tag's, which the job writes into its
-# checkout's base/kernel.pin, else the one pinned there. It warns when a newer
-# one exists.
+# The kernel release is the input kernel-tag's, else the newest one.
 #
 # Cache: the pinned downloads (the kernel release, busybox, the VA-API
 # headers), under a key of their own, so sdk-release.yml's downloads cache is
@@ -27,7 +25,7 @@ on:
         type: boolean
         required: true
       kernel-tag:
-        description: The kernel release to bundle (empty = the one base/kernel.pin has)
+        description: The kernel release to bundle (empty = the newest)
         type: string
         default: ""
 
@@ -48,13 +46,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Before the downloads cache, whose key hashes the pin.
-      - name: Pin this commit's kernel release
-        if: inputs.kernel-tag != ''
-        env:
-          KERNEL_TAG: ${{ inputs.kernel-tag }}
-        run: base/release.sh --pin "$KERNEL_TAG"
-
       # mke2fs, for the data disk template.
       - name: Install host tools
         run: |
@@ -70,24 +61,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: vendor/downloads
-          key: base-downloads-${{ hashFiles('tools/env.sh', 'base/pins.sh', 'base/kernel.pin', 'graphics/kwva/pins.sh') }}
+          key: base-downloads-${{ hashFiles('tools/env.sh', 'base/pins.sh', 'graphics/kwva/pins.sh') }}
           restore-keys: base-downloads-
-
-      - name: Compare the kernel pin with the newest release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          status=0
-          pin="$(base/release.sh --check)" || status=$?
-          case $status in
-          0) ;;
-          1) echo "::warning file=base/kernel.pin::a newer kernel release exists; to pin it:%0A${pin//$'\n'/%0A}" ;;
-          *) echo "::warning file=base/kernel.pin::cannot tell whether a newer kernel release exists (see the log)" ;;
-          esac
 
       - name: Build and pack the bundle
         env:
           BASE_VERSION: ${{ inputs.version }}
+          KERNEL_TAG: ${{ inputs.kernel-tag }}
         run: |
           base/release.sh --build out
           [ "$(jq -r .commit out/base.json)" = "$GITHUB_SHA" ]

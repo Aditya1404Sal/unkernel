@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
-# Builds the distro images on the pinned unkernel release (base.pin) with the
-# files of the pinned graphics release (graphics.pin), with no kernel build,
+# Builds the distro images on the bundle of a base release, with this
+# checkout's SDK and the files of a graphics release, so with no kernel build,
 # tests them, and publishes them as a GitHub release of their
 # own (tag distros-v<version>). The workflow
 # .github/workflows/release.yml runs each step; so can a developer.
@@ -20,22 +20,24 @@
 #   distros/release.sh --again [AGAIN]    the second build alone, into AGAIN
 #                                         (default $build/distros-release/again,
 #                                         made anew), for a --reproduce elsewhere
-#   distros/release.sh --test [OUT]       boot each image of OUT on the pinned
-#                                         release's bundle and SDK
+#   distros/release.sh --test [OUT]       boot each image of OUT on the bundle
+#                                         it was built on
 #   distros/release.sh --publish [OUT]    publish a packed OUT with gh
 #
 # OUT gets the images (alpine.erofs, debian.erofs), their index distros.json
 # and
-#   build.json   {"version", "commit", "base": {"tag", "wasm_sha256",
-#                "tgz_sha256"}, "graphics": {"tag", "guest_sha256"}}: what
-#                the images were built from: this repository's commit, the
-#                unkernel release of base.pin with the checksums of its
-#                unkernel.wasm and unkernel.tgz, and the graphics release of
-#                graphics.pin with that of its graphics-guest.tar.gz
+#   build.json   {"version", "commit", "base": {"tag", "wasm_sha256"},
+#                "graphics": {"tag", "guest_sha256"}}: what the images were
+#                built from: this repository's commit, the base release with
+#                the checksum of its unkernel.wasm, and the graphics release
+#                with that of its graphics-guest.tar.gz
 #
+# The releases are $BASE_TAG's and $GRAPHICS_TAG's, default the newest base-v*
+# and graphics-v* ones; --test and --reproduce take those build.json names.
 # The builds use a build root of their own, $build/distros-release, which
-# has no local bundle or graphics tree, and none of the caller's other KW_* variables or
-# NAME_TARBALL: what they make depends on the checkout and its pins only.
+# has no local bundle or graphics tree, and none of the caller's KW_* variables or
+# NAME_TARBALL: what they make depends on the checkout and the two releases
+# only.
 #
 # The version is $DISTROS_VERSION, else <YYMMDD>-<commit> of HEAD (the
 # commit's UTC date and short hash), the scheme of every component's
@@ -64,16 +66,33 @@ case "$mode" in
 *) again="${3:+$(realpath -m "$3")}" ;;
 esac
 
-# The pinned release and nothing of the caller's (see the top).
+# The two releases and nothing of the caller's (see the top).
+base_tag="${BASE_TAG:-}" graphics_tag="${GRAPHICS_TAG:-}"
 unset "${!KW_@}"
 for d in "$root"/distros/*/pins.sh; do
 	d="${d%/pins.sh}" d="${d##*/}"
 	unset "${d^^}_TARBALL"
 done
 export KW_BUILD="$work" KW_RELEASE=1
-. "$root/distros/lib/env.sh"   # distros, UNKERNEL_*, GRAPHICS_*, base_pinned, need_base, vm_run
-[ -n "$base_pinned" ] || die "$base_bundle is in the way of the pinned release (base.pin)"
-[ ! -e "$build/graphics-guest" ] || die "$build/graphics-guest is in the way of the pinned release (graphics.pin)"
+. "$root/distros/lib/env.sh"   # distros, base_release, need_base, vm_run, use_release
+[ -n "$base_release" ] || die "$base_bundle is in the way of the base release"
+[ ! -e "$build/graphics-guest" ] || die "$build/graphics-guest is in the way of the graphics release"
+
+# releases: the two releases for every build here (KW_BASE_TAG, KW_GRAPHICS),
+# found once; sets base_sum and graphics_sum, their files' checksums.
+releases() {
+	use_release base "$base_tag" || die "no base release to build on"
+	export KW_BASE_TAG="$release_tag"
+	base_sum="$(release_sum unkernel.wasm)"
+	use_release graphics "$graphics_tag" || die "no graphics release to take the guest files of"
+	export KW_GRAPHICS="$release_tag"
+	graphics_sum="$(release_sum graphics-guest.tar.gz)"
+}
+
+# built_with: base_tag and graphics_tag as OUT/build.json has them.
+built_with() {
+	base_tag="$(jq -er .base.tag "$out/build.json")" graphics_tag="$(jq -er .graphics.tag "$out/build.json")"
+}
 
 packed() {
 	[ -f "$out/build.json" ] || die "$out/build.json is missing: build first (distros/release.sh --build $out)"
@@ -88,6 +107,7 @@ case "$mode" in
 		DISTROS_VERSION="$(release_version "$commit")"
 	fi
 	[ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || echo "distros/release.sh: warning: the tree has uncommitted changes; build.json names $commit" >&2
+	releases
 	rm -rf "$work/distro"
 	KW_DISTRO_FORMATS=erofs "$distros/build.sh" distro
 	node "$distros/tools/distros-check.mjs" "$work/distro"
@@ -96,18 +116,18 @@ case "$mode" in
 	while read -r f; do
 		install -m 644 "$work/distro/$f" "$out/$f"
 	done < <(echo distros.json; jq -r '.distros[].file' "$work/distro/distros.json")
-	jq -n --arg version "$DISTROS_VERSION" --arg commit "$commit" --arg tag "$UNKERNEL_TAG" \
-		--arg wasm "$UNKERNEL_WASM_SHA256" --arg tgz "$UNKERNEL_TGZ_SHA256" \
-		--arg gtag "$GRAPHICS_TAG" --arg guest "$GRAPHICS_GUEST_SHA256" \
-		'{version: $version, commit: $commit, base: {tag: $tag, wasm_sha256: $wasm, tgz_sha256: $tgz},
+	jq -n --arg version "$DISTROS_VERSION" --arg commit "$commit" --arg tag "$KW_BASE_TAG" --arg wasm "$base_sum" \
+		--arg gtag "$KW_GRAPHICS" --arg guest "$graphics_sum" \
+		'{version: $version, commit: $commit, base: {tag: $tag, wasm_sha256: $wasm},
 		graphics: {tag: $gtag, guest_sha256: $guest}}' > "$out/build.json"
-	echo "distros $DISTROS_VERSION ($commit) on unkernel $UNKERNEL_TAG with $GRAPHICS_TAG in $out:"
+	echo "distros $DISTROS_VERSION ($commit) on $KW_BASE_TAG with $KW_GRAPHICS in $out:"
 	jq -r '.distros[] | "  \(.file)\t\(.size)\t\(.sha256)\t\(.image)"' "$out/distros.json"
 	;;
 
 # As --build, only the released format, erofs: the ids and the index do not
 # depend on the ext4 images.
 --again)
+	releases
 	rm -rf "$again"
 	KW_DISTRO_OUT="$again" KW_DISTRO_FORMATS=erofs "$distros/build.sh" distro
 	;;
@@ -115,6 +135,9 @@ case "$mode" in
 --reproduce)
 	packed
 	if [ -z "$again" ]; then
+		need jq
+		built_with
+		releases
 		rm -rf "$work/again"
 		KW_DISTRO_OUT="$work/again" KW_DISTRO_FORMATS=erofs "$distros/build.sh" distro
 		diff -u "$out/distros.json" "$work/again/distros.json" ||
@@ -128,13 +151,14 @@ case "$mode" in
 	echo "ok: a second build made the same images"
 	;;
 
-# On the bundle and with the SDK the images were built on. Not `pnpm
-# test:distro`: that suite pairs this checkout's SDK and tests with the
-# bundle, and some of its tests need kernel features newer than the pinned
-# release's. sdk-release.yml runs it, on the bundle of the same commit.
+# On the bundle the images were built on. Not `pnpm test:distro`: some of
+# that suite's tests may need kernel features newer than the base release's.
+# sdk-release.yml runs it, on the bundle of the same commit.
 --test)
 	need jq
 	packed
+	built_with
+	export KW_BASE_TAG="$base_tag"
 	need_base "no test"
 	while IFS=$'\t' read -r name file image; do
 		echo "$name: booting $file"
@@ -158,6 +182,6 @@ case "$mode" in
 	tag="distros-v$version"
 	! gh release view "$tag" >/dev/null 2>&1 || die "release $tag exists"
 	gh release create "$tag" "${files[@]}" --target "$commit" --latest=false --title "$tag" \
-		--notes "The distro images, built from $commit on the base bundle and SDK of unkernel $base, with the guest files of $graphics. \`distros.json\` lists each image's size, sha256 and id; \`build.json\` has the commit and both releases with their checksums."
+		--notes "The distro images, built from $commit on the base bundle of $base, with the guest files of $graphics. \`distros.json\` lists each image's size, sha256 and id; \`build.json\` has the commit and both releases with their checksums."
 	;;
 esac

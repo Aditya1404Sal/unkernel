@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 # Builds the base bundle unkernel.wasm (the UP kernel, the base initramfs, the
-# data disk template and the patch to the SMP kernel) with the kernels of the
-# pinned kernel release (kernel.pin), so with no kernel build, tests it, and
+# data disk template and the patch to the SMP kernel) with the kernels of a
+# kernel release, so with no kernel build, tests it, and
 # publishes it with the files a page loads as a GitHub release of its own (tag
 # base-v<version>). The workflow .github/workflows/release.yml runs each step;
 # so can a developer. --build needs Zig, Node, python3 and mke2fs (e2fsprogs),
@@ -14,12 +14,6 @@
 #   base/release.sh --test [OUT]      boot OUT's bundle to the base shell, UP
 #                                     and on 2 CPUs, and the page's two files
 #   base/release.sh --publish [OUT]   publish a packed OUT with gh
-#   base/release.sh --check           whether kernel.pin is the newest kernel
-#                                     release: exit 0; 1 if not, printing the
-#                                     lines for that one; 2 if it cannot tell.
-#                                     Needs gh
-#   base/release.sh --pin TAG         pin the kernel release TAG: write its
-#                                     lines into kernel.pin
 #
 # OUT gets:
 #   unkernel.wasm       the base bundle (kernel/build.sh base), without the
@@ -36,16 +30,17 @@
 #                       "commit", "banner", "kernel_release": {"tag",
 #                       "up_sha256", "smp_sha256"}, "graphics": {"commit"},
 #                       "files": [{"file", "size", "sha256"}]}: banner is the
-#                       UP kernel's, kernel_release what kernel.pin names, and
+#                       UP kernel's, kernel_release the kernel release, and
 #                       graphics the commit whose graphics/ the base's part of
 #                       the graphics layer (the VA-API driver, kwbox's GL
 #                       forwarder) is built from: this checkout's, not a
 #                       graphics release's
 #
 # The build has a build root of its own, $build/base-release, and takes none
-# of the caller's KW_*, KOUT* and KERNEL_* variables. The kernels must have
-# this checkout's KW_ABI_VERSION: after a change to it a new kernel release has
-# to be pinned first.
+# of the caller's KW_*, KOUT* and KERNEL_* variables but KERNEL_TAG: the
+# kernel release to bundle, default the newest kernel-v* one, its files checked
+# against its kernel.json. The kernels must have this checkout's
+# KW_ABI_VERSION: after a change to it the kernel has to be released first.
 #
 # The version is $BASE_VERSION, else <YYMMDD>-<commit> of HEAD (the
 # commit's UTC date and short hash). --publish reads
@@ -56,33 +51,22 @@
 # origin names the repository.
 set -euo pipefail
 
-. "$(cd "$(dirname "$0")/.." && pwd)/tools/env.sh"   # root, vendor, build, fetch_verified, release_version, write_pins
+. "$(cd "$(dirname "$0")/.." && pwd)/tools/env.sh"   # root, vendor, build, fetch_verified, release_version, use_release
 umask 022
 
 die() { echo "base/release.sh: $*" >&2; exit 1; }
 need() { local t; for t; do command -v "$t" >/dev/null || die "$t not found"; done; }
-usage() { echo "usage: base/release.sh --build | --test | --publish [OUT] | --check | --pin TAG" >&2; exit 2; }
+usage() { echo "usage: base/release.sh --build | --test | --publish [OUT]" >&2; exit 2; }
 
 mode="${1:-}"
-case "$mode" in --build | --test | --publish) ;; --check) [ $# = 1 ] || usage ;; --pin) [ $# = 2 ] || usage ;; *) usage ;; esac
+case "$mode" in --build | --test | --publish) ;; *) usage ;; esac
 [ $# -le 2 ] || usage
 work="$build/base-release"
 out="$(realpath -m "${2:-$work/out}")"
 
 # Nothing of the caller's that changes what is built (see the top).
+kernel_tag="${KERNEL_TAG:-}"
 unset "${!KW_@}" "${!KOUT@}" "${!KERNEL_@}"
-. "$root/base/kernel.pin"   # KERNEL_TAG, KERNEL_URL, KERNEL_*_SHA256
-
-# pin_lines TAG: kernel.pin's lines for the kernel release TAG, from its
-# kernel.json (retried: a release just published may not be served yet).
-pin_lines() {
-	local index
-	index="$(curl -fsSL --retry 5 --retry-all-errors "${KERNEL_URL%/*}/$1/kernel.json")" || return 1
-	jq -er --arg tag "$1" '
-		def sum($f): [.files[] | select(.file == $f) | .sha256 | select(test("^[0-9a-f]{64}$"))] | if length == 1 then .[0] else error("no \($f)") end;
-		if "kernel-v" + .version != $tag then error("version \(.version)") else . end |
-		"KERNEL_TAG=\($tag)", "KERNEL_UP_SHA256=\(sum("vmlinux-up.wasm"))", "KERNEL_SMP_SHA256=\(sum("vmlinux-smp.wasm"))"' <<< "$index"
-}
 
 # check_packed: OUT has the files base.json describes; sets files to their names.
 check_packed() {
@@ -125,9 +109,12 @@ case "$mode" in
 	commit="$(git -C "$root" rev-parse HEAD)"
 	[ -n "${BASE_VERSION:-}" ] || BASE_VERSION="$(release_version "$commit")"
 	[ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || echo "base/release.sh: warning: the tree has uncommitted changes; base.json names $commit" >&2
-	kernel="$vendor/downloads/$KERNEL_TAG"
-	fetch_verified "$KERNEL_URL/vmlinux-up.wasm" "$kernel/vmlinux-up.wasm" "$KERNEL_UP_SHA256"
-	fetch_verified "$KERNEL_URL/vmlinux-smp.wasm" "$kernel/vmlinux-smp.wasm" "$KERNEL_SMP_SHA256"
+	use_release kernel "$kernel_tag" || die "no kernel release to bundle"
+	KERNEL_TAG="$release_tag" kernel="$vendor/downloads/$release_tag"
+	for f in vmlinux-up.wasm vmlinux-smp.wasm; do
+		release_file "$f" || die "cannot fetch $f of $KERNEL_TAG"
+	done
+	KERNEL_UP_SHA256="$(release_sum vmlinux-up.wasm)" KERNEL_SMP_SHA256="$(release_sum vmlinux-smp.wasm)"
 
 	# The kernels where kernel/build.sh leaves its own (KOUT, KOUT_SMP), then
 	# its steps. datadisk fails without mke2fs, and with KW_SMP=1 base does
@@ -152,7 +139,7 @@ case "$mode" in
 		const wasm = fs.readFileSync(file), info = kernelInfo(wasm), have = new Set(sections(wasm).map((s) => s.name));
 		const lost = [INITRD_SECTION, CMDLINE_SECTION, DATADISK_SECTION, SMP_PATCH_SECTION].filter((s) => !have.has(s));
 		let error = lost.length ? `no ${lost.join(", ")} section` : "";
-		if (!error && info.abi !== Number(abi)) error = `its kernel has kwemu ABI ${info.abi}, kwemu/include/kw_emu.h ${abi}: pin a kernel release that has this one (base/release.sh --check)`;
+		if (!error && info.abi !== Number(abi)) error = `its kernel has kwemu ABI ${info.abi}, kwemu/include/kw_emu.h ${abi}: release the kernel first, or name a release that has this one in \$KERNEL_TAG`;
 		if (error) { console.error(`unkernel.wasm: ${error}`); process.exit(1); }
 		console.log(info.banner.trim());
 	' "$abi" "$root/kernel/tools/bundle.mjs" "$bundle")" || die "not a bundle to release"
@@ -197,31 +184,5 @@ case "$mode" in
 	! gh release view "$tag" >/dev/null 2>&1 || die "release $tag exists"
 	gh release create "$tag" "${files[@]/#/$out/}" "$out/base.json" --target "$commit" --latest=false --title "$tag" \
 		--notes "The base bundle ($id, Linux $linux, kwemu ABI $abi), built from $commit with the kernels of $kernel_tag. \`base.json\` lists each file's size and sha256, the base's id, the kernel's banner and the kernel release with its checksums."
-	;;
-
-# These releases are not marked latest, so go through the list.
---check)
-	for t in gh jq curl; do command -v "$t" >/dev/null || { echo "base/release.sh: $t not found" >&2; exit 2; }; done
-	repo="${KERNEL_URL#https://github.com/}"
-	list="$(gh api --paginate "repos/${repo%%/releases/*}/releases?per_page=100" \
-		--jq '.[] | select((.draft | not) and (.tag_name | startswith("kernel-v"))) | [.published_at, .tag_name] | @tsv')" || exit 2
-	latest="$(sort <<< "$list" | tail -1 | cut -f2)"
-	[ -n "$latest" ] || { echo "base/release.sh: no kernel-v* release" >&2; exit 2; }
-	if [ "$latest" = "$KERNEL_TAG" ]; then
-		echo "base/kernel.pin is the newest kernel release, $latest" >&2
-		exit 0
-	fi
-	lines="$(pin_lines "$latest")" || exit 2
-	echo "base/kernel.pin has $KERNEL_TAG, the newest kernel release is $latest; its lines:" >&2
-	echo "$lines"
-	exit 1
-	;;
-
---pin)
-	need curl jq
-	lines="$(pin_lines "$2")" || die "cannot read the kernel.json of $2"
-	write_pins "$root/base/kernel.pin" "$lines"
-	echo "base/kernel.pin has $2 now:"
-	echo "$lines"
 	;;
 esac

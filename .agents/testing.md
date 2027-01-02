@@ -179,10 +179,9 @@ component's runs its `release.sh` and then `publish-component.yml`: a GitHub
 release tagged `<component>-v<version>`, not marked latest. kwemu, graphics
 and the patched wasm-ld (when the kernel or the SDK is picked) run in
 parallel, kernel after kwemu and the linker, base after kernel, distros after
-graphics, the SDK after all. kernel, base and distros are built with the
-kwemu, kernel and graphics releases of the same commit when there are any (this run's,
-or an earlier one's), written into the checkout's pin file (`--pin`), else
-with the pinned ones; the run's summary prints the pins to commit. The steps
+graphics and base, the SDK after all. kernel, base and distros are built with the
+kwemu, kernel, base and graphics releases of the same commit when there are any (this run's,
+or an earlier one's), else with the newest ones; the plan names each. The steps
 the parts share (clang, Zig and Node, the wasm-ld, kernel tree and
 kernel build caches) are in `.github/actions/`.
 
@@ -240,29 +239,27 @@ before it publishes, and `kwemu/release.sh --build`, which builds
 and packs them with `kw_emu.h` and their index `kwemu.json` (version, commit,
 ABI, Zig version, each file's size, sha256 and build options), then
 `--reproduce` (a second build with empty caches must give the same files).
-`kernel/release.sh` links the one pinned in `kernel/kwemu.pin`;
+`kernel/release.sh` links the newest one (`KWEMU_TAG`: another);
 `kernel/build.sh` alone builds kwemu from source.
 
 `kernel-release.yml` runs `kernel/release.sh`:
-`--build` (both kernels from source with the libraries of the pinned kwemu
+`--build` (both kernels from source with the libraries of the kwemu
 release, refusing a kernel tree that is not what
-`kernel/patches/linux` makes, or another `kw_emu.h` than the pinned one) packs `vmlinux-up.wasm`,
+`kernel/patches/linux` makes, or another `kw_emu.h` than the release's) packs `vmlinux-up.wasm`,
 `vmlinux-smp.wasm`, their configurations and the index `kernel.json`
 (version, commit, ABI, Linux release, banner, tool versions, kwemu release, each file's size
 and sha256), and `--test` runs sdk-release.yml's kwtest and abitest steps on them.
-It warns when the pin is not the newest kwemu release (`--check`).
-`base/release.sh` bundles the one pinned in `base/kernel.pin`; sdk-release.yml
+`base/release.sh` bundles the newest one (`KERNEL_TAG`: another); sdk-release.yml
 builds the bundle's kernels, and their kwemu, from source.
 
 `base-release.yml` runs `base/release.sh`: `--build` (the base bundle with the
-kernels of the pinned kernel release, no kernel build; it must have the data
+kernels of the kernel release, no kernel build; it must have the data
 disk template, the SMP patch and this checkout's ABI) packs `unkernel.wasm`,
 the page's `unkernel-up.wasm` and `unkernel-smp.wasm`, each also gzipped
 (`web/scripts/page-assets.ts --base`), and the index `base.json` (`page.json`'s
 entries of the kernel, version, commit, kernel release, each file's size and
 sha256), and `--test` boots them to the base shell, on 1 and 2 CPUs, with a
-data disk. It warns when the pin is not the newest kernel release
-(`--check`). Nothing downloads it yet.
+data disk. `distros/release.sh` boots the images on the newest one.
 
 `graphics-release.yml` runs `graphics/release.sh --build`,
 which builds every artifact of `graphics/artifacts.ts` and the guest side
@@ -271,14 +268,13 @@ commit, each file's size and sha256). It runs no
 tests. `graphics/release.sh [OUT]` packs a local build the same way.
 
 `distros-release.yml` builds the distro images with no kernel
-build, on the release pinned in `distros/base.pin` and with the files of the
-pinned graphics release (`distros/graphics.pin`); nothing
-downloads them yet. It runs `distros/release.sh`: `--build` (with the check of
-`distros.json`), `--test` (boots each image on the pinned release: its id,
+build, on the bundle of the newest base release, with this checkout's SDK
+and the files of the newest graphics release (`BASE_TAG`, `GRAPHICS_TAG`:
+others); nothing downloads them yet. It runs `distros/release.sh`: `--build` (with the check of
+`distros.json`), `--test` (boots each image on that bundle: its id,
 the user, sudo) and `--reproduce` (a second build must give the same images;
 that build, `--again`, is a job of its own beside the first, on another
 runner, and a third job compares the two).
-Before the build it lists the pinned graphics guest tree
-(`distros/build.sh graphics`) and warns when that is not the newest graphics
-release (`graphics --check`). It does not run `pnpm test:distro`, which needs a bundle of
+Before the build it lists the graphics guest tree
+(`distros/build.sh graphics`). It does not run `pnpm test:distro`, which needs a bundle of
 the same commit; sdk-release.yml does.

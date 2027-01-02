@@ -105,7 +105,7 @@
 #   KWEMU_ID=text  what identifies the libraries of KWEMU and KWEMU_SMP when they are
 #                  not this checkout's: the build id hashes it instead of the kwemu
 #                  sources, the zig version, KWEMU_JIT and KWEMU_STATS. The same for both
-#                  kernels (kernel/release.sh: the pinned kwemu release and its checksums).
+#                  kernels (kernel/release.sh: a kwemu release and its checksums).
 #   KWEMU_JIT=0    build those libraries without the JIT tier (-Dkwemu-jit=false; the
 #                  kernel then imports no unkernel.kw_host_jit_*; ignored with KWEMU=).
 #                  Default 1
@@ -576,7 +576,7 @@ build_datadisk() {
 	rm -f "$img" "$conf"
 }
 # build_distros [NAME...]: the images carry the graphics layer's files of
-# this checkout, not of the release distros/graphics.pin names.
+# this checkout, not of a graphics release.
 build_distros() {
 	if [ -z "${KW_GRAPHICS:-}" ]; then
 		export KW_GRAPHICS="$build/graphics-guest"
