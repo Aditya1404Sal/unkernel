@@ -140,6 +140,6 @@ if (dumpCapsets && res.dump) {
 }
 delete res.dump;
 console.log(JSON.stringify(res, (k, v) => (k === 'extensions' ? v.join(' ') : v), 2));
-console.log(res.ok ? `PASS: loaded, initialised on WebGL2, answered GET_CAPS2 and GET_CAPSET, answered a busy wait ahead and parked a second, served two inline clients, drove virgl.Renderer, drove virgl.gpu (virtio-gpu), set the capset profile of snapshot sessions${res.profile?.saved ? ` (and covers the one of ${res.profile.saved.from})` : ''}, saved a renderer's guest state and restored it (KWGPU1, ${res.snapshot.save.bytes} bytes)${res.stages.transfer ? '' : ' (the plain TRANSFER_PUT/GET probe failed)'}`
+console.log(res.ok ? `PASS: loaded, initialised on WebGL2, answered GET_CAPS2 and GET_CAPSET, answered a busy wait ahead and parked a second, served two inline clients, drove virgl.Renderer, drove virgl.gpu (virtio-gpu), set the capset profile of snapshot sessions${res.profile?.saved ? ` (and covers the one of ${res.profile.saved.from})` : ''}, saved a renderer's guest state and restored it (KWGPU1, ${res.snapshot.save.bytes} bytes), did so for a texture of every sampler format (${res.formats.saved.length} exactly, ${res.formats.cleared.length} cleared, ${res.formats.refused.length} refused)${res.stages.transfer ? '' : ' (the plain TRANSFER_PUT/GET probe failed)'}`
   : `FAIL: ${res.error || 'see stages'}`);
 process.exit(res.ok ? 0 : 1);

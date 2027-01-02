@@ -625,8 +625,8 @@ async function main() {
   // as saved. S then refuses to save (an open vtest client, an
   // active query, an ended one whose result is not asked for yet and a
   // query result still to come: EBUSY; a context in error and a lost WebGL
-  // context: EIO; a compressed texture, which WebGL2 cannot read back, and
-  // one of a subsampled format, whose transfers vrend cannot do: ENOTSUP).
+  // context: EIO; a texture of a subsampled format, whose transfers vrend
+  // cannot do: ENOTSUP).
   stage('snapshot');
   const sn = out.snapshot = {};
   const session = async (tag) => {
@@ -990,12 +990,6 @@ async function main() {
   sn.inError = S.g.save().code;
   code ||= S.g.command(vcmd(0x201, 2, []));
   sn.inErrorGone = S.g.save().code;
-  code ||= S.g.command(vcmd(0x204, 1, [21, T2D, 269, SV, 8, 8, 1, 1, 0, 0, 0])); // ETC2_RGB8
-  const logAt = out.log.length;
-  sn.compressed = S.g.save().code;
-  sn.compressedLine = out.log.slice(logAt).find((l) => l.startsWith('[3] kw_virgl') && l.includes('ETC2_RGB8')) || null;
-  code ||= S.g.command(vcmd(0x102, 0, [21]));
-  sn.compressedGone = S.g.save().code;
   sn.blockRefused = [];
   for (const f of sn.blockFormats) {
     const at = out.log.length;
@@ -1013,10 +1007,173 @@ async function main() {
   if (sn.busyClient !== -16 || sn.busyQuery !== -16 || sn.queryEnded.code !== -16 || !sn.queryEnded.line || qp.code !== -16 || !qp.line || qp.after !== 0 ||
       qs.state !== 1 || qs.size !== 4 || qs.result !== 0 || nb3.save !== -16 || !nb3.line || !nb3.cleared || nb3.ctx1 !== 0 || nb3.ctx1Tainted || nb3.gone !== 0 ||
       ngl.available !== null || ngl.error !== 0x502 ||
-      sn.inError !== -5 || sn.inErrorGone !== 0 || sn.compressed !== -95 || !sn.compressedLine || sn.compressedGone !== 0 ||
-      sn.blockRefused.some((r) => r.code !== -95 || !r.named || r.gone !== 0) || sn.lost !== -5)
-    throw new Error(`snapshot: refused saves ${JSON.stringify(sn)}, expected -16 with a vtest client open, -16 with a query begun, -16 once it ended (named), -16 with its result pending (named) and 0 from a later task, resource 18 DONE with result 0, a query never begun: -16 (its result pending, named), the check's GL error cleared and context 1 clean, 0 once its context is gone, WebGL's null and INVALID_OPERATION for it, -5 with a context in error, 0 once it is gone, -95 with an ETC2_RGB8 texture (named), 0 once it is gone, -95 with a texture in a format of other blocks (named), 0 once it is gone, -5 with the WebGL context lost`);
+      sn.inError !== -5 || sn.inErrorGone !== 0 || sn.blockRefused.some((r) => r.code !== -95 || !r.named || r.gone !== 0) || sn.lost !== -5)
+    throw new Error(`snapshot: refused saves ${JSON.stringify(sn)}, expected -16 with a vtest client open, -16 with a query begun, -16 once it ended (named), -16 with its result pending (named) and 0 from a later task, resource 18 DONE with result 0, a query never begun: -16 (its result pending, named), the check's GL error cleared and context 1 clean, 0 once its context is gone, WebGL's null and INVALID_OPERATION for it, -5 with a context in error, 0 once it is gone, -95 with a texture in a format of other blocks (named), 0 once it is gone, -5 with the WebGL context lost`);
   out.stages.snapshot = true;
+
+  // every sampler format of the profile (capset 1's v1.sampler, dwords 1-16)
+  // through a save and a restore, each by what a save makes of it alone: its
+  // content, CLEARED (depth, stencil) or refused. Then every format that
+  // saves, in one renderer F: a 2D array of two layers and four levels; for
+  // those WebGL2 or the profile does not read back also a cube map, an array of six
+  // layers (vrend keeps a cube map beside it), a 3D texture (not
+  // compressed) and an array that was written whole, then in part, then by
+  // RESOURCE_COPY_REGION. Restored in G, each holds the bytes it was given
+  // (TRANSFER_FROM_HOST_3D), and a draw that fetches every texel of the GL
+  // texture itself gives what it gave in F.
+  stage('formats');
+  const fm = out.formats = { saved: [], cleared: [], refused: [], differ: [] };
+  const F = await session('6'), G = await session('7');
+  const DEPTH = new Set([16, 17, 18, 20, 21, 126]); // Z16, Z32, Z32F, S8Z24, Z24X8, Z32F_S8X24
+  const svMask = words(F.g.capset(1).data).slice(1, 17);
+  const svFormats = [];
+  for (let f = 1; f < 512; f++) if (svMask[f >> 5] >>> (f & 31) & 1) svFormats.push(f);
+  code = F.g.command(vcmd(0x200, 1, [0, 0, ...new Uint32Array(16)]));
+  for (const f of svFormats) {
+    code ||= F.g.command(vcmd(0x204, 1, [9, T2D, f, DEPTH.has(f) ? SV | DS : SV, 8, 8, 1, 1, 0, 0, 0]));
+    const r = F.g.save().code;
+    fm[r ? 'refused' : F.g.snapStats().cleared ? 'cleared' : 'saved'].push(f);
+    if (r && r !== -95) throw new Error(`formats: save() with a texture in format ${f} gave ${r}`);
+    code ||= F.g.command(vcmd(0x102, 0, [9]));
+  }
+  const fspecs = [], made = new Map();
+  for (const f of [...fm.saved, ...fm.cleared]) {
+    fspecs.push([1000 + f, T2DA, f, DEPTH.has(f) ? SV | DS : SV, 8, 8, 1, 2, 3, 0, 0]);
+    if (DEPTH.has(f) || rbMask[f >> 5] >>> (f & 31) & 1) continue;
+    fspecs.push([2000 + f, T2DA, f, SV, 8, 8, 1, 2, 3, 0, 0], [3000 + f, CUBE, f, SV, 8, 8, 1, 6, 1, 0, 0],
+      [4000 + f, T2DA, f, SV, 8, 8, 1, 6, 1, 0, 0]);
+    if ((F.g.format(f) & 0xffff) === 0x101) fspecs.push([5000 + f, T3D, f, SV, 8, 8, 4, 1, 1, 0, 0]);
+  }
+  // any bytes, NaNs, -128 and RGB9E5's spare encodings included
+  const noise = (seed, n) => {
+    const b = new Uint8Array(n);
+    let x = Math.imul(seed, 2654435761) >>> 0;
+    for (let i = 0; i < n; i++) { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; b[i] = x >>> 24; }
+    return b;
+  };
+  // the 4x4 texels at (x, y) of 8x8 ones, out of or into the packed bytes B
+  const quarter = (f, b, x, y, put) => {
+    const k = F.g.format(f), bw = k & 0xff, bh = (k >> 8) & 0xff, bytes = (k >> 16) & 0xff, row = 4 / bw * bytes;
+    const part = put || new Uint8Array(row * 4 / bh);
+    for (let r = 0; r < 4 / bh; r++) {
+      const at = (y / bh + r) * 8 / bw * bytes + x / bw * bytes;
+      if (put) b.set(put.subarray(r * row, (r + 1) * row), at);
+      else part.set(b.subarray(at, at + row), r * row);
+    }
+    return part;
+  };
+  code ||= make(F.g, fspecs);
+  for (const s of fspecs) {
+    const f = s[2];
+    if (DEPTH.has(f)) continue;
+    for (const p of pieces(s)) {
+      const b = FLOATS.has(f) ? specials(f, p[4] * p[5]) : noise(seedOf(s, p), p[4] * p[5]);
+      made.set(key(s, p), b);
+      code ||= xfer(F.g, 0x205, 1, s[0], p, b);
+    }
+    if (Math.floor(s[0] / 1000) !== 2) continue;
+    // (4, 0) of layer 1 from the guest, (4, 4) of layer 0 from 1000 + f's (0, 4) of layer 1
+    const part = noise(f, quarter(f, made.get(`${s[0]}/0/1`), 4, 0).length);
+    quarter(f, made.get(`${s[0]}/0/1`), 4, 0, part);
+    code ||= F.g.command(vcmd(0x205, 1, [4, 0, 1, 4, 4, 1, 0, 0, s[0], 0, part.length / (4 / ((F.g.format(f) >> 8) & 0xff)), part.length]), part);
+    quarter(f, made.get(`${s[0]}/0/0`), 4, 4, quarter(f, made.get(`${1000 + f}/0/1`), 0, 4));
+    code ||= submit3d(F.g, 1, [CMD0(17, 0, 13), s[0], 0, 4, 4, 0, 1000 + f, 0, 0, 4, 1, 4, 4, 1]);
+  }
+  if (code) throw new Error(`formats: instance 6: command answered 0x${code.toString(16)}`);
+  const fsaved = F.g.save();
+  fm.save = fsaved.code;
+  if (fsaved.code) throw new Error(`formats: save() gave ${fsaved.code}`);
+  code = make(G.g, fspecs);
+  fm.restore = G.g.restore(fsaved.data);
+  if (code || fm.restore) throw new Error(`formats: restore() gave ${fm.restore} (make 0x${code.toString(16)})`);
+  for (const I of [F, G]) for (const s of fspecs) if (!DEPTH.has(s[2])) for (const p of pieces(s)) {
+    const b = back(I.g, s, p), want = made.get(key(s, p));
+    if (b.some((x, i) => x !== want[i])) fm.differ.push(`[${I.tag}] ${key(s, p)} bytes`);
+  }
+  // every texel of texture S, fetched in a draw into 32-bit channels: the
+  // bytes, or null when no sampler type takes the texture
+  const fetchAll = (I, s) => {
+    const glx = I.gl, t = I.g.info(s[0]).texture, dim = s[1] === T2DA ? ['2DArray', glx.TEXTURE_2D_ARRAY] : s[1] === T3D ? ['3D', glx.TEXTURE_3D] : ['Cube', glx.TEXTURE_CUBE_MAP];
+    I.programs ||= new Map();
+    for (const c of [glx.BLEND, glx.SCISSOR_TEST, glx.CULL_FACE, glx.DEPTH_TEST, glx.STENCIL_TEST, glx.RASTERIZER_DISCARD]) glx.disable(c);
+    glx.colorMask(true, true, true, true);
+    glx.bindVertexArray(null);
+    glx.bindBuffer(glx.PIXEL_PACK_BUFFER, null);
+    glx.activeTexture(glx.TEXTURE0);
+    const smp = I.sampler ||= glx.createSampler();
+    glx.samplerParameteri(smp, glx.TEXTURE_MIN_FILTER, glx.NEAREST_MIPMAP_NEAREST);
+    glx.samplerParameteri(smp, glx.TEXTURE_MAG_FILTER, glx.NEAREST);
+    glx.bindSampler(0, smp);
+    while (glx.getError());
+    for (const [pre, ifmt, fmt, type, A] of [['', glx.RGBA32F, glx.RGBA, glx.FLOAT, Float32Array], ['i', glx.RGBA32I, glx.RGBA_INTEGER, glx.INT, Int32Array],
+      ['u', glx.RGBA32UI, glx.RGBA_INTEGER, glx.UNSIGNED_INT, Uint32Array]]) {
+      const name = pre + dim[0];
+      let pg = I.programs.get(name);
+      if (!pg) {
+        pg = glx.createProgram();
+        const cube = `vec2 q = (floor(gl_FragCoord.xy) + 0.5) / size * 2.0 - 1.0;
+          vec3 d = z == 0 ? vec3(1, -q.y, -q.x) : z == 1 ? vec3(-1, -q.y, q.x) : z == 2 ? vec3(q.x, 1, q.y) : z == 3 ? vec3(q.x, -1, -q.y) : z == 4 ? vec3(q.x, -q.y, 1) : vec3(-q.x, -q.y, -1);
+          o = textureLod(t, d, float(lod));`;
+        for (const [kind, text] of [[glx.VERTEX_SHADER, '#version 300 es\nvoid main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); }'],
+          [glx.FRAGMENT_SHADER, `#version 300 es\nprecision highp float; precision highp int; precision highp ${pre}sampler${dim[0]};
+          uniform ${pre}sampler${dim[0]} t; uniform int lod, z; uniform float size; out ${pre}vec4 o;
+          void main() { ${s[1] === CUBE ? cube : 'o = texelFetch(t, ivec3(ivec2(gl_FragCoord.xy), z), lod);'} }`]]) {
+          const sh = glx.createShader(kind);
+          glx.shaderSource(sh, text);
+          glx.compileShader(sh);
+          glx.attachShader(pg, sh);
+        }
+        glx.linkProgram(pg);
+        if (!glx.getProgramParameter(pg, glx.LINK_STATUS)) throw new Error(`formats: ${name}: ${glx.getProgramInfoLog(pg)}`);
+        I.programs.set(name, pg);
+      }
+      const target = glx.createTexture(), fb = glx.createFramebuffer(), got = [];
+      glx.bindTexture(glx.TEXTURE_2D, target);
+      glx.texStorage2D(glx.TEXTURE_2D, 1, ifmt, 8, 8);
+      glx.bindTexture(glx.TEXTURE_2D, null);
+      glx.bindFramebuffer(glx.FRAMEBUFFER, fb);
+      glx.framebufferTexture2D(glx.FRAMEBUFFER, glx.COLOR_ATTACHMENT0, glx.TEXTURE_2D, target, 0);
+      glx.drawBuffers([glx.COLOR_ATTACHMENT0]);
+      glx.useProgram(pg);
+      glx.bindTexture(dim[1], t);
+      let e = glx.getError();
+      for (const [l, z, w, h] of pieces(s)) {
+        glx.viewport(0, 0, w, h);
+        glx.uniform1i(glx.getUniformLocation(pg, 'lod'), l);
+        glx.uniform1i(glx.getUniformLocation(pg, 'z'), z);
+        glx.uniform1f(glx.getUniformLocation(pg, 'size'), w);
+        glx.drawArrays(glx.TRIANGLES, 0, 3);
+        const px = new A(w * h * 4);
+        glx.readPixels(0, 0, w, h, fmt, type, px);
+        e ||= glx.getError();
+        got.push(new Uint8Array(px.buffer));
+        if (e) break;
+      }
+      glx.bindTexture(dim[1], null);
+      glx.deleteFramebuffer(fb);
+      glx.deleteTexture(target);
+      if (!e) return got;
+    }
+    return null;
+  };
+  fm.fetched = 0;
+  for (const s of fspecs) {
+    const a = fetchAll(F, s), b = fetchAll(G, s);
+    if (!a || !b) { fm.differ.push(`${s[0]} not fetched`); continue; }
+    fm.fetched++;
+    a.forEach((x, i) => { if (x.some((v, j) => v !== b[i][j])) fm.differ.push(`${s[0]} piece ${i} texels`); });
+    // texels were there to compare; a CLEARED texture's are one value (the
+    // browser's for a new depth texture: 1.0 on SwiftShader)
+    const first = a[0], texel = first.slice(0, 16).join();
+    let others = 0;
+    for (let i = 16; i < first.length; i += 16) others += first.slice(i, i + 16).join() !== texel;
+    if (DEPTH.has(s[2]) ? others : !others) fm.differ.push(`${s[0]} holds ${others ? 'more than' : 'only'} one value`);
+  }
+  for (const I of [F, G]) I.gl.getExtension('WEBGL_lose_context').loseContext();
+  if (fm.differ.length) throw new Error(`formats: contents differ: ${fm.differ.slice(0, 12).join(', ')} (${fm.differ.length})`);
+  if (fm.saved.length + fm.cleared.length + fm.refused.length !== 89 || fm.cleared.length !== DEPTH.size || fm.refused.join() !== String(227))
+    throw new Error(`formats: ${JSON.stringify(fm)}, expected 82 saved, 6 cleared and only R8G8_R8B8_422_UNORM (227) refused`);
+  out.stages.formats = true;
   delete out.running;
   out.ok = true;
 }

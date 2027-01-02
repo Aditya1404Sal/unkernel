@@ -169,8 +169,8 @@ const char *kw_vgpu_build_id(void);
 // layout is in graphics/.agents/gl.md). Every failure names its cause on stderr.
 //
 // Write the journals and every resource's content into a KWGPU1 blob:
-// buffers and colour textures the profile reads back exactly, per level,
-// layer and face; depth, stencil and multisample resources CLEARED (no
+// buffers and colour textures in the profile's formats (those WebGL2 cannot
+// read from the uploads vrend keeps of them), per level, layer and face; depth, stencil and multisample resources CLEARED (no
 // content: a restore makes them as new, WebGL2's zeros, so what they held
 // at the save is lost). 0; -KW_VGPU_EBUSY (an active query or
 // transform feedback, a query ended whose result was not asked for yet, a

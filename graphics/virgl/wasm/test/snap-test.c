@@ -52,6 +52,10 @@ bool vrend_renderer_context_in_error(uint32_t ctx)
 	return false;
 }
 
+void vrend_renderer_keep_uploads(void)
+{
+}
+
 const unsigned char *glGetString(unsigned name)
 {
 	(void)name;

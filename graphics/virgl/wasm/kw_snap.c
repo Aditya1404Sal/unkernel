@@ -46,8 +46,9 @@
 #error "KW_VGPU_BUILD_ID: graphics/virgl/wasm/build.sh defines it"
 #endif
 
-// virglrenderer patch 31
+// virglrenderer patches 31 and 34
 bool vrend_renderer_context_in_error(uint32_t ctx_id);
+void vrend_renderer_keep_uploads(void);
 
 static uint32_t profile;  // KW_VGPU_PROFILE_*
 static bool started;      // a capset was given or a context or resource made
@@ -262,6 +263,9 @@ EMSCRIPTEN_KEEPALIVE int kw_vgpu_set_profile(uint32_t p)
 	if (started)
 		return -KW_VGPU_EBUSY;
 	profile = p;
+	// what res_kind counts on for the formats WebGL2 reads nothing back from
+	if (p != KW_VGPU_PROFILE_NONE)
+		vrend_renderer_keep_uploads();
 	return 0;
 }
 
@@ -932,11 +936,13 @@ static const char *format_name(uint32_t format)
 }
 
 // vrend keeps a subsampled format (R8G8_R8B8_422: 2x1 blocks) as RGBA8 a
-// pixel, so the guest's transfers of one fail: no exact path
-static bool pixel_blocks(uint32_t format)
+// pixel, so the guest's transfers of one fail: no exact path. Compressed
+// blocks it keeps as they are.
+static bool exact_blocks(uint32_t format)
 {
-	return util_format_get_blockwidth((enum pipe_format)format) == 1 &&
-	       util_format_get_blockheight((enum pipe_format)format) == 1;
+	return util_format_is_compressed((enum pipe_format)format) ||
+	       (util_format_get_blockwidth((enum pipe_format)format) == 1 &&
+		util_format_get_blockheight((enum pipe_format)format) == 1);
 }
 
 // --- the kinds and the pieces ---
@@ -958,9 +964,13 @@ static bool res_cleared(const res_args *a)
 }
 
 // What a save does with resource A: KIND_CONTENT or KIND_CLEARED; -1 when it
-// cannot be saved exactly (named on stderr). READBACK: the formats the
-// profiled capset says read back (vrend's VIRGL_TEXTURE_CAN_READBACK).
-static int res_kind(const res_args *a, const struct virgl_supported_format_mask *readback)
+// cannot be saved exactly (named on stderr). CAPS, the profiled capset: a
+// transfer from the host gives the bytes of the formats it says read back
+// (vrend's VIRGL_TEXTURE_CAN_READBACK) and of its other sampler formats: by
+// ReadPixels where vrend renders to them (B10G10R10A2 and X2, kept off
+// vrend's readback list for the channel order, which the same transfer's way
+// back undoes), else as they were uploaded (vrend_renderer_keep_uploads).
+static int res_kind(const res_args *a, const struct virgl_caps_v2 *caps)
 {
 	if (a->target == PIPE_BUFFER)
 		return KIND_CONTENT;
@@ -971,12 +981,14 @@ static int res_kind(const res_args *a, const struct virgl_supported_format_mask 
 			a->handle, a->target, a->last_level + 1);
 		return -1;
 	}
-	if (!format_known(a->format) || !(readback->bitmask[a->format / 32] >> (a->format % 32) & 1)) {
-		fprintf(stderr, "kw_virgl: save: resource %u is in %s (%u), which the profile does not read back: not saved approximately\n",
+	if (!format_known(a->format) ||
+	    !((caps->supported_readback_formats.bitmask[a->format / 32] | caps->v1.sampler.bitmask[a->format / 32]) >>
+	      (a->format % 32) & 1)) {
+		fprintf(stderr, "kw_virgl: save: resource %u is in %s (%u), which the profile neither reads back nor samples: not saved approximately\n",
 			a->handle, format_name(a->format), a->format);
 		return -1;
 	}
-	if (!pixel_blocks(a->format)) {
+	if (!exact_blocks(a->format)) {
 		fprintf(stderr, "kw_virgl: save: resource %u is in %s (%u), whose blocks vrend's transfers do not keep: not saved approximately\n",
 			a->handle, format_name(a->format), a->format);
 		return -1;
@@ -1208,7 +1220,7 @@ EMSCRIPTEN_KEEPALIVE int kw_vgpu_save(void)
 	}
 	for (uint32_t i = 0; i < nres; i++) {
 		const res_args *a = resources.vals[map_find(&resources, res[i])];
-		int kind = res_kind(a, &caps2.v2.supported_readback_formats);
+		int kind = res_kind(a, &caps2.v2);
 		struct piece p;
 
 		if (kind < 0) {
@@ -1340,7 +1352,7 @@ EMSCRIPTEN_KEEPALIVE int kw_vgpu_save(void)
 	kw_vgpu_host_errors("save: before its readbacks, from the capset probes; its resources number", nres);
 	for (uint32_t i = 0; i < nres; i++) {
 		const res_args *a = resources.vals[map_find(&resources, res[i])];
-		int kind = res_kind(a, &caps2.v2.supported_readback_formats);
+		int kind = res_kind(a, &caps2.v2);
 		struct piece p;
 
 		memcpy(blob + at, a, 44);
@@ -1550,7 +1562,7 @@ static int blob_parse(const uint8_t *b, uint32_t len, struct blob_ctx **pc, stru
 		}
 		if (x->a.target != PIPE_BUFFER &&
 		    (!is_texture(x->a.target) || x->a.last_level >= MAX_LEVELS ||
-		     !util_format_get_blocksize((enum pipe_format)x->a.format) || !pixel_blocks(x->a.format)))
+		     !util_format_get_blocksize((enum pipe_format)x->a.format) || !exact_blocks(x->a.format)))
 			BAD("a resource no save makes");
 		if (x->npieces != res_pieces(&x->a))
 			BAD("a resource with other pieces");

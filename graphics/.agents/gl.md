@@ -354,6 +354,10 @@ In order, each with its reason in the commit message:
     takes the result from the query's buffer, when its state says DONE, and
     never asks GL, which has none (WebGL: INVALID_OPERATION at every draw).
     Such is every query a restore made again (Save and restore, below).
+34. `vrend_renderer_keep_uploads()`: the bytes uploaded to textures that the
+    host cannot read back are kept, for snapshot sessions; reads of such a
+    texture and copies between two of them use them (Save and restore,
+    below).
 
 ## Single GL context
 
@@ -1524,9 +1528,9 @@ and, by kind:
 | Kind | Saved |
 | --- | --- |
 | buffers, any bind (those vrend keeps in host memory too: `VIRGL_BIND_CUSTOM`, where query results go) | CONTENT: the bytes |
-| colour textures, 2D, RECT, 2D array, cube and 3D, in a format the profiled capset 2 says reads back (`supported_readback_formats`: vrend's `VIRGL_TEXTURE_CAN_READBACK` and the profile's list) | CONTENT: per level, per array layer, cube face (+X, -X, +Y, -Y, +Z, -Z) or 3D slice |
+| colour textures, 2D, RECT, 2D array, cube and 3D, in a format the profiled capset 2 says reads back (`supported_readback_formats`: vrend's `VIRGL_TEXTURE_CAN_READBACK` and the profile's list) or the profile samples, but R8G8_R8B8_422_UNORM. B10G10R10A2 and B10G10R10X2 UNORM read back through ReadPixels too (vrend keeps them off the readback list). WebGL2 reads none of the ETC2, SNORM, R9G9B9E5 and R32G32B32 ones: their bytes come from vrend's copy of the uploads (patch 34, below) | CONTENT: per level, per array layer, cube face (+X, -X, +Y, -Y, +Z, -Z) or 3D slice |
 | textures in a depth or stencil format, multisample resources (`nr_samples` above 1) | CLEARED: no content (WebGL2 reads none of them back exactly: `readPixels` reads colour only, WebGL2 cannot sample stencil, a multisample buffer reads only through a resolve). A restore makes them as new, so they hold WebGL2's zeros: depth 0.0, stencil 0, every sample 0. Known limits, below, says what that loses |
-| anything else: 1D, 1D array and cube array textures (GLES has none; vrend makes 1D ones 2D), more than 16 levels, a format that does not read back (WebGL2 reads no compressed format back), a format whose blocks are not a pixel (R8G8_R8B8_422_UNORM, which the readback list has: vrend keeps it as RGBA8 a pixel, so the guest's own TRANSFER_TO_HOST of a 2x1-block row fails, GL_INVALID_OPERATION) | the save fails, -95, with the resource and its format named. Nothing is saved approximately: a format comes in with its own exact path when a test needs it |
+| anything else: 1D, 1D array and cube array textures (GLES has none; vrend makes 1D ones 2D), more than 16 levels, a format outside the profile's lists, a format whose blocks are not a pixel (R8G8_R8B8_422_UNORM, which the readback list has: vrend keeps it as RGBA8 a pixel, so the guest's own TRANSFER_TO_HOST of a 2x1-block row fails, GL_INVALID_OPERATION) | the save fails, -95, with the resource and its format named. Nothing is saved approximately: a format comes in with its own exact path when a test needs it |
 
 Contents move through vrend's own transfer path on context 0, the guest's
 TRANSFER_FROM_HOST_3D and TRANSFER_TO_HOST_3D (and `kw_vgpu_read`'s): a
@@ -1548,6 +1552,25 @@ each value in each channel (R11G11B10, without a sign: denormals, Inf and
 NaNs with the high or the low mantissa bit, per channel): every bit comes
 back on both, so no float format is refused. The list's 62nd format,
 R8G8_R8B8_422_UNORM, is refused (the table above).
+
+**Textures WebGL2 cannot read.** `kw_vgpu_set_profile` turns on
+`vrend_renderer_keep_uploads()` (patch 34): vrend keeps the bytes of every
+texture in a format it cannot render to (not depth or stencil) as they are
+uploaded, each level's layers packed, in the module's memory (a snapshot
+session pays such a texture's size once more there, from its first upload;
+other sessions nothing). Transfers from the host give these bytes, and a
+RESOURCE_COPY_REGION between two such textures is an upload of them. They
+are what the GL texture was given, bit for bit, because on WebGL2, which
+has no `glCopyImageSubData`, nothing but an upload writes such a texture.
+The read-back after a restore's uploads compares this copy, not the GL
+texture. When the memory for a copy runs out, the upload still goes to GL
+and a save fails, -5, naming the texture. `check.mjs`, stage formats
+(2027-01-02, on SwiftShader only), takes each of the 89 sampler formats
+through a save and a restore: 82 come back exactly (2D arrays with mips;
+for the 21 that are not in the readback list also cube maps, arrays of six
+layers, 3D textures of the uncompressed ones, and arrays written in part
+and by a copy), by their bytes and by a draw that fetches every texel
+before and after; 6 are CLEARED; R8G8_R8B8_422_UNORM is refused.
 
 **A save refuses**, in this order: no renderer, -19; no profile, -95; the
 WebGL context lost, a table record lost (`kw_snap_lost()`), a context
@@ -2307,19 +2330,11 @@ about):
   block) fail on a host that reports less. One phone is measured (Adreno
   640, Chrome 158 on Android, 2026-12-06) and profile 1 is lowered to it;
   other phone GPUs (Mali, PowerVR, Xclipse) are not.
-- Formats profile 1 offers that no save keeps (`kw_snap.c`'s sampler list
-  against `res_kind`; Save and restore): 22 of its 89 sampler formats. The
-  ten compressed ones (ETC2); eleven uncompressed ones not in the readback list (R8, R8G8,
-  R8G8B8A8, R8G8B8X8 and L8 SNORM; R9G9B9E5_FLOAT; R32G32B32 FLOAT, UINT and
-  SINT; B10G10R10A2 and B10G10R10X2 UNORM); and R8G8_R8B8_422_UNORM. A save
-  refuses, -95, while one texture in such a format lives. ETC2 is mandatory
-  in OpenGL ES 3.0 and a 10-bit BGRA config a likely pick, so a guest's
-  apps may meet it first; an app's ETC2 textures are not measured. The choice (mask them
-  out of the profile, where Mesa then decompresses ETC2 itself, to be
-  confirmed by a run; add exact paths; or keep the refusal) is made before
-  the first public snapshot, together with the Windows and Linux capset
-  dumps above, because both change profile 1's lists, which a public
-  snapshot then pins by its build id (another build refuses it, ESTALE).
+- The one format profile 1 offers that no save keeps (Save and restore):
+  R8G8_R8B8_422_UNORM, whose transfers vrend cannot do. A save refuses,
+  -95, while one texture in it lives. The memory that the kept uploads of
+  compressed and other unreadable textures take is not measured with a
+  real app.
 - Large saves (`GPU_POINT_MS`; The machine): worker mode refuses a save
   whose renderer read-back outlasts the snapshot point's 5000 ms, on every
   try and with a full read-back each time; inline lets a late save win.

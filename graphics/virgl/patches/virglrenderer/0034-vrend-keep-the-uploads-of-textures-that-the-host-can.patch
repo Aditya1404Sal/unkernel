@@ -1,0 +1,255 @@
+From a293023dca13a631124456211cddcbd37773dcb7 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Sat, 2 Jan 2027 15:16:15 +0000
+Subject: [PATCH] vrend: keep the uploads of textures that the host cannot read
+ back
+
+On GLES a texture in a format that cannot be rendered to (compressed,
+snorm, RGB9_E5, three 32-bit channels) is never read: a transfer from the
+host succeeds only into the resource's own guest memory, which it takes
+to hold the bytes still, and a copy between two such textures reads
+that memory too.
+
+vrend_renderer_keep_uploads() makes vrend keep the bytes of such
+textures as they are uploaded, every level and layer packed. Transfers
+from the host and copies then come from them. They are exact: without
+glCopyImageSubData nothing but an upload writes such a texture. Off by
+default, as it costs the textures' size in memory. An embedder that
+saves a renderer's state turns it on.
+---
+ src/vrend/vrend_renderer.c | 153 +++++++++++++++++++++++++++++++++++++
+ src/vrend/vrend_renderer.h |  11 +++
+ 2 files changed, 164 insertions(+)
+
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index a22b9bf..ada8704 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -10334,6 +10334,8 @@ vrend_renderer_resource_create(const struct vrend_renderer_resource_create_args
+ 
+ void vrend_renderer_resource_destroy(struct vrend_resource *res)
+ {
++   free(res->uploads);
++
+    if (has_bit(res->storage_bits, VREND_STORAGE_GL_TEXTURE)) {
+       glDeleteTextures(1, &res->gl_id);
+       if (res->srgb.other_id)
+@@ -10711,6 +10713,101 @@ static void vrend_collapse_data_r16g16b16x16(uint64_t size, void *data) {
+    }
+ }
+ 
++static bool keep_uploads;
++
++void vrend_renderer_keep_uploads(void)
++{
++   keep_uploads = true;
++}
++
++static bool vrend_keeps_uploads(const struct vrend_resource *res)
++{
++   return keep_uploads && vrend_state.use_gles &&
++          has_bit(res->storage_bits, VREND_STORAGE_GL_TEXTURE) &&
++          !has_bit(res->storage_bits, VREND_STORAGE_EGL_IMAGE) &&
++          res->base.nr_samples <= 1 && !vrend_format_is_ds(res->base.format) &&
++          !vrend_format_can_render(res->base.format);
++}
++
++/* where LEVEL starts in res->uploads (last_level + 1: the whole size), and
++ * the bytes of one of its layers */
++static uint64_t vrend_uploads_level(const struct vrend_resource *res, uint32_t level,
++                                    uint64_t *layer_size)
++{
++   uint64_t at = 0;
++
++   for (uint32_t l = 0;; l++) {
++      *layer_size = (uint64_t)util_format_get_nblocks(res->base.format,
++                                                      u_minify(res->base.width0, l),
++                                                      u_minify(res->base.height0, l)) *
++                    util_format_get_blocksize(res->base.format);
++      if (l == level)
++         return at;
++      at += *layer_size * (res->base.target == PIPE_TEXTURE_3D ? u_minify(res->base.depth0, l) :
++                                                                 res->base.array_size);
++   }
++}
++
++/* A transfer's box (inside the resource) between IOV and res->uploads, rows
++ * as the guest has them. 0, or -1 when the bytes were lost. */
++static int vrend_uploads_transfer(struct vrend_resource *res,
++                                  const struct iovec *iov, int num_iovs,
++                                  const struct vrend_transfer_info *info, bool write)
++{
++   const enum virgl_formats format = res->base.format;
++   const uint32_t bw = util_format_get_blockwidth(format), bh = util_format_get_blockheight(format);
++   const uint32_t size = util_format_get_blocksize(format);
++   const struct pipe_box *box = info->box;
++   const uint32_t level_w = u_minify(res->base.width0, info->level);
++   const uint32_t level_h = u_minify(res->base.height0, info->level);
++   const uint32_t level_row = util_format_get_nblocksx(format, level_w) * size;
++   const uint32_t row = util_format_get_nblocksx(format, box->width) * size;
++   const uint32_t rows = util_format_get_nblocksy(format, box->height);
++   const uint32_t stride = info->stride ? info->stride : level_row;
++   const uint32_t layer_stride = info->layer_stride ? info->layer_stride :
++                                 util_format_get_2d_size(format, stride, level_h);
++   uint64_t layer_size, at;
++
++   /* part of a block: GL takes no such box */
++   if (box->x % bw || box->y % bh ||
++       (box->width % bw && box->x + box->width != (int)level_w) ||
++       (box->height % bh && box->y + box->height != (int)level_h))
++      return write ? 0 : -1;
++
++   if (res->uploads_lost)
++      return -1;
++   if (write && !res->uploads) {
++      at = vrend_uploads_level(res, res->base.last_level + 1, &layer_size);
++      res->uploads = at > SIZE_MAX ? NULL : calloc(1, at);
++      if (!res->uploads) {
++         virgl_error("No memory to keep the %" PRIu64 " bytes of a texture\n", at);
++         res->uploads_lost = true;
++         return -1;
++      }
++   }
++
++   at = vrend_uploads_level(res, info->level, &layer_size);
++   for (int z = 0; z < box->depth; z++) {
++      for (uint32_t y = 0; y < rows; y++) {
++         const uint64_t offset = info->offset + (uint64_t)z * layer_stride + (uint64_t)y * stride;
++         const uint64_t kept = at + (box->z + z) * layer_size +
++                               (uint64_t)(box->y / bh + y) * level_row + box->x / bw * size;
++
++         if (write) {
++            vrend_read_from_iovec(iov, num_iovs, offset, res->uploads + kept, row);
++         } else if (res->uploads) {
++            vrend_write_to_iovec(iov, num_iovs, offset, res->uploads + kept, row);
++         } else {
++            static const char zeros[256];
++
++            for (uint32_t x = 0; x < row; x += sizeof(zeros))
++               vrend_write_to_iovec(iov, num_iovs, offset + x, zeros, MIN2(row - x, sizeof(zeros)));
++         }
++      }
++   }
++   return 0;
++}
++
+ static int vrend_renderer_transfer_write_iov(struct vrend_context *ctx,
+                                              struct vrend_resource *res,
+                                              const struct iovec *iov, int num_iovs,
+@@ -11037,6 +11134,11 @@ static int vrend_renderer_transfer_write_iov(struct vrend_context *ctx,
+ 
+       if (need_temp)
+          free(data);
++
++      /* GL has them, whatever becomes of the copy: a failure shows when the
++       * bytes are asked for */
++      if (vrend_keeps_uploads(res))
++         vrend_uploads_transfer(res, iov, num_iovs, info, true);
+    }
+    return 0;
+ }
+@@ -11423,6 +11525,9 @@ static int vrend_renderer_transfer_send_iov(struct vrend_context *ctx,
+       int ret = -1;
+       bool can_readpixels = true;
+ 
++      if (vrend_keeps_uploads(res))
++         return vrend_uploads_transfer(res, iov, num_iovs, info, false);
++
+       can_readpixels = vrend_format_can_render(res->base.format) || vrend_format_is_ds(res->base.format);
+ 
+       if (can_readpixels)
+@@ -12150,6 +12255,49 @@ static bool resource_dest_contains_box(struct vrend_resource *src_res,
+    return resource_contains_box(dst_res, &dst_box, dst_level);
+ }
+ 
++/* A copy between two textures whose uploads are kept: from the bytes of the
++ * source, as an upload (the fallback takes them from the guest's memory,
++ * which need not hold them any more). Whether it was made. */
++static bool vrend_uploads_copy(struct vrend_context *ctx,
++                               struct vrend_resource *src_res, struct vrend_resource *dst_res,
++                               uint32_t dst_level, uint32_t dstx, uint32_t dsty, uint32_t dstz,
++                               uint32_t src_level, const struct pipe_box *src_box)
++{
++   const enum virgl_formats format = src_res->base.format;
++   struct pipe_box box = *src_box;
++   struct vrend_transfer_info info = { 0 };
++   struct iovec iov;
++   bool ok = true;
++
++   if (format != dst_res->base.format || !vrend_keeps_uploads(src_res) ||
++       !vrend_keeps_uploads(dst_res))
++      return false;
++
++   info.box = &box;
++   info.stride = util_format_get_nblocksx(format, box.width) * util_format_get_blocksize(format);
++   info.layer_stride = info.stride * util_format_get_nblocksy(format, box.height);
++   iov.iov_len = info.layer_stride;
++   iov.iov_base = malloc(iov.iov_len);
++   if (!iov.iov_base)
++      return false;
++   box.depth = 1;
++   for (int z = 0; ok && z < src_box->depth; z++) {
++      box.x = src_box->x;
++      box.y = src_box->y;
++      box.z = src_box->z + z;
++      info.level = src_level;
++      ok = !vrend_uploads_transfer(src_res, &iov, 1, &info, false);
++      box.x = dstx;
++      box.y = dsty;
++      box.z = dstz + z;
++      info.level = dst_level;
++      if (ok)
++         ok = !vrend_renderer_transfer_write_iov(ctx, dst_res, &iov, 1, &info);
++   }
++   free(iov.iov_base);
++   return ok;
++}
++
+ void vrend_renderer_resource_copy_region(struct vrend_context *ctx,
+                                          uint32_t dst_handle, uint32_t dst_level,
+                                          uint32_t dstx, uint32_t dsty, uint32_t dstz,
+@@ -12222,7 +12370,12 @@ void vrend_renderer_resource_copy_region(struct vrend_context *ctx,
+ 
+    if (!vrend_format_can_render(src_res->base.format) ||
+        !vrend_format_can_render(dst_res->base.format)) {
++      if (vrend_uploads_copy(ctx, src_res, dst_res, dst_level, dstx, dsty, dstz,
++                             src_level, src_box))
++         return;
+       VREND_DEBUG(dbg_copy_resource, ctx, "COPY_REGION: use resource_copy_fallback\n");
++      if (src_res->base.format == dst_res->base.format && vrend_keeps_uploads(dst_res))
++         dst_res->uploads_lost = true;
+       vrend_resource_copy_fallback(src_res, dst_res, dst_level, dstx,
+                                    dsty, dstz, src_level, src_box);
+       return;
+diff --git a/src/vrend/vrend_renderer.h b/src/vrend/vrend_renderer.h
+index 887edef..152d0c8 100644
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -110,6 +110,11 @@ struct vrend_resource {
+    } srgb;
+    bool y_0_top;
+ 
++   /* vrend_renderer_keep_uploads: every level's layers as they were uploaded,
++    * packed (NULL: none yet, zeros) */
++   char *uploads;
++   bool uploads_lost; /* out of memory: gl_id has bytes that uploads does not */
++
+    /* used for keeping track of multisampled renderbuffer for
+     * GL_EXT_multisampled_render_to_texture. */
+    GLuint rbo_id;
+@@ -301,6 +306,12 @@ bool vrend_renderer_context_in_error(uint32_t ctx_id);
+  * and the handle of the first of those queries */
+ bool vrend_renderer_queries_pending(uint32_t *ctx_id, uint32_t *handle);
+ 
++/* keep the bytes that go into textures the host cannot read back (GLES: a
++ * format it cannot render to), for transfers from the host and copies of
++ * them. Nothing but an upload writes such a texture. Costs their size in
++ * memory; called before the first resource is made */
++void vrend_renderer_keep_uploads(void);
++
+ struct vrend_renderer_resource_create_args {
+    enum pipe_texture_target target;
+    uint32_t format;
+-- 
+2.56.1
+
