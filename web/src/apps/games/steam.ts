@@ -5,13 +5,14 @@
 // desktop through Xwayland and xwayland-satellite (xwl.ts; Debian): the
 // client's UI links libX11 and GTK 2 and exits without an X display. Valve's
 // launcher (bin_steam.sh) knows only the x86 bootstrap, so steam.sh does its
-// job: it takes the client binary (steamrtarm64/steam, which links only
-// glibc) out of the bins_linuxarm64_linuxarm64 package that Valve's
-// steam_client_linuxarm64 manifest names, checked against the manifest's
-// SHA-256, makes the ~/.steam links the client asks for, and starts the
-// client again when it exits with 42 (it updated itself) or gives up on its
-// first update. The client downloads the rest of itself on the first start
-// (about 660 MB, into ~/.local/share/Steam). Its games are x86, which the
+// job: it puts the packages that Valve's steam_client_linuxarm64 manifest
+// names where the client looks for them (~/.local/share/Steam/package, 364 MB),
+// from the page's mirror, else Valve's server, checked against the manifest's
+// SHA-256, on the first start and for each update; takes the client binary
+// (steamrtarm64/steam, which links only glibc) out of one of them, makes the
+// ~/.steam links the client asks for, and starts the client again when it
+// exits with 42 (it updated itself) or gives up on its first update, whose
+// packages it fetches itself where they are missing. Its games are x86, which the
 // kernel runs itself (kwemu's x86 front end, kwemu/.agents/x64.md). Steam starts
 // them in an x86 container (pressure-vessel) through its FEX tool, whose
 // fex-compat-tool has the container run everything in arm64 FEX on an x86
@@ -26,11 +27,12 @@ const README = `Steam: Valve's native arm64 Linux client, as windows on the page
 Experimental: Valve supports this client on its own hardware only, and its
 games are x86 (below).
 
-The first start downloads the client (110 MB, then about 660 MB that the
-client fetches itself into ~/.local/share/Steam: have 2 GiB free on the disk)
-and unpacks it for a few minutes; then it restarts and shows the sign-in
-window. When that download gives up part way ("Steam needs to be online to
-update"), steam.sh starts the client again, which goes on from there.
+The first start downloads the client (about 364 MB, into ~/.local/share/Steam:
+have 2 GiB free on the disk) and unpacks it for a few minutes; then it restarts
+and shows the sign-in window. Updates are downloaded the same way when Steam
+is started here. What is missing Steam downloads itself; when that gives up
+part way ("Steam needs to be online to update"), steam.sh starts it again,
+which goes on from there.
 It is slow: the UI is a Chromium on an emulated CPU.
 
   ./xwl.sh ./steam.sh            start it (arguments go to the client)
@@ -53,28 +55,63 @@ Ctrl-C in this terminal stops Steam and X.
 `;
 
 const STEAM_SH = `#!/bin/sh
-# Start Valve's arm64 Steam client on the X display xwl.sh made: fetch the
-# client binary on the first run, keep the ~/.steam links it asks for, and
-# start it again whenever it exits with 42 (it updated itself).
+# Start Valve's arm64 Steam client on the X display xwl.sh made: fetch its
+# packages (the first run, and each update), keep the ~/.steam links it asks
+# for, and start it again whenever it exits with 42 (it updated itself).
 set -e
 [ "$(id -u)" != 0 ] || { echo "Steam does not run as root"; exit 1; }
 here=$(pwd)
 R=\${XDG_DATA_HOME:-$HOME/.local/share}/Steam
 CDN=https://client-update.steamstatic.com
+P=$R/package
+mkdir -p "$P"
+# The client's packages, before Steam looks for them: what Valve's manifest
+# names and $P lacks, checked against its SHA-256. Steam takes what is there
+# and fetches the rest itself. Not with a beta chosen (another manifest), nor
+# when the manifest is the installed one's.
+# get BASE [CURL-ARG...]: fetch what is missing of ./packages from BASE.
+get() {
+	base=$1; shift
+	while read -r f h; do
+		[ -e "$P/$f" ] || printf 'url = "%s/%s"\\noutput = "%s/%s"\\n' "$base" "$f" "$here/part" "$f"
+	done <"$here/packages" >"$here/fetch"
+	[ -s "$here/fetch" ] || return 0
+	rm -rf "$here/part"; mkdir "$here/part"
+	echo "Downloading $(grep -c ^url "$here/fetch") Steam packages from $base"
+	curl -fL --parallel --parallel-max 6 "$@" -K "$here/fetch" || true
+	while read -r f h; do
+		[ -e "$here/part/$f" ] || continue
+		echo "$h  $here/part/$f" | sha256sum -c --status - && mv "$here/part/$f" "$P/$f" || echo "$f: incomplete or damaged, dropped"
+	done <"$here/packages"
+	rm -rf "$here/part" "$here/fetch"
+}
+if [ ! -s "$P/beta" ] && curl -fsSL --max-time 30 -o "$here/manifest" "$CDN/steam_client_linuxarm64" &&
+	! { [ -e "$P/steam_client_linuxarm64.installed" ] && cmp -s "$here/manifest" "$P/steam_client_linuxarm64.manifest"; }; then
+	# Each package's compressed file (zipvz) where it has one, as Steam does.
+	awk -F'"' '
+		$2 == "file" || $2 == "zipvz" { f = $4 }
+		$2 == "sha2" || $2 == "sha2vz" { h = $4 }
+		/}/ { if (f != "" && h != "") print f, h; f = h = "" }' "$here/manifest" >"$here/packages"
+	# The page's mirror, where the page routes its name (the browser fetches
+	# it then, not the guest's network); what it lacks, from Valve.
+	case $(getent hosts mirror.unkernel.dev 2>/dev/null) in
+	198.51.100.*) get http://mirror.unkernel.dev/steam ;;
+	esac
+	get "$CDN" --retry 3
+fi
 if [ ! -x "$R/steamrtarm64/steam" ]; then
-	# The package's name changes with every client release: take it and its
-	# SHA-256 from the manifest.
-	echo "Reading $CDN/steam_client_linuxarm64"
-	fh=$(curl -fsSL "$CDN/steam_client_linuxarm64" | awk -F'"' '
-		$2 == "bins_linuxarm64_linuxarm64" { p = 1 }
-		p && $2 == "file" { f = $4 }
-		p && $2 == "sha2" { print f, $4; exit }')
-	f=\${fh% *} h=\${fh#* }
-	[ -n "$f" ] && [ "$f" != "$h" ] || { echo "the manifest names no bins_linuxarm64_linuxarm64 package"; exit 1; }
-	echo "Downloading $f (about 110 MB)"
-	curl -fL --retry 3 -o "$here/client.zip" "$CDN/$f"
-	echo "$h  $here/client.zip" | sha256sum -c -
-	mkdir -p "$R"
+	f=$(awk '/^bins_linuxarm64_linuxarm64[.]/ { print $1 }' "$here/packages" 2>/dev/null || true)
+	[ -n "$f" ] && [ -e "$P/$f" ] || { echo "Steam's client did not download: run this again"; exit 1; }
+	echo "Unpacking the client"
+	case $f in
+	*.vz.*)
+		# Valve's VZ: "VZa", 4 bytes, LZMA's 5 property bytes, the LZMA data,
+		# then a CRC, the size (4 bytes) and "zv". As an .lzma file: the
+		# properties, the size in 8 bytes, the data.
+		{ tail -c +8 "$P/$f" | head -c 5; tail -c 6 "$P/$f" | head -c 4; head -c 4 /dev/zero; tail -c +13 "$P/$f" | head -c -10; } 2>/dev/null |
+			xz -dc --format=lzma >"$here/client.zip" ;;
+	*) cp "$P/$f" "$here/client.zip" ;;
+	esac
 	unzip -o -q "$here/client.zip" steamrtarm64/steam -d "$R"
 	chmod 755 "$R/steamrtarm64" "$R/steamrtarm64/steam"
 	rm -f "$here/client.zip"
