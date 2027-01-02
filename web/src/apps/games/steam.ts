@@ -13,10 +13,11 @@
 // first update. The client downloads the rest of itself on the first start
 // (about 660 MB, into ~/.local/share/Steam). Its games are x86, which the
 // kernel runs itself (kwemu's x86 front end, kwemu/.agents/x64.md). Steam starts
-// them through its FEX tool, which has no x86 root file system here, so
-// steam.sh puts a script in place of that tool's FEX that runs the game's
-// command as it is (FEX_SHIM, below), and adds a compatibility tool that
-// does the same (NATIVE_TOOL).
+// them in an x86 container (pressure-vessel) through its FEX tool, whose
+// fex-compat-tool has the container run everything in arm64 FEX on an x86
+// root file system that is not here, so steam.sh puts a script in place of
+// fex-compat-tool that runs the command as it is (FEX_SHIM, below), and adds
+// a compatibility tool that does the same (NATIVE_TOOL).
 import type { TerminalApp } from "../types.ts";
 import { XWL_DOWNLOAD, XWL_PACKAGES, XWL_PREP, XWL_SH } from "../xwl.ts";
 
@@ -37,14 +38,12 @@ It is slow: the UI is a Chromium on an emulated CPU.
 
 Games are x86, which the kernel here runs itself. Steam starts them through
 its FEX tool, which fails here (no x86 root file system), so steam.sh
-replaces that tool's FEX with a script that runs the game as it is
-(untried). The tool comes with the first game you start: that start fails,
-and the replacement is made the next time Steam is started here. The
-commands it ran are in /tmp/kw-fex-shim.log. Steam also lists "x86, as is"
+replaces that tool's fex-compat-tool with a script that runs the game as it
+is, as soon as Steam has installed the tool (it comes with the first game).
+The first game also installs Debian's x86 graphics libraries (64 and 32-bit,
+a 150 MB download, about 640 MB on the disk), which takes a minute or
+more. What was run is in /tmp/kw-fex-shim.log. Steam also lists "x86, as is"
 under a game's Properties, Compatibility, if it takes custom tools.
-A game's x86 libraries come from Debian's packages of its architecture
-(sudo apt-get install NAME:amd64, NAME:i386 for 32-bit games); the base
-ones (libc6, libgcc-s1, libstdc++6) are installed by its first start.
 
 For feedback, what to look at and send:
   steam.log                                 the client's output of the last run
@@ -97,16 +96,18 @@ rm -rf "$R/compatibilitytools.d/box64"
 mkdir -p "$R/compatibilitytools.d/kw-native"
 cp -p "$here"/kw-native/* "$R/compatibilitytools.d/kw-native/"
 # Games run as they are: Steam's FEX tool (it comes with the first game)
-# starts usr/bin/FEX COMMAND...; put ./fex-shim there, which runs the command
-# itself.
-# Done again after Steam updated the tool.
-fex=$R/steamapps/common/FEX-Emu/usr/bin/FEX
-if [ -f "$fex" ] && [ "$(head -c 4 "$fex" | tail -c 3)" = ELF ]; then
-	mv "$fex" "$fex.real"
-	cp "$here/fex-shim" "$fex"
-	chmod 755 "$fex"
-	echo "Steam's FEX now runs games as they are ($fex; the original is FEX.real)"
-fi
+# starts them with fex-compat-tool VERB -- COMMAND...; put ./fex-shim there,
+# which runs the command itself. Looked at for as long as this script runs:
+# Steam installs the tool, and updates it, while it runs.
+fex=$R/steamapps/common/FEX-Emu/fex-compat-tool
+native_fex() {
+	[ -f "$fex" ] && ! cmp -s "$here/fex-shim" "$fex" || return 0
+	grep -q kw-fex-shim "$fex" || cp -p "$fex" "$fex.real"
+	cp "$here/fex-shim" "$fex.new" && chmod 755 "$fex.new" && mv "$fex.new" "$fex" &&
+		echo "Steam's FEX tool now runs games as they are ($fex; the original is fex-compat-tool.real)"
+}
+native_fex
+while sleep 1 && kill -0 $$ 2>/dev/null; do native_fex || true; done &
 # The client cannot read a CPU frequency here and says so on every start.
 export CPU_MHZ=\${CPU_MHZ:-2000}
 # steamwebhelper.sh pins the UI to CPUs 2 to 6 (taskset 0x7c), which fails on
@@ -170,14 +171,37 @@ shift
 exec "$@"
 `;
 
-// What steam.sh puts in place of the FEX tool's emulator
-// (steamapps/common/FEX-Emu/usr/bin/FEX, kept beside it as FEX.real): Steam
-// starts every x86 game through that tool, whichever compatibility tool the
-// game has, and its FEX has no x86 root file system here.
+/** What the container takes from the system for a game's graphics, for each x86 architecture. */
+const X86_LIBS = [
+	"libc6", "libgcc-s1", "libstdc++6", "libcrypt1", "libudev1", "libx11-6", "libxcb1", "libxcb-dri3-0", "libxinerama1",
+	"libgl1", "libegl1", "libgbm1", "libgl1-mesa-dri",
+].flatMap((p) => [`${p}:amd64`, `${p}:i386`]);
+
+// What steam.sh puts in place of the FEX tool's fex-compat-tool
+// (steamapps/common/FEX-Emu, kept beside it as fex-compat-tool.real): Steam
+// starts every x86 game through it, whichever compatibility tool the game
+// has. The original names FEX to the game's container
+// (STEAM_COMPAT_EMULATOR), which then starts arm64 programs (FEXCompatTool)
+// that an x86 container cannot load; without it the container is plain x86.
 const FEX_SHIM = `#!/bin/sh
-# FEX COMMAND...: in place of Steam's FEX (FEX.real, beside this), run the
-# command as it is: the kernel runs an x86 binary itself.
-echo "$(date +%T) $*" >>/tmp/kw-fex-shim.log
+# fex-compat-tool VERB -- COMMAND...: in place of Steam's (.real, beside
+# this), run the command as it is: the kernel runs an x86 binary itself.
+log=/tmp/kw-fex-shim.log
+echo "$(date +%T) $*" >>$log
+case $1 in run|waitforexitandrun) shift ;; esac
+[ "$1" != -- ] || shift
+# The arm64 overlay, which no x86 program can load.
+unset LD_PRELOAD
+# The container takes its GL and libc from the system: once, Debian's x86 ones.
+libs="${X86_LIBS.join(" ")}"
+if [ "$(dpkg-query -W -f '\${db:Status-Status}\\n' $libs 2>/dev/null | grep -cx installed)" != ${X86_LIBS.length} ]; then
+	echo "Installing the x86 graphics libraries (once)" | tee -a $log
+	{
+		sudo -n dpkg --add-architecture amd64 && sudo -n dpkg --add-architecture i386 &&
+			sudo -n apt-get update -q &&
+			sudo -n env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends -o DPkg::Lock::Timeout=600 $libs
+	} </dev/null >>$log 2>&1 || echo "The x86 graphics libraries did not install (see $log)" >&2
+fi
 exec "$@"
 `;
 
