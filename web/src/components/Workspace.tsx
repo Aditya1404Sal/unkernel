@@ -11,7 +11,8 @@
 // output, the workspace's size; their windows are WM windows, wayland.ts).
 // A right click or long press on the bare workspace opens the desktop's menu
 // (DesktopMenu.tsx, a portal into the body).
-// Under the windows, the resource widget (Widget.tsx; in compact mode the
+// Under the windows, the desktop's icons (files/DesktopFiles.tsx, or the
+// theme's: themes/types.ts DesktopIcons; not in compact mode), the resource widget (Widget.tsx; in compact mode the
 // wallpaper photo's credit instead, Wallpaper.tsx), and the
 // snap preview of a window being moved (SnapPreview.tsx: at that window's
 // z-index and before it in the DOM, so just under it).
@@ -33,7 +34,9 @@ import { configureTerminals, openConsoleWindow } from "../termtabs.ts";
 import { isVisible, useWm, wm } from "../wm.ts";
 import { drawn, useWmFx } from "../wmfx.ts";
 import { WaylandOutput } from "./WaylandOutput.tsx";
+import { useTheme } from "../themes/index.ts";
 import { DesktopMenu } from "./DesktopMenu.tsx";
+import { DesktopFiles } from "./files/DesktopFiles.tsx";
 import { SnapPreview } from "./SnapPreview.tsx";
 import { TerminalTabs } from "./TerminalTabs.tsx";
 import { WallpaperCredit } from "./Wallpaper.tsx";
@@ -73,6 +76,8 @@ export function Workspace() {
 	const s = useWm((st) => st);
 	const fx = useWmFx();
 	const compact = useCompact();
+	const { parts } = useTheme();
+	const DesktopIcons = parts.DesktopIcons === undefined ? DesktopFiles : parts.DesktopIcons;
 	const ref = useRef<HTMLDivElement>(null);
 	useLayoutEffect(() => wm.setCompact(compact), [compact]);
 	useLayoutEffect(() => {
@@ -82,6 +87,7 @@ export function Workspace() {
 	return (
 		<div id="workspace" ref={ref} className="absolute isolate top-[calc(var(--st)+var(--tb-space,0px))] right-(--sr) bottom-0 left-(--sl)">
 			{s.compact && <WallpaperCredit />}
+			{!s.compact && DesktopIcons && <DesktopIcons />}
 			{!s.compact && <ResourcesWidget />}
 			<SnapPreview />
 			{drawn(s, fx).map(({ win: w, z, ghost }) => (

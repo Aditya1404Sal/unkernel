@@ -55,6 +55,8 @@ export interface ThemeParts {
 	Launcher: ComponentType | null;
 	/** A window's title bar (frame "normal"), in place of components/Window.tsx's. */
 	WindowTitle: ComponentType<WindowTitleProps>;
+	/** The icons on the desktop, under every window (components/files/DesktopFiles.tsx, which a theme may draw with places of its own); not in compact mode. */
+	DesktopIcons: ComponentType | null;
 	/** Anything else of the theme's, drawn in #app after the top bar (an overview, a side panel, a start menu). */
 	Extras: ComponentType | null;
 }

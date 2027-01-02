@@ -40,7 +40,8 @@ export function withholdPaths(engine: Engine, textMimes: readonly string[]): voi
 	};
 }
 
-async function save(vm: KernelHandle, paths: string[]): Promise<void> {
+/** Save `paths` through the browser (the Files windows' Save to Host too: files/actions.ts). */
+export async function saveToHost(vm: KernelHandle, paths: string[]): Promise<void> {
 	const ui = KW.ui!, s = ui$().get();
 	if (!isRunning(s) || isHeld(s)) { ui.toast("Files can be saved once the system is running"); return; }
 	const id = ui.toast("Reading from the guest…", { ms: 60_000 });
@@ -77,7 +78,7 @@ export function createCopyOut(vm: KernelHandle, wl: () => Wland | null): (ev: Wl
 			const paths = await selectedFiles(engine, engine.readSelection);
 			if (my !== seq || !paths.length) return;
 			const what = paths.length === 1 ? paths[0]!.split("/").pop() || "/" : `${paths.length} files`;
-			KW.ui!.toast(`Copied ${what} in the guest`, { action: "Download to host", run: () => void save(vm, paths), ms: TOAST_MS });
+			KW.ui!.toast(`Copied ${what} in the guest`, { action: "Download to host", run: () => void saveToHost(vm, paths), ms: TOAST_MS });
 		})().catch(() => {});
 	};
 }

@@ -47,5 +47,5 @@ const Dock = () => <HomeBar label="Home indicator" />;
 const Launcher = () => <AppList variant="library" dock="Dock" placeholder="All Apps" searchIcon={<Search size={17} />} clearIcon={<XMark size={13} />} backIcon={<ChevronLeft size={20} />} />;
 
 export const theme: ThemeModule = {
-	parts: { TopBar: IosStatusBar, Dock, Launcher, WindowTitle: NavBar, Extras },
+	parts: { TopBar: IosStatusBar, Dock, Launcher, WindowTitle: NavBar, Extras, DesktopIcons: null },
 };

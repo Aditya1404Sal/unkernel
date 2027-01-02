@@ -81,8 +81,9 @@ export const windowDetail = (w: WmWindow): string => (w.title === w.meta.title |
 /** The launcher app window id stands for, if any (see the top of this file). */
 export function windowApp(id: string): App | undefined {
 	const w = wm.get(id), app = w && BY_ID.get(w.meta.id);
-	// The other Terminal windows are more of its windows: tiles of their own, no Keep in Dock.
+	// The other Terminal and Files windows are more of their windows: tiles of their own, no Keep in Dock.
 	if (app?.id === "terminal" && id !== CONSOLE_WIN) return undefined;
+	if (app?.id === "files" && id !== "files") return undefined;
 	return app;
 }
 

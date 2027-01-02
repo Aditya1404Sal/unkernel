@@ -33,6 +33,7 @@ runs in `kwemu/`, everything else in the repository root.
 | SDK (`js/`) | `pnpm typecheck`; `pnpm test:api`; for `js/cli.ts`, `pnpm test:cli` |
 | The SDK's Wasm SIMD module (`js/core/simd.zig`, `simd.ts`: zero-block scan, frame conversion, checksum sums) | `pnpm test:simd` (rebuilds the embedded bytes and compares when Zig 0.16 is on PATH); then `pnpm test:block`, `pnpm test:net`, `pnpm test:display` |
 | The page's desktop core (`web/src/core/`; `wm.ts`, `wmsnap.ts`) | `pnpm typecheck:web`; `node --test web/test/desktop.test.ts` |
+| The page's files (`web/src/core/` `files.ts`, `filetypes.ts`, `desktopentry.ts`; `web/src/files/`) | `pnpm typecheck:web`; `node --test web/test/files.test.ts` (the guest's scripts run on this machine's `sh`, in a directory of the test's own) |
 | Web Audio sink and microphone (`js/web/audio.ts`, `audio-in.ts`, `js/core/sound-in-ring.ts`) | `pnpm typecheck`; `pnpm test:audio`; for the microphone `node test/mic-check.mjs` |
 | Host file systems (9p, `kw9p`) | `pnpm test:9p`; `pnpm test:api` (after a kw9p change, `kernel/build.sh base` first) |
 | Inbound to the guest (`vm.connect`, `vm.fetch`, `websocketOver`, kwtty CONNECT, `--forward`), kwtty's detachable sessions (`vm.attach`) | `pnpm test:http`; `pnpm test:ws`; `pnpm test:tty`; `pnpm test:api` (after a kwtty change, `kernel/build.sh base` first) |

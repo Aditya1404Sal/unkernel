@@ -516,14 +516,15 @@
 
 /* ---- the desktop's icons (DesktopIcons.tsx) ------------------------------------------ */
 :root[data-desktop="win2k"] {
-	& .w2k-desk { position: absolute; top: 6px; left: 2px; z-index: 1; display: flex; flex-direction: column; gap: 6px; }
-	& .w2k-desk-icon { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 75px; padding: 2px 0; background: none; color: #fff; font: 400 11px/1.2 var(--font-sans); cursor: default; }
-	& .w2k-desk-img { display: grid; place-items: center; width: 32px; height: 32px; }
-	& .w2k-desk-label { max-width: 100%; padding: 0 2px 1px; overflow: hidden; text-align: center; text-overflow: ellipsis; text-shadow: 1px 1px 0 rgb(0 0 0 / 70%); }
-	& .w2k-desk-icon[aria-selected="true"] .w2k-desk-label { background: var(--w-hl); color: var(--w-hl-text); text-shadow: none; }
-	& .w2k-desk-icon[aria-selected="true"] .w2k-desk-img { filter: brightness(.7) sepia(1) hue-rotate(185deg) saturate(3); }
-	& .w2k-desk-icon:focus-visible { outline: none; }
-	& .w2k-desk-icon:focus-visible .w2k-desk-label { outline: 1px dotted #fff; outline-offset: 0; }
+	--file-folder: #ffcf60; --file-folder-back: #c89b20; --file-folder-sign: #7a5a00;
+	& .files-desk { grid-template-rows: repeat(auto-fill, 66px); grid-auto-columns: 79px; gap: 2px 0; padding: 6px 2px; }
+	& .files-desk .files-item { padding: 2px; border-radius: 0; background: none; color: #fff; font: 400 11px/1.2 var(--font-sans); }
+	& .files-desk .files-pic { height: 36px; }
+	& .files-desk .files-icon, & .files-desk .files-icon > :is(svg:not(.files-link), img) { width: 32px !important; height: 32px !important; }
+	& .files-desk .files-name { padding: 0 2px 1px; border-radius: 0; text-shadow: 1px 1px 0 rgb(0 0 0 / 70%); }
+	& .files-desk .files-item[aria-selected="true"] .files-name { background: var(--w-hl); color: var(--w-hl-text); text-shadow: none; }
+	& .files-desk .files-item[aria-selected="true"] .files-pic { filter: brightness(.7) sepia(1) hue-rotate(185deg) saturate(3); }
+	& .files-desk:focus-visible .files-item[data-cursor] .files-name { outline: 1px dotted #fff; outline-offset: 0; }
 }
 
 /* ---- the page's controls --------------------------------------------------------------

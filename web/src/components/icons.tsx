@@ -49,6 +49,8 @@ export const DisplayIcon = (p: P) => <Icon {...p}><rect x="3" y="4" width="18" h
 export const DesktopIcon = (p: P) => <Icon {...p}><rect x="3" y="7" width="13" height="11" rx="1.5" /><path d="M8 7V5.5A1.5 1.5 0 0 1 9.5 4h10A1.5 1.5 0 0 1 21 5.5v8a1.5 1.5 0 0 1-1.5 1.5H16" /></Icon>;
 /** A picture (hills and a sun in a frame): the wallpaper, Settings' Desktop. */
 export const WallpaperIcon = (p: P) => <Icon {...p}><rect x="3" y="4.5" width="18" height="15" rx="2" /><path d="m3.5 17 5-5.5 4 4 2.5-2.5 5.5 5.5" /><circle cx="15.5" cy="9" r="1.5" /></Icon>;
+/** A folder. */
+export const FilesIcon = (p: P) => <Icon {...p}><path d="M3 7.5v10A1.5 1.5 0 0 0 4.5 19h15a1.5 1.5 0 0 0 1.5-1.5V9a1.5 1.5 0 0 0-1.5-1.5H12L9.8 5H4.5A1.5 1.5 0 0 0 3 6.5Z" /></Icon>;
 /** A prompt: the console and the terminal windows. */
 export const PromptIcon = (p: P) => <Icon {...p}><path d="m5 7 5 5-5 5M12.5 17H19" /></Icon>;
 /** A globe: the preview of a web server in the guest. */

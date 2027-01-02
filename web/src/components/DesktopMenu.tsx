@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 // The desktop's context menu (Menu.tsx, at the pointer): New Terminal (a
-// new Terminal window), Settings… (its last section), System… (System's
+// new Terminal window), Files, New Folder, New File and Paste on the
+// desktop's folder (files/menu.tsx; dimmed until the system runs), Hide or
+// Show Desktop Icons (files/desktop.ts), Settings… (its last section), System… (System's
 // Overview; both named and drawn by their descriptors, sysapps.ts), Change Wallpaper… (Settings > Desktop), Apps… (the
 // launcher). Opened by a right click or a long press on touch (LONG_PRESS
 // without moving more than SLOP) on the bare desktop only: a press whose
@@ -16,22 +18,31 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toggleLauncher } from "../launcher.ts";
 import { newTerminalWindow } from "../terminals.ts";
+import { deskIcons, desktopPane, toggleDeskIcons } from "../files/desktop.ts";
+import { FILES, openFiles } from "../files/window.ts";
+import { filesReady } from "../files/service.ts";
 import { ui$ } from "../store.ts";
 import { openSection, openSettings, SETTINGS, SYSTEM } from "../sysapps.ts";
 import { openItem } from "../winmenu.tsx";
-import { GridIcon, PromptIcon, WallpaperIcon } from "./icons.tsx";
+import { FilesIcon, GridIcon, PromptIcon, WallpaperIcon } from "./icons.tsx";
+import { newItems } from "./files/menu.tsx";
 import { menuKeys } from "./KeyHint.tsx";
 import { Menu, type MenuClose, type MenuEntry } from "./Menu.tsx";
 
 const LONG_PRESS = 500, SLOP = 8;
 
 function items(): MenuEntry[] {
+	const desk = filesReady() ? desktopPane() : null;
 	return [
 		{ label: "New Terminal", icon: <PromptIcon />, keys: menuKeys("new-window"), run: newTerminalWindow },
+		openItem(FILES, () => openFiles()),
+		null,
+		...(desk ? [...newItems(desk), null] : []),
 		openItem(SETTINGS, openSettings),
 		openItem(SYSTEM, () => openSection("status")),
 		{ label: "Apps…", icon: <GridIcon />, keys: menuKeys("launcher"), run: () => { if (!ui$().get().launcher) toggleLauncher(); } },
 		null,
+		{ label: deskIcons() ? "Hide Desktop Icons" : "Show Desktop Icons", icon: <FilesIcon />, run: toggleDeskIcons },
 		{ label: "Change Wallpaper…", icon: <WallpaperIcon />, run: () => openSection("desktop") },
 	];
 }

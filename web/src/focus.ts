@@ -12,8 +12,9 @@
 //   select all and not the shortcut prefix (keys.ts); never the display's
 //   soft keyboard input, nor wland's keyboard sink (a contenteditable);
 // - inSurface(): a part of the page with its own keyboard handling: the
-//   system apps' windows (Settings, System), the modal dialogs (confirm,
-//   paste), the launcher;
+//   system apps' windows (Settings, System), the file views (the Files
+//   windows, the desktop's icons), the modal dialogs (confirm, paste), the
+//   launcher;
 // - inBars(): the Dock, the top bar, their menus, the Dock's group stack and
 //   the top bar's popovers (the Control Center, the applets' panels);
 // - ownsKeys(): keys typed here are the page's, not the guest's: any of the
@@ -27,8 +28,8 @@
 /** A terminal: the console's #term, a tab's .term-pty, the wterm, a Terminal window's body. */
 const TERMINALS = '#term, .term-pty, .wterm, [data-app="terminal"]';
 const FIELDS = "input, select, textarea, [contenteditable]";
-/** The system apps (sysapps.ts .kw-app), every modal <dialog> (#confirm, #paste: Dialog.tsx), the launcher. */
-const SURFACES = ".kw-app, dialog, #launcher";
+/** The system apps (sysapps.ts .kw-app), the file views and viewers (components/files/ .files), every modal <dialog> (#confirm, #paste: Dialog.tsx), the launcher. */
+const SURFACES = ".kw-app, .files, dialog, #launcher";
 /** The Dock (#dock), the top bar, an open menu (Menu.tsx), the Dock's group stack (DockStack.tsx) or the top bar's popovers (ControlCenter.tsx BarPopover: data-tb-pop), all in portals on <body>. */
 const BARS = "#dock, #topbar, [role=menu], #dock-stack, [data-tb-pop]";
 /** The toast's button, the Resume card's, a terminal's find bar (termfind.ts). */
@@ -52,6 +53,8 @@ export const hasText = (t: Target): boolean => {
 	const f = el(t)?.closest<HTMLInputElement | HTMLTextAreaElement>("input:not([type=checkbox], [type=radio], [type=range], [type=file]), textarea");
 	return !!f && f.value !== "" && !inTerminal(f) && !f.closest("#pad");
 };
+/** In a file view that selects all its files with Ctrl-A (components/files/FileView.tsx). */
+export const selectsAll = (t: Target): boolean => !!el(t)?.closest("[data-select-all]");
 /** In the system apps, a modal dialog or the launcher. */
 export const inSurface = (t: Target): boolean => !!el(t)?.closest(SURFACES);
 /** In the Dock, the top bar, a menu, the group stack or a top bar popover. */

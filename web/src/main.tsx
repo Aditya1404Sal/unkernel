@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./components/App.tsx";
 import { readConfig } from "./config.ts";
 import { initDrop } from "./drop.ts";
+import { initFileDrops } from "./files/dnd.ts";
 import { KW } from "./kw.ts";
 import { previewEscape } from "./preview.ts";
 import { checkSupport } from "./sdk.ts";
@@ -47,6 +48,7 @@ await initTheme();
 // Rendered at once (it replaces index.html's splash), so boot.ts finds the terminal's element.
 flushSync(() => createRoot(document.getElementById("root")!).render(<App />));
 initDrop();
+initFileDrops();
 
 async function preflight(): Promise<boolean> {
 	ui.stage("preflight", "active");

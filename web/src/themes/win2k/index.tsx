@@ -13,7 +13,7 @@
 // - the Start menu in the launcher's place (StartMenu.tsx, with Run…);
 // - classic captions and frames on the windows, the Terminal windows' tabs
 //   as a property sheet's (Caption.tsx);
-// - icons on the desktop (DesktopIcons.tsx);
+// - its own places among the icons on the desktop (DesktopIcons.tsx);
 // - the browser's colour for the page (meta theme-color, color-scheme) in
 //   this scheme while the theme is shown: the Desktop colour, the face in
 //   compact mode; the page's (ui.ts) again once another theme is chosen.
@@ -70,10 +70,10 @@ function useMetaColours(compact: boolean) {
 function Extras() {
 	const compact = useCompact();
 	useMetaColours(compact);
-	return <DesktopIcons />;
+	return null;
 }
 
 export const theme: ThemeModule = {
-	parts: { TopBar: Top, Dock: Bottom, Launcher, WindowTitle: Caption, Extras },
+	parts: { TopBar: Top, Dock: Bottom, Launcher, WindowTitle: Caption, DesktopIcons, Extras },
 	scheme: "light",
 };

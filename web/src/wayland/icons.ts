@@ -14,11 +14,13 @@
 //   first call starts the read: one vm.exec() of ICON_SH, never while the
 //   machine is held (store.ts isHeld; a later call tries again), never
 //   blocking the caller; onGuestIcon() listeners hear when one is known.
+//   An icon's own name or path (a .desktop file's Icon=: the file views,
+//   components/files/) is looked up the same way.
 // - Guest content is untrusted: only an SVG or a PNG (checked by its first
 //   bytes) of at most MAX bytes is taken, as a blob of that type shown in an
 //   <img> (components/icons.tsx MetaIcon: an SVG there runs no script and
 //   loads nothing); the app id is passed as an argument, and only one made
-//   of the characters app ids use is looked up.
+//   of the characters app ids use, or an absolute path, is looked up.
 // - Kept in memory for the page's life (a few KiB each, at most MAX_IDS).
 import { KW } from "../kw.ts";
 import type { KernelHandle } from "../sdk.ts";
@@ -27,11 +29,15 @@ import { isHeld, isRunning, ui$ } from "../store.ts";
 /** The largest icon file taken. */
 const MAX = 256 * 1024;
 /** App ids looked up at most (a guest that makes up new ones is not followed further). */
-const MAX_IDS = 64;
+const MAX_IDS = 256;
+/** Reads at once: a folder of applications asks for all of theirs together. */
+const MAX_READS = 4;
 /** After a read that failed (a timeout, the kernel gone): not again before this long. */
 const RETRY_MS = 30_000;
 /** What an app id may be made of (reverse-DNS names, executables' names). */
 const APP_ID = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
+/** An icon's file, as a .desktop file's Icon= may name it. */
+const ICON_PATH = /^\/[^\0\n]{1,1023}$/;
 
 /** The icon's file for app id $1 (see the top), printed as its extension ("svg" or "png") on a line, then its bytes; nothing when there is none. */
 const ICON_SH = `id=$1 lc=$(printf %s "$1" | tr A-Z a-z) d= icon= f=
@@ -71,7 +77,7 @@ const listeners = new Set<() => void>();
 export function guestIcon(appId: string): string | null | false {
 	const known = icons.get(appId);
 	if (known !== undefined) return known;
-	if (!APP_ID.test(appId) || icons.size >= MAX_IDS) return false;
+	if (!(APP_ID.test(appId) || ICON_PATH.test(appId)) || icons.size >= MAX_IDS) return false;
 	void read(appId);
 	return null;
 }
@@ -84,9 +90,6 @@ export function onGuestIcon(f: () => void): () => void {
 
 function settle(appId: string, icon: string | false): void {
 	icons.set(appId, icon);
-	for (const f of listeners) {
-		try { f(); } catch (e) { queueMicrotask(() => { throw e; }); }
-	}
 }
 
 /** The icon's bytes as a blob of its type, or null when they are not what the extension says. */
@@ -99,7 +102,7 @@ function blobOf(ext: string, bytes: Uint8Array): Blob | null {
 
 async function read(appId: string): Promise<void> {
 	const vm = KW.vm as KernelHandle | undefined, s = ui$().get();
-	if (reading.has(appId) || (retryAt.get(appId) ?? 0) > Date.now() || !vm || !isRunning(s) || isHeld(s)) return;
+	if (reading.has(appId) || reading.size >= MAX_READS || (retryAt.get(appId) ?? 0) > Date.now() || !vm || !isRunning(s) || isHeld(s)) return;
 	reading.add(appId);
 	try {
 		const r = await vm.exec("/bin/sh", ["-c", ICON_SH, "sh", appId], { encoding: "buffer", timeout: 8000, signal: AbortSignal.timeout(15_000), maxBuffer: MAX + 16 });
@@ -110,5 +113,9 @@ async function read(appId: string): Promise<void> {
 		retryAt.set(appId, Date.now() + RETRY_MS);
 	} finally {
 		reading.delete(appId);
+		// A failed read too: whoever waited for a free turn asks again.
+		for (const f of listeners) {
+			try { f(); } catch (e) { queueMicrotask(() => { throw e; }); }
+		}
 	}
 }

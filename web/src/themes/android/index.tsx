@@ -67,5 +67,5 @@ const Dock = () => <HomeBar label="Navigation bar" onHomeSwipe={openDrawer} />;
 const Launcher = () => <AppList variant="drawer" dock="Favourites" placeholder="Search apps" searchIcon={<Sym name="search" />} clearIcon={<Sym name="close" size={20} />} backIcon={<Sym name="arrow_back" />} />;
 
 export const theme: ThemeModule = {
-	parts: { TopBar: AndroidStatusBar, Dock, Launcher, WindowTitle: AppBar, Extras },
+	parts: { TopBar: AndroidStatusBar, Dock, Launcher, WindowTitle: AppBar, Extras, DesktopIcons: null },
 };

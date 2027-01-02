@@ -41,7 +41,7 @@ import {
 	type WindowPatch as CoreWindowPatch,
 } from "./core/index.ts";
 import type { AppMeta } from "./apps/types.ts";
-import { hasText } from "./focus.ts";
+import { hasText, selectsAll } from "./focus.ts";
 import { KW } from "./kw.ts";
 import { prefs } from "./prefs.ts";
 import { ui$ } from "./store.ts";
@@ -78,19 +78,19 @@ export const desktop = createDesktop<HTMLElement | ReactNode, WindowSpec>({
 	shortcuts: {
 		apple: APPLE,
 		// GNU screen's prefix, Ctrl-A (twice sends one on), but for a field of the page's with text in it,
-		// where it is select all. On Apple devices ⌘J (twice only disarms), so Ctrl-A always goes on; another ⌘ key
+		// where it is select all, as it is in a Files window's view. On Apple devices ⌘J (twice only disarms), so Ctrl-A always goes on; another ⌘ key
 		// or Ctrl-A while it is armed disarms it and does what it does otherwise.
 		...(APPLE
 			? { prefix: "Meta+J", prefixAgain: "disarm", passWhileArmed: (e) => e.metaKey || (e.ctrlKey && e.code === "KeyA") }
-			: { prefix: "Ctrl+KeyA", canArm: (e) => !e.repeat && !hasText(e.target as EventTarget | undefined) }),
+			: { prefix: "Ctrl+KeyA", canArm: (e) => !e.repeat && !hasText(e.target as EventTarget | undefined) && !selectsAll(e.target as EventTarget | undefined) }),
 		// The confirm dialog (a modal <dialog>) takes its keys itself.
 		ignore: () => !!ui$().get().ask,
 		onUnbound: (key) => KW.ui?.toast(`${desktop.shortcuts.prefix} ${key}: not a shortcut (${desktop.shortcuts.prefix} ${desktop.commands.keyFor("keys")} lists them)`),
 	},
 	// The prefix and an arrow snaps the focused window.
 	windowCommands: { "snap-left": { keys: ["←"] }, "snap-right": { keys: ["→"] }, "snap-up": { keys: ["↑"] }, "snap-down": { keys: ["↓"] } },
-	// A fresh profile's pins: the console's Terminal, Settings and Docs; Docs came after profiles had stored their own.
-	pins: { defaults: ["terminal", "settings", "docs"], later: ["docs"] },
+	// A fresh profile's pins: the console's Terminal, Files, Settings and Docs; Docs and Files came after profiles had stored their own.
+	pins: { defaults: ["terminal", "files", "settings", "docs"], later: ["docs", "files"] },
 	// The snap preview goes just under the window: at the z-index Workspace.tsx drew it at (wmfx.ts drawn()).
 	wm: { zIndex: (id) => Number(document.getElementById(`win-${id}`)?.style.zIndex) || 0 },
 });

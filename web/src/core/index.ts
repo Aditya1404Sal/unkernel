@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 // The page's desktop core: the headless parts of its desktop (window
-// manager, commands and shortcuts, app registry, Dock pins, small stores),
+// manager, commands and shortcuts, app registry, Dock pins, files, small stores),
 // which wm.ts binds to React and the page's DOM. No UI, no CSS, no
 // dependencies, nothing of the SDK (js/) but types; DOM only in dom.ts and
 // webStorage(), and only when called, so test/desktop.test.ts runs it under
@@ -25,3 +25,9 @@ export { memoryStorage, webStorage } from "./storage.ts";
 export type { DesktopStorage, WebStorageOptions } from "./storage.ts";
 export { createStore, select } from "./store.ts";
 export type { Listener, ReadonlyStore, Store } from "./store.ts";
+export { badName, baseName, createFileClipboard, createFolderView, dirName, isInside, joinPath, resolvePath, sortEntries, stemEnd } from "./files.ts";
+export type { FileClip, FileClipboard, FileEntry, FileKind, FileSystem, FolderState, FolderView, FolderViewOptions, SelectMode, Sort, SortKey } from "./files.ts";
+export { archiveStem, classOf, describe, mimeOf, opensMime } from "./filetypes.ts";
+export type { FileClass } from "./filetypes.ts";
+export { execArgv, parseDesktopEntry } from "./desktopentry.ts";
+export type { DesktopEntry } from "./desktopentry.ts";

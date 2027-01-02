@@ -20,6 +20,7 @@ import { ui$, useStore } from "../store.ts";
 import { terminalHasFocus } from "../termtabs.ts";
 import { useTheme } from "../themes/index.ts";
 import { useWm } from "../wm.ts";
+import { FileDialogs } from "./files/Dialogs.tsx";
 import { Dock } from "./Dock.tsx";
 import { Display } from "./Display.tsx";
 import { Keys } from "./Keys.tsx";
@@ -79,6 +80,7 @@ export function App() {
 			{/* While the shortcut prefix is armed (keys.ts): what each key does. */}
 			<KeysHud />
 			<PasteDialog />
+			<FileDialogs />
 			<Confirm />
 			<Toast />
 		</>

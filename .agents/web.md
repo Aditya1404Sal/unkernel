@@ -53,13 +53,20 @@ their top):
 - Desktop themes (`themes/`, `types.ts` tells what one is): the page's
   own look (`unkernel`), `gnome/` and `kde/`, each a stylesheet under
   `:root[data-desktop="<id>"]` and React parts that take the place of the
-  top bar, the Dock, the launcher and a window's title bar (`App.tsx`,
-  `Window.tsx`). `themes/index.ts` lists them and switches without a
+  top bar, the Dock, the launcher, a window's title bar and the desktop's
+  icons (`App.tsx`, `Window.tsx`, `Workspace.tsx`). `themes/index.ts` lists them and switches without a
   reload: Settings, Desktop, kept as `kw.desktop-theme`; `?desktop=<id>` for one
   load; without a choice, by the device (`DEFAULT_THEME`): iOS on an iPhone or iPad, Android on an Android device, else KDE. The colour theme (dark or light, `data-theme`) is apart from it.
 - The desktop's headless core (`core/`: window manager, commands and
-  shortcuts, app registry, Dock pins, stores; no React, no CSS, nothing of
-  the SDK but types, so `test/desktop.test.ts` runs it under plain Node).
+  shortcuts, app registry, Dock pins, stores, and for files a folder's view
+  (`files.ts`), their types and .desktop files; no React, no CSS, nothing of
+  the SDK but types, so `test/desktop.test.ts` and `test/files.test.ts` run
+  it under plain Node).
+- The guest's files (`files/`, `components/files/`; The file manager,
+  below): `guest.ts` (the shell scripts that list and change them),
+  `service.ts` (places, panes and their freshness), `actions.ts`, `open.ts`
+  (what opening a file does, launching .desktop files), `dnd.ts`,
+  `window.ts` and `desktop.ts` (the windows, the desktop's icons).
 - The desktop: `wm.ts` (the window manager: the headless core's, `core/`, on
   the page's `desktop`, bound to React and the page's DOM), `wmsnap.ts`
   (the tiles' geometry, re-exported from `core/snap.ts`), `wmfx.ts` (the windows' effects), `appwindows.ts` (which
@@ -83,7 +90,8 @@ their top):
 - `components/`: `App.tsx` (layout, viewport, key bar visibility, pinch),
   `Workspace.tsx` (the windows' area; it opens the console's window),
   `Window.tsx` (a window's frame), `SnapPreview.tsx`, `Wallpaper.tsx`,
-  `DesktopMenu.tsx` (the bare desktop's menu), `Dock.tsx`,
+  `DesktopMenu.tsx` (the bare desktop's menu), `files/` (the file views:
+  `FileView.tsx`, which `FilesApp.tsx` and `DesktopFiles.tsx` both show), `Dock.tsx`,
   `DockStack.tsx` (a pinned group's popover), `TopBar.tsx`,
   `BootIndicator.tsx`, `ControlCenter.tsx` (the Control Center and
   `BarPopover`), `applets/` (the top bar's applets: `Applet.tsx`, what
@@ -872,8 +880,8 @@ programs, which it fetches: below).
   `#dock-wayland` (Ctrl-A w; in the KDE and Windows 2000 themes an icon
   in the tray, `applets/Wayland.tsx`). Pins (`pins.ts`, the core's on the page's
   `desktop`, configured in `wm.ts`): localStorage `kw.pins`, an
-  ordered list of app ids and `group:<id>` (by default Terminal, Settings
-  and Docs; a default added later, Docs, goes into a stored list once,
+  ordered list of app ids and `group:<id>` (by default Terminal, Files,
+  Settings and Docs; a default added later, Docs and Files, goes into a stored list once,
   `kw.pins-added`), changed from the
   tiles' and the launcher's menus (Keep in Dock, Remove from Dock, Move
   Left, Move Right); an entry the registry no longer has is kept but not
@@ -1129,8 +1137,37 @@ programs, which it fetches: below).
   chrome. Photos have Dim and Blur and a credit in the page's bottom
   right corner, in the Dock's strip (in compact mode the workspace's).
 - The bare desktop's menu (`DesktopMenu.tsx`, a right click or a long
-  press on `#desktop` or `#workspace` itself): New Terminal, Settings…,
-  System…, Change Wallpaper…, Apps….
+  press on `#desktop` or `#workspace` itself): New Terminal, Files…, once
+  the system runs New Folder, New File and Paste (in the guest's desktop
+  folder), Settings…, System…, Apps…, Hide Desktop Icons, Change Wallpaper….
+
+## The file manager
+
+The Files windows (`files/window.ts`) and the desktop's icons are the same
+view (`components/files/FileView.tsx`) of a pane (`files/service.ts`: the
+core's `createFolderView()` on the guest). The desktop shows a few places
+(Home, Applications, Trash; a theme's own through `ThemeParts.DesktopIcons`,
+as win2k's) and then the guest's desktop folder, where a .desktop file is a
+launcher with its name and icon; not in compact mode, nor in the iOS and
+Android themes, which draw their own home screen.
+
+- Every operation is one `vm.exec()` of a script in `files/guest.ts`, as the
+  guest's default user; names are arguments and NUL-ended output, never
+  text in a script. What is refused for want of permission is offered as
+  root after a question. Nothing is overwritten: Keep Both or Replace, and
+  Replace trashes what was there.
+- Changes made in the guest show by polling the shown folders' change times
+  (`WATCH_MS`; the desktop alone every `DESK_ROUNDS` rounds), only while the
+  page is visible and the machine runs. A file that only grows keeps its
+  listed size until a reload.
+- The guest's files are untrusted: pictures, sound and film are blobs in
+  `<img>`, `<audio>` and `<video>`, HTML opens as text, and a link of a
+  .desktop file asks as `open URL` does.
+- Programs start in a login shell, in a session of their own (`START_SH`),
+  watched for 3 s so that one that fails at once says why in a toast;
+  `Terminal=true` and plain executables get a Terminal window.
+- In a Files window Ctrl-A selects all and does not arm the shortcut prefix
+  (`focus.ts` `selectsAll()`).
 
 ## Guest GL
 
@@ -1783,7 +1820,8 @@ answered at the kernel's next yield.
   asks its container what is inside, and the apps' elements are not in
   `#wl-desktop`. On a terminal whose shell is at its prompt they go into
   the shell's directory instead (`promptDir()`); where a program runs,
-  it gets their quoted paths. A drop elsewhere on the page only copies.
+  it gets their quoted paths. On a folder of a file view they go into that
+  folder (`files/dnd.ts`). A drop elsewhere on the page only copies.
   Every other drop is cancelled, since the browser would open it over
   the machine. Folders are not copied.
 - Sessions: kwshm is a device of the snapshot, so a session records it

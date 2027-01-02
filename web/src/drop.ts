@@ -12,6 +12,8 @@
 // - a terminal where a program runs (an agent, an editor): their paths,
 //   quoted, are pasted into it;
 //   either way, a dragged text or link is pasted as it is;
+// - a folder of a file view (an element with data-drop-dir: files/dnd.ts,
+//   which also has the drags that start in a view): into that folder;
 // - anything else of the page: a toast says where they are.
 // A text field keeps its own drops of text, a file input its files. Every other drop is cancelled: the
 // browser would open the dropped file or link in this tab, over the running
@@ -89,7 +91,15 @@ export function waylandDnd(W: typeof import("wland/client"), wl: Wland, log: (li
 	return W.createDndBridge({ engine: wl.engine, view: wl.view, input: wl.input, container: region, files: (files) => uploadFiles(files), filesTimeout: FILES_TIMEOUT, log: (l) => log(`[host] wayland: ${l}`) });
 }
 
-type Place = { kind: "app"; win: string } | { kind: "terminal"; n: number } | { kind: "own" } | { kind: "page" };
+/** The file views' part (files/dnd.ts): the effect of a drag over `el`, a folder's element (null: over none), and its drop there. */
+export interface FolderDrops {
+	over(el: Element | null, ev: DragEvent): "copy" | "move" | "link" | null;
+	drop(el: Element, ev: DragEvent): void;
+}
+let folders: FolderDrops | null = null;
+export const onFolderDrops = (f: FolderDrops): void => { folders = f; };
+
+type Place = { kind: "app"; win: string } | { kind: "folder"; el: Element } | { kind: "terminal"; n: number } | { kind: "own" } | { kind: "page" };
 
 /** What a drag over `t` is over. */
 function place(t: EventTarget | null, files: boolean): Place {
@@ -100,7 +110,8 @@ function place(t: EventTarget | null, files: boolean): Place {
 	if (tw) return { kind: "terminal", n: tw.active };
 	// A text field takes text only: the browser would open a file dropped there.
 	if (el?.closest(files ? 'input[type="file"]' : "input, textarea, select, [contenteditable]")) return { kind: "own" };
-	return { kind: "page" };
+	const dir = el?.closest("[data-drop-dir]");
+	return dir ? { kind: "folder", el: dir } : { kind: "page" };
 }
 
 /** Paste into terminal n: bracketed while it is the current one (focused at the drop). */
@@ -131,8 +142,10 @@ function onOver(ev: DragEvent): void {
 	const dt = ev.dataTransfer;
 	if (!dt) return;
 	const files = dt.types.includes("Files"), at = place(ev.target, files);
+	const folder = folders?.over(at.kind === "folder" ? at.el : null, ev);
 	if (at.kind === "app" || at.kind === "own") return;
 	ev.preventDefault();
+	if (at.kind === "folder") { dt.dropEffect = folder ?? "none"; return; }
 	const takes = files ? ready() : at.kind === "terminal" && hasText(dt);
 	dt.dropEffect = takes ? "copy" : "none";
 }
@@ -148,6 +161,7 @@ function onDrop(ev: DragEvent): void {
 		return;
 	}
 	ev.preventDefault();
+	if (at.kind === "folder") { folders?.drop(at.el, ev); return; }
 	const files = [...dt.files];
 	const text = files.length ? "" : dt.getData("text/plain") || dt.getData("text/uri-list");
 	if (at.kind === "terminal" && (files.length || text)) KW.windows?.select(at.n);
