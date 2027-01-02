@@ -863,6 +863,61 @@ async function main() {
       !sn.checks.lines.some((l) => l.includes(`the renderer has ${nb + 1} resources, the blob ${nb}`)) ||
       !sn.checks.lines.some((l) => l.includes('resource 12 was made with other arguments')))
     throw new Error(`snapshot: a restore's checks: ${JSON.stringify(sn.checks)} (code 0x${code.toString(16)}), expected -5 for an extra context with an attachment, one that has run, an extra resource and resource 12 made otherwise, each named, -22 for resource 17's and buffer 13's bytes changed (their hash, named), and 0 for the blob unaltered`);
+  // conditional rendering over a save and restore, on two more instances, C
+  // and D: a restored query has never run in D's GL, which has no result for
+  // it, so the result must come from the query's buffer (restored with it,
+  // query_state DONE). Queries: 5 (occlusion predicate) and 6 (counter) end
+  // in C with nothing drawn, 0; 7 is never begun. Query 6's buffer is then
+  // given the result 1, so that what D does with it shows where D reads it.
+  // A clear is dropped while the condition's query has the result 0. C is
+  // saved with 5 bound.
+  const C = await session('6'), D = await session('7');
+  const condSpecs = [[31, T2D, 67, SV | RT, 4, 4, 1, 1, 0, 0, 0], ...[32, 33, 34].map((r) => [r, BUF, 64, CUSTOM, 64, 1, 1, 1, 0, 0, 0])];
+  const bits = (x) => new Uint32Array(new Float32Array([x]).buffer)[0];
+  // whether a clear to the grey LEVEL (0-255) reaches texture 31; HANDLE: the
+  // condition to set first (0: none), undefined: as it is
+  const clears = (G, level, handle) => {
+    const c = submit3d(G, 1, [...(handle === undefined ? [] : [CMD0(26, 0, 3), handle, 0, 0]),
+      CMD0(7, 0, 8), 4, ...Array(4).fill(bits(level / 255)), 0, 0, 0]);
+    if (c) throw new Error(`snapshot: conditional rendering: a clear answered 0x${c.toString(16)}`);
+    return back(G, condSpecs[0], [0, 0, 4, 4, 16, 4]).every((b) => b === level);
+  };
+  // a save, once every query result asked for is in (a later task)
+  const saveWhenIdle = async (G) => {
+    let r = G.save();
+    for (let i = 0; r.code === -16 && i < 200; i++) {
+      await new Promise((done) => setTimeout(done, 10));
+      r = G.save();
+    }
+    if (r.code) throw new Error(`snapshot: conditional rendering: save() gave ${r.code}`);
+    return r.data;
+  };
+  const runQuery = (q) => [CMD0(19, 0, 1), q, CMD0(20, 0, 1), q, CMD0(21, 0, 2), q, 0];
+  code = make(C.g, condSpecs);
+  code ||= submit3d(C.g, 1, [CMD0(1, 8, 5), 1, 31, 67, 0, 0, CMD0(5, 0, 3), 1, 0, 1, // surface 1, the framebuffer
+    CMD0(1, 9, 4), 5, 1, 0, 32, CMD0(1, 9, 4), 6, 0, 0, 33, CMD0(1, 9, 4), 7, 1, 0, 34, ...runQuery(5), ...runQuery(6)]);
+  if (code) throw new Error(`snapshot: conditional rendering: instance 6: command answered 0x${code.toString(16)}`);
+  await saveWhenIdle(C.g);
+  const cr = sn.condRender = { saved: { none: clears(C.g, 10, 0), six: clears(C.g, 20, 6), five: clears(C.g, 30, 5) } };
+  code = xfer(C.g, 0x205, 1, 33, [0, 0, 64, 1, 64, 1], new Uint8Array(new Uint32Array([1, 4, 1, ...Array(13).fill(0)]).buffer));
+  const condSaved = await saveWhenIdle(C.g);
+  code ||= make(D.g, condSpecs);
+  if (code) throw new Error(`snapshot: conditional rendering: command answered 0x${code.toString(16)}`);
+  cr.restore = D.g.restore(condSaved);
+  const logC = out.log.length;
+  // bound before the save; bound again after the restore; a result not 0;
+  // no condition; 5 again; a query never begun (its buffer never says DONE)
+  cr.restored = { bound: clears(D.g, 40), again: clears(D.g, 50, 5), six: clears(D.g, 60, 6), none: clears(D.g, 70, 0), five: clears(D.g, 80, 5),
+    seven: clears(D.g, 90, 7) };
+  // run again in D, 6 has a result of D's GL, 0
+  code = submit3d(D.g, 1, runQuery(6));
+  await saveWhenIdle(D.g);
+  cr.ranAgain = clears(D.g, 100, 6);
+  cr.errors = out.log.slice(logC).filter((l) => l.startsWith('[7]') && /error/i.test(l));
+  cr.ok = cr.restore === 0 && code === 0 && !cr.ranAgain && !cr.errors.length && cr.saved.none && !cr.saved.six && !cr.saved.five &&
+    !cr.restored.bound && !cr.restored.again && cr.restored.six && cr.restored.none && !cr.restored.five && cr.restored.seven;
+  if (!cr.ok) throw new Error(`snapshot: conditional rendering over a restore: ${JSON.stringify(cr)} (true: the clear was drawn), expected only none drawn when saved, six, none and seven once restored, no GL error, and 6 not drawn once run again`);
+  for (const G of [C, D]) G.gl.getExtension('WEBGL_lose_context')?.loseContext();
   // refused saves on S
   const vc = S.v.open();
   sn.busyClient = S.g.save().code;

@@ -54,7 +54,7 @@ textures; GL 3.3 further lacks timer queries.
 | --- | --- |
 | `virgl/patches/virglrenderer/` | the one series on virglrenderer 1.3.0 (tag commit ca50e00), both builds; see Patches |
 | `virgl/wasm/` | the wasm module: `build.sh` (emscripten pinned in `pins.sh`; also the `native` build), `kw_virgl.c`/`.h` (C API, GL context hooks, vtest I/O, the virtio-gpu entry `kw_vgpu_*`), `kw_journal.c`/`.h` and `kw_snap.c`/`.h` (snapshot sessions: journals, the capset profile, tables; see Snapshots with live GL state), `kw_gl.js` (GL entry points made from WebGL2), `gl-missing.txt` (the stubs), `epoxy/` (libepoxy stand-in), `post.js` (`Module.virgl`, the page's renderer, `Module.virgl.gpu`); see WebGL2 |
-| `virgl/wasm/test/check.mjs` | loads the module in headless Chromium: init on WebGL2, caps, busy waits (one answered ahead of its fence, one parked), two inline clients, `Module.virgl.Renderer`, `Module.virgl.gpu` (capset, the capsets' versions and sizes against the SDK's `VIRGL_CAPSETS`, a packed transfer each way, present, a fence), the capset profile of snapshot sessions (a second instance), a snapshot session's renderer state saved and restored (KWGPU1, three more instances) |
+| `virgl/wasm/test/check.mjs` | loads the module in headless Chromium: init on WebGL2, caps, busy waits (one answered ahead of its fence, one parked), two inline clients, `Module.virgl.Renderer`, `Module.virgl.gpu` (capset, the capsets' versions and sizes against the SDK's `VIRGL_CAPSETS`, a packed transfer each way, present, a fence), the capset profile of snapshot sessions (a second instance), a snapshot session's renderer state saved and restored (KWGPU1, three more instances), a render condition over a save and restore (two more) |
 | `virgl/wasm/test/journal-test.c` | the journal on the host, no GL; see Snapshots with live GL state |
 | `virgl/wasm/test/snap-test.c`, `host/` | `kw_snap.c`'s save and restore on the host, no GL (`host/`: stand-ins for two headers): a round trip, the restore's refusals, hostile blobs; see Save and restore |
 | `virgl/bridge/` | `vtest-bridge.c` (vtest socket to WebSocket or byte stream, fd termination) and the page that hosts a renderer: the wasm module or the relay to a native server; `virgl/bridge/README.md` has the wire dialect and the renderer interface |
@@ -350,6 +350,10 @@ In order, each with its reason in the commit message:
     retires a fence, so with the guest idle and its last fence retired a
     result stays unwritten however long the host waits; a save (Save and
     restore, below) must see it written or refuse.
+33. patch 25's condition on a query that has not ended in this renderer
+    takes the result from the query's buffer, when its state says DONE, and
+    never asks GL, which has none (WebGL: INVALID_OPERATION at every draw).
+    Such is every query a restore made again (Save and restore, below).
 
 ## Single GL context
 
@@ -1634,15 +1638,19 @@ guest can save when no frame is in progress (for example once the renderer
 has run no command for a while); `vm.snapshot()` itself does not wait for
 a frame to end.
 
-Query objects come
-back from the replay without a result of their own (their GL queries never
-ran): a result vrend wrote to the query's buffer, where Mesa reads it, is
-saved with the buffer. A result Mesa asked for (GET_QUERY_RESULT, sent as
-soon as a query ends) that WebGL does not have yet stays on vrend's waiting
-list, and its buffer says `VIRGL_QUERY_STATE_WAIT_HOST`; after a restore
-nothing would write it and Mesa would wait for ever. So a save first writes
-every waited-for result that is ready (vrend patch 32) and refuses, -16,
-while one is still to come; WebGL gives query results only from a later
+Query objects come back from the replay without a result of their own (their
+GL queries never ran): a result vrend wrote to the query's buffer, where
+Mesa reads it, is saved with the buffer. A render condition on such a query
+takes its result from there too (vrend patch 33), whether it was set before
+the save or is set again after the restore, until the query runs again
+(`check.mjs`'s snapshot stage). Not kept: the condition of a query whose
+object the guest destroyed while it was bound, which draws everything after
+a restore. A result Mesa asked for (GET_QUERY_RESULT, sent as soon as a
+query ends) that WebGL does not have yet stays on vrend's waiting list, and
+its buffer says `VIRGL_QUERY_STATE_WAIT_HOST`; after a restore nothing would
+write it and Mesa would wait for ever. So a save first writes every
+waited-for result that is ready (vrend patch 32) and refuses, -16, while one
+is still to come; WebGL gives query results only from a later
 task (checked: the next save, 10 ms later, succeeds on both, and the
 query's buffer then says DONE with the result). A query ended whose
 GET_QUERY_RESULT has not come yet is refused too (the journal's

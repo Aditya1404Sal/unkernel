@@ -1,0 +1,93 @@
+From e2ff8f54580ffe71a591356395feb8310a3fc21c Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Sat, 2 Jan 2027 15:14:32 +0000
+Subject: [PATCH] vrend: read a render condition's result from the query's
+ buffer
+
+Emulated conditional rendering asks GL for the query's result. An
+embedder that saves the guest's state and replays it in another renderer
+(unkernel's snapshots) makes the query objects again, but their GL
+queries never ran there: GL has no result, so what the condition had
+dropped was drawn after a restore, and each draw and clear asked again,
+an INVALID_OPERATION in WebGL every time.
+
+Ask GL only about a query that has ended in this renderer. For any other
+the result is the one in the query's buffer, if its state says DONE, as
+vrend wrote it before the save: a condition set before the save and one
+set again after the restore both keep it. Without one everything is
+drawn, as for a result still to come.
+---
+ src/vrend/vrend_renderer.c | 35 ++++++++++++++++++++++++++++++++++-
+ 1 file changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index a22b9bf..6cce022 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -124,6 +124,7 @@ struct vrend_query {
+    struct vrend_resource *res;
+    bool fake_samples_passed;
+    uint32_t handle; /* the guest's (vrend_renderer_queries_pending) */
++   bool ended; /* has ended here: GL has its result, or will */
+ 
+    /* Single GL context mode: a query that is active while another context
+     * takes the GL context is ended there and continued in a new GL query
+@@ -6997,6 +6998,28 @@ void vrend_link_program_hook(struct vrend_context *ctx, uint32_t *handles)
+    ctx->sub->prog = prev_prog;
+ }
+ 
++/* The result in the query's buffer, where vrend_check_query or a restored
++ * renderer's embedder put it; false if the buffer does not say it is there. */
++static bool vrend_read_query_result(const struct vrend_query *q, uint64_t *result)
++{
++   struct virgl_host_query_state state;
++
++   if (q->res->iov) {
++      if (vrend_read_from_iovec(q->res->iov, q->res->num_iovs, 0,
++                                (char *)&state, sizeof(state)) != sizeof(state))
++         return false;
++   } else if (q->res->ptr && q->res->base.width0 >= sizeof(state)) {
++      memcpy(&state, q->res->ptr, sizeof(state));
++   } else {
++      return false;
++   }
++
++   if (state.query_state != VIRGL_QUERY_STATE_DONE)
++      return false;
++   *result = state.result_size == 8 ? state.result : (uint32_t)state.result;
++   return true;
++}
++
+ /* Whether emulated conditional rendering drops what follows. The renderer
+  * cannot wait for a query (a WebGL result comes with a later task), so until
+  * the result is there everything is drawn, in the modes that ask for the
+@@ -7012,8 +7035,17 @@ static bool vrend_cond_render_skips(struct vrend_sub_context *sub_ctx)
+       return sub_ctx->cond_render_skip;
+ 
+    q = vrend_object_lookup(sub_ctx->object_hash, sub_ctx->cond_render_handle, VIRGL_OBJECT_QUERY);
+-   if (!q || !q->gltype || !vrend_get_one_query_result(q->id, false, &result))
++   if (!q || !q->gltype)
+       return false;
++   if (!q->ended) {
++      /* GL has no result for it, and asking is an error. An embedder that
++       * saved and restored the guest made the query again, and its result
++       * is in its buffer. */
++      if (!vrend_read_query_result(q, &result))
++         return false;
++   } else if (!vrend_get_one_query_result(q->id, false, &result)) {
++      return false;
++   }
+    for (uint32_t i = 0; i < q->num_done; i++) {
+       if (!vrend_get_one_query_result(q->done_ids[i], false, &part))
+          return false;
+@@ -13835,6 +13867,7 @@ int vrend_end_query(struct vrend_context *ctx, uint32_t handle)
+       return EINVAL;
+ 
+    list_delinit(&q->active);
++   q->ended = true;
+ 
+    if (vrend_is_timer_query(q->gltype)) {
+       if (q->gltype == GL_TIMESTAMP && !has_feature(feat_timer_query)) {
+-- 
+2.56.1
+
