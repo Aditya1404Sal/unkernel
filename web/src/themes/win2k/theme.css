@@ -388,6 +388,7 @@
 		font: 400 11px/1 var(--font-sans); text-shadow: none; transition: none;
 	}
 	& .w2k-tray .tb-btn:hover, & .w2k-tray .tb-btn[aria-expanded="true"], & .w2k-tray .tb-btn[aria-pressed="true"], & .w2k-tray .tb-btn:active { background: none; }
+	& .w2k-tray #dock-wayland[aria-pressed="true"] { box-shadow: var(--w-thin-in); }
 	& .w2k-tray .tb-btn > svg { width: 16px; height: 16px; filter: none; }
 	& .w2k-tray .tb-btn > svg[stroke] { stroke-width: 2; }
 	& .w2k-tray .tb-btn > .tb-bars { width: auto; height: 14px; }

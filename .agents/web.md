@@ -91,7 +91,7 @@ their top):
   their shared parts; `Network.tsx`; `Ports.tsx`; `Display.tsx` and `Gpu.tsx`, its GPU
   renderers' sections; `Media.tsx` (sound, microphone, camera); `Bluetooth.tsx`,
   `Serial.tsx`, `Usb.tsx` and `Devices.tsx`, their shared parts;
-  `Transfers.tsx`),
+  `Transfers.tsx`; `Wayland.tsx`, the tray themes' Wayland icon),
   `TailscalePanel.tsx` (Tailscale's part of the Network applet),
   `Glance.tsx` (resource helpers the Overview, the widget and the
   applets share), `Charts.tsx`, `Launcher.tsx`, `Installer.tsx`,
@@ -869,7 +869,8 @@ programs, which it fetches: below).
   one, `#dock-terminal-1` for Terminal, else `#dock-app-<id>`), then a
   tile per other open window (`#dock-terminal-K`, `#dock-display`,
   `#dock-preview`, ...), and while wland's relay is connected
-  `#dock-wayland` (Ctrl-A w). Pins (`pins.ts`, the core's on the page's
+  `#dock-wayland` (Ctrl-A w; in the KDE and Windows 2000 themes an icon
+  in the tray, `applets/Wayland.tsx`). Pins (`pins.ts`, the core's on the page's
   `desktop`, configured in `wm.ts`): localStorage `kw.pins`, an
   ordered list of app ids and `group:<id>` (by default Terminal, Settings
   and Docs; a default added later, Docs, goes into a stored list once,

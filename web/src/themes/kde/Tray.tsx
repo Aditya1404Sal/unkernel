@@ -3,7 +3,8 @@
 // The System Tray (Plasma's org.kde.plasma.systemtray): the page's status
 // items (components/applets/, the top bar's) as tray icons, 22 px, left to
 // right: Errors with their count (#tb-errors, only while there are any),
-// the transfers (while one runs), CPU and Memory with their meters, the
+// the Wayland apps (#dock-wayland, applets/Wayland.tsx: while wland's relay
+// is connected), the transfers (while one runs), CPU and Memory with their meters, the
 // network, sound and media, then the expander arrow (#kde-tray-expander)
 // whose popup ("Status and Notifications") has the other items with their
 // names (the data disk, the listening servers, the display, Bluetooth, the
@@ -27,6 +28,7 @@ import { PortsItem, PortsPanel } from "../../components/applets/Ports.tsx";
 import { SerialItem, SerialPanel } from "../../components/applets/Serial.tsx";
 import { TransfersItem, TransfersPanel } from "../../components/applets/Transfers.tsx";
 import { UsbItem, UsbPanel } from "../../components/applets/Usb.tsx";
+import { WaylandTrayItem } from "../../components/applets/Wayland.tsx";
 import { BarPopover, ControlCenter, type CcClose, type PopoverProps } from "../../components/ControlCenter.tsx";
 import { ControlIcon, ErrIcon } from "../../components/icons.tsx";
 import { useStore } from "../../store.ts";
@@ -86,6 +88,7 @@ export function Tray() {
 					<ErrIcon size={16} />{errors > 0 && <span className="kde-tray-count">{errors}</span>}
 				</button>
 			)}
+			<WaylandTrayItem />
 			{SHOWN.map(({ id, Item }) => <Item key={id} open={pop?.view === id} onToggle={(kb) => togglePop(id, kb)} />)}
 			<button id={EXPANDER} type="button" className="tb-btn kde-tray-arrow" data-pop="" aria-label="Show hidden icons" aria-haspopup="dialog"
 				aria-expanded={trayOn || !!hiddenOpen} data-tip={trayOn ? undefined : "Show hidden icons"} onMouseDown={(e) => e.preventDefault()}

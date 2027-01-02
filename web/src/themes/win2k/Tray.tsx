@@ -4,7 +4,8 @@
 // page's status items (components/applets/, the top bar's: ids and panels as
 // there) as tray icons, left to right: the boot indicator until the boot is
 // over (BootIndicator.tsx: its ring and step), Errors with their count (#tb-errors,
-// only while there are any), the transfers, CPU and Memory with their
+// only while there are any), the Wayland apps (#dock-wayland,
+// applets/Wayland.tsx: while wland's relay is connected), the transfers, CPU and Memory with their
 // meters, the data disk, the network, the listening servers, the display,
 // sound and media, Bluetooth, the serial ports, USB (each only while it has
 // something to show), then the machine (#tb-status: a computer whose screen
@@ -28,6 +29,7 @@ import { PortsItem, PortsPanel } from "../../components/applets/Ports.tsx";
 import { SerialItem, SerialPanel } from "../../components/applets/Serial.tsx";
 import { TransfersItem, TransfersPanel } from "../../components/applets/Transfers.tsx";
 import { UsbItem, UsbPanel } from "../../components/applets/Usb.tsx";
+import { WaylandTrayItem } from "../../components/applets/Wayland.tsx";
 import { ControlCenter, type CcClose, type PopoverProps } from "../../components/ControlCenter.tsx";
 import { ErrIcon } from "../../components/icons.tsx";
 import { useStore } from "../../store.ts";
@@ -107,6 +109,7 @@ export function Tray() {
 					<ErrIcon size={16} />{errors > 0 && <span className="w2k-tray-count">{errors}</span>}
 				</button>
 			)}
+			<WaylandTrayItem />
 			{APPLETS.map(({ id, Item }) => <Item key={id} open={pop?.view === id} onToggle={(kb) => toggle(id, kb)} />)}
 			<button id="tb-status" type="button" className="tb-btn w2k-tray-cc" data-pop="" aria-label={`Control Center: ${label}`} aria-haspopup="dialog"
 				aria-expanded={pop?.view === CC} aria-controls={pop?.view === CC ? "tb-cc" : undefined} data-tip={pop?.view === CC ? undefined : "Control Center"} data-tip-sub={label}

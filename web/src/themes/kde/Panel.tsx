@@ -27,7 +27,6 @@ import {
 	tileRect as dockTileRect, whyNot, windowMenu, windowNote, type MenuBuild, type TileMenu,
 } from "../../components/Dock.tsx";
 import { DockStack, type StackClose } from "../../components/DockStack.tsx";
-import { DesktopIcon } from "../../components/icons.tsx";
 import { Menu, type MenuClose } from "../../components/Menu.tsx";
 import { WallpaperCredit } from "../../components/Wallpaper.tsx";
 import { BootSlot } from "../../components/BootIndicator.tsx";
@@ -38,8 +37,6 @@ import { toggleLauncher } from "../../launcher.ts";
 import { groupApps, usePins } from "../../pins.ts";
 import { isRunning, ui$, useStore } from "../../store.ts";
 import { useTermTabs, windowOf } from "../../termtabs.ts";
-import { useWaylandFocused } from "../../wayland.ts";
-import { toggleWayland } from "../../winmenu.tsx";
 import { dockHides, useWm, wm, wm$ } from "../../wm.ts";
 import { setTileRect } from "../../wmfx.ts";
 import { Clock } from "./Clock.tsx";
@@ -107,8 +104,6 @@ interface Stack { group: Group; el: HTMLElement; kb: boolean }
 
 /** The icons-only Task Manager. */
 function Tasks({ openMenu }: { openMenu: OpenMenu }) {
-	const wayland = useStore((s) => s.wayland);
-	const wlFocused = useWaylandFocused();
 	const running = useStore(isRunning);
 	const launcher = useStore((s) => s.launcher);
 	const windows = useWm((s) => s.windows);
@@ -133,7 +128,6 @@ function Tasks({ openMenu }: { openMenu: OpenMenu }) {
 		setStack(null);
 		if (how === "key" && el?.isConnected) el.focus({ preventScroll: true });
 	};
-	const wlCount = wayland.windows.length;
 	return (
 		<div className="kde-tasks" role="group" aria-label="Task Manager">
 			{pins.map((p, i) => {
@@ -180,12 +174,6 @@ function Tasks({ openMenu }: { openMenu: OpenMenu }) {
 					</Task>
 				);
 			})}
-			{(wayland.attached || wlFocused) && (
-				<Task id="dock-wayland" title="Wayland apps" note={wlCount ? `${wlCount} window${wlCount > 1 ? "s" : ""}` : "no windows"}
-					state={wlFocused ? "focus" : wayland.attached ? "normal" : "launcher"} openMenu={openMenu} onClick={toggleWayland}>
-					<span className="kde-appicon kde-appicon-bare" style={{ width: 28, height: 28 }}><DesktopIcon size={22} /></span>
-				</Task>
-			)}
 			<BootSlot>{null}</BootSlot>
 			{stack && (
 				<DockStack key={stack.group.id} group={stack.group} tile={stack.el} top={stack.el.getBoundingClientRect().top - 8} kb={stack.kb}

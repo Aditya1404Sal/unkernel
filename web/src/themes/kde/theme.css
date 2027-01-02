@@ -392,6 +392,7 @@
 	& .kde-tray .tb-btn > svg[stroke] { stroke-width: 1.35; }
 	& .kde-tray .tb-btn > .tb-bars { width: auto; height: 16px; }
 	& .kde-tray .tb-btn:hover > svg, & .kde-tray .tb-btn:hover > .kde-icon { color: var(--k-highlight); }
+	& .kde-tray #dock-wayland[aria-pressed="true"] > svg { color: var(--k-highlight); }
 	& .kde-tray .tb-btn.tb-off { color: color-mix(in srgb, var(--k-text) 60%, transparent); }
 	& .kde-tray .tb-btn[data-tone="warn"] { color: var(--k-neutral); }
 	& .kde-tray .tb-btn[data-tone="err"], & .kde-tray .kde-tray-err { color: var(--k-negative); }

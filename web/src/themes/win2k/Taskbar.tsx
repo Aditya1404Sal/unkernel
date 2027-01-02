@@ -20,7 +20,6 @@
 //   window that ended or failed in the highlight colour (a flashing task),
 //   an install's progress in blocks along its bottom; a click shows the
 //   window, or minimizes it when it has the focus (Dock.tsx activate());
-//   while wland's relay is connected, a button for the Wayland apps;
 // - the notification area and the clock (Tray.tsx).
 // A right click, Shift-F10 or the ContextMenu key on a button opens its menu
 // (the Dock's: Dock.tsx windowMenu(), pinMenu(), dockItems(); "Dock" read
@@ -35,7 +34,6 @@ import {
 	activate, dockItems, dotOf, installNote, keepItems, notes, openPinned, pinMenu, tileRect as dockTileRect, whyNot, windowMenu, windowNote,
 	type MenuBuild, type TileMenu,
 } from "../../components/Dock.tsx";
-import { DesktopIcon } from "../../components/icons.tsx";
 import { KeyHint } from "../../components/KeyHint.tsx";
 import { Menu, type MenuClose, type MenuEntry } from "../../components/Menu.tsx";
 import { WallpaperCredit } from "../../components/Wallpaper.tsx";
@@ -46,8 +44,6 @@ import { launch, toggleLauncher, unavailable } from "../../launcher.ts";
 import { groupApps, usePins } from "../../pins.ts";
 import { isRunning, isStopped, ui$, useStore } from "../../store.ts";
 import { useTermTabs } from "../../termtabs.ts";
-import { useWaylandFocused } from "../../wayland.ts";
-import { toggleWayland } from "../../winmenu.tsx";
 import { useWm, wm, wm$, type WmWindow } from "../../wm.ts";
 import { setTileRect } from "../../wmfx.ts";
 import { AppIcon, DefIcon, Glyph } from "./icons.tsx";
@@ -213,13 +209,10 @@ function Task({ id, win, title, note, cmd, on, flash, busy, install, menu, openM
 }
 
 function Tasks({ openMenu }: { openMenu: OpenMenu }) {
-	const wayland = useStore((s) => s.wayland);
-	const wlFocused = useWaylandFocused();
 	const windows = useWm((s) => s.windows);
 	const focused = useWm((s) => s.focused);
 	const termWindows = useTermTabs((s) => s.windows);
 	const installs = useInstalls();
-	const wlCount = wayland.windows.length;
 	return (
 		<div className="w2k-tasks" role="group" aria-label="Running windows">
 			{windows.map((w: WmWindow) => {
@@ -236,12 +229,6 @@ function Tasks({ openMenu }: { openMenu: OpenMenu }) {
 					</Task>
 				);
 			})}
-			{(wayland.attached || wlFocused) && (
-				<Task id="dock-wayland" title="Wayland apps" note={wlCount ? `${wlCount} window${wlCount > 1 ? "s" : ""}` : "no windows"} cmd="wayland"
-					on={wlFocused} openMenu={openMenu} onClick={toggleWayland}>
-					<span className="w2k-appicon w2k-appicon-bare" style={{ width: 16, height: 16 }}><DesktopIcon size={14} /></span>
-				</Task>
-			)}
 		</div>
 	);
 }
